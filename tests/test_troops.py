@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 from linhvuong.gateway import GatewayClient
 from linhvuong.roster import Army, General
 from linhvuong.tasks.base import CaptchaRequired
-from linhvuong.troops import ArmyProvisioner, TargetArmy
+from linhvuong.troops import ArmyProvisioner, TargetArmy, has_population_shortage
 
 
 class FakeServer:
@@ -431,6 +431,232 @@ def test_balance_troops_morale_water_filling_assortative_empty_and_replan():
     assert ok_calls[0]["lFromGeneralID"] == "1"
     assert ok_calls[0]["lToGeneralID"] == "3"
     assert ok_calls[0]["cavalry"] == "500"
+
+
+def test_check_idle_population_parses_rest_city_info_and_clamps_negative():
+    class RestServer(FakeServer):
+        cookies = {"uid": "1"}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
+            self.calls.append((ep, dict(params or {})))
+            payload = self.responses.get(ep, {"ret": 0})
+            resp_data = payload.pop(0) if isinstance(payload, list) else payload
+
+            class Resp:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp_data
+
+            return Resp()
+
+    srv1 = RestServer({"/api/city/info": {"ret": 0, "data": {"m_lpopulation_idle_man": 133680}}})
+    prov1 = ArmyProvisioner(GatewayClient(58, srv1, sleep=lambda s: None), sleep_fn=lambda s: None)
+    assert prov1.check_idle_population(10129) == 133680
+
+    srv_neg = RestServer({"/api/city/info": {"ret": 0, "data": {"m_lpopulation_idle_man": -5}}})
+    prov_neg = ArmyProvisioner(GatewayClient(58, srv_neg, sleep=lambda s: None), sleep_fn=lambda s: None)
+    assert prov_neg.check_idle_population(10129) == 0
+
+    srv_cap = RestServer({"/api/city/info": {"ret": 110}})
+    prov_cap = ArmyProvisioner(GatewayClient(58, srv_cap, sleep=lambda s: None), sleep_fn=lambda s: None)
+    with pytest.raises(CaptchaRequired):
+        prov_cap.check_idle_population(10129)
+
+
+def test_comfort_population_cooldown_900s_on_success_and_60s_on_ret55():
+    now = [0.0]
+    server = FakeServer({"OPT.ashx?id=4": [{"ret": 0}, {"ret": 55}, {"ret": 0}]})
+    client = GatewayClient(58, server, sleep=lambda s: None)
+    prov = ArmyProvisioner(client, sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+
+    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (True, 0)
+    assert len(server.calls) == 1
+
+    now[0] = 899.0
+    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert len(server.calls) == 1
+
+    now[0] = 900.0
+    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert len(server.calls) == 2
+
+    now[0] = 959.0
+    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert len(server.calls) == 2
+
+    now[0] = 960.0
+    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (True, 0)
+    assert len(server.calls) == 3
+
+
+def test_adjust_troops_partial_fill_after_comfort_cooldown_and_multi_general_sequential():
+    state = {"recruits": 500, "idle_pop": 2500, "assigned": {1: 0, 2: 0, 3: 0}}
+
+    class StatefulS58Server:
+        cookies = {"uid": "1"}
+
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
+            self.calls.append((ep, dict(params or {})))
+            if ep == "/api/city/pagearmament":
+                resp = {"ret": 0, "data": {"ret": 0, "list": [[10129, "1", state["recruits"]]]}}
+            elif ep == "/api/city/info":
+                resp = {"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "OPT.ashx?id=4":
+                resp = {"ret": 55}
+            elif ep == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state["idle_pop"]:
+                    state["idle_pop"] -= amt
+                    state["recruits"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                gid = int(data["lGeneralID"])
+                amt = int(data["lAmount"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    state["assigned"][gid] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv = StatefulS58Server()
+    prov = ArmyProvisioner(GatewayClient(58, srv, sleep=lambda s: None), sleep_fn=lambda s: None)
+    comfort_attempted = set()
+    exhausted = set()
+    target = TargetArmy(infantry=2000)
+
+    r1 = prov.adjust_troops(10129, 1, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+    r2 = prov.adjust_troops(10129, 2, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+    r3 = prov.adjust_troops(10129, 3, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+
+    assert r1 == [(1, 2000, True, 0)]
+    assert r2 == [(1, 1000, True, 0), (1, 1000, False, 34)]
+    assert r3 == [(1, 2000, False, 34)]
+    assert state["assigned"] == {1: 2000, 2: 1000, 3: 0}
+    assert state["idle_pop"] == 0
+    assert state["recruits"] == 0
+    assert sum(1 for ep, _ in srv.calls if ep == "OPT.ashx?id=4") == 1
+    assert not any(ep == "OPT.ashx?id=6" and d["lGeneralID"] == "3" for ep, d in srv.calls)
+    assert has_population_shortage(r2) is True
+    assert has_population_shortage(r1) is False
+
+
+def test_adjust_troops_anti_micro_drip_guard_while_waiting_but_finishes_small_tail():
+    now = [0.0]
+    state = {"recruits": 0, "idle_pop": 0}
+
+    class DripS58Server:
+        cookies = {"uid": "1"}
+
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
+            self.calls.append((ep, dict(params or {})))
+            if ep == "/api/city/pagearmament":
+                resp = {"ret": 0, "data": {"ret": 0, "list": [[10129, "1", state["recruits"]]]}}
+            elif ep == "/api/city/info":
+                resp = {"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "OPT.ashx?id=4":
+                resp = {"ret": 55}
+            elif ep == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state["idle_pop"]:
+                    state["idle_pop"] -= amt
+                    state["recruits"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv = DripS58Server()
+    prov = ArmyProvisioner(GatewayClient(58, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+
+    assert prov.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=1000)) == [(1, 1000, False, 34)]
+
+    now[0] = 10.0
+    state["idle_pop"] = 15
+    srv.calls.clear()
+    assert prov.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=1000)) == [(1, 1000, False, 34)]
+    assert not any(ep == "OPT.ashx?id=41" for ep, _ in srv.calls)
+
+    now[0] = 20.0
+    state["idle_pop"] = 30
+    srv.calls.clear()
+    r3 = prov.adjust_troops(10129, 1, Army(970, 0, 0), TargetArmy(infantry=1000))
+    assert r3 == [(1, 30, True, 0)]
+    assert has_population_shortage(r3) is False
+
+
+def test_adjust_troops_non_shortage_error_not_flagged_as_population_shortage():
+    prov42, _ = make_provisioner({"OPT.ashx?id=6": {"ret": 42}})
+    r42 = prov42.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert r42 == [(1, 500, False, 42)]
+    assert has_population_shortage(r42) is False
+
 
 
 
