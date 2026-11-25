@@ -1439,3 +1439,81 @@ def test_binh_man_city_partial_provision_trains_morale_and_waits_for_100pct_befo
     assert state["troops"] == 6000
     assert any(k == "OPT.ashx?id=53" for k, _ in srv.calls)
 
+
+def test_binh_man_s58_recover_in_city_partial_provision_still_trains_morale_below_threshold():
+    from linhvuong.troops import ArmyProvisioner, TargetArmy
+
+    state = {"recruits": 0, "idle_pop": 1000, "troops": 0, "morale": 85}
+
+    class BelowThreshS58Server:
+        cookies = {"uid": "1"}
+
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1]
+            self.calls.append((path, dict(params or {})))
+            if path == "/api/city/list":
+                return Resp({"ret": 0, "data": {"items": [{"m_ltype": 1, "m_lid": 1001, "m_szname": "ThienCo", "m_lx_pos": 10, "m_ly_pos": 10, "m_llevel": 1}]}})
+            if path == "/api/city/pageofficial":
+                return Resp({"ret": 0, "data": {"ret": 0, "list": [[1001, "ThienCo", 10, 10, [[10, "G10", "", 2, 0, 0, 10, 100, 240, 240, 0]]]]}})
+            if path == "/api/city/pagemytroopslist":
+                return Resp({"ret": 0, "data": {"ret": 0, "list": [[1001, "ThienCo", [[10, "G10", 0, "", 0, 0, state["troops"], 0, 0, state["morale"], 0]]]]}})
+            if path == "/api/city/pagearmament":
+                return Resp({"ret": 0, "data": {"ret": 0, "list": [[1001, "ThienCo", state["recruits"]]]}})
+            if path == "/api/city/info":
+                return Resp({"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}})
+            return Resp({"ret": 0})
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            key = url.split("/GateWay/")[1]
+            self.calls.append((key, dict(data or {})))
+            if key == "OPT.ashx?id=4":
+                return Resp({"ret": 55})
+            if key == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state["idle_pop"]:
+                    state["idle_pop"] -= amt
+                    state["recruits"] += amt
+                    return Resp({"ret": 0})
+                return Resp({"ret": 34})
+            if key == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    state["troops"] += amt
+                    return Resp({"ret": 0})
+                return Resp({"ret": 53})
+            if key == "OPT.ashx?id=47":
+                state["morale"] = min(100, state["morale"] + int(data["lAddPoint"]))
+                return Resp({"ret": 0})
+            return Resp({"ret": 0})
+
+    srv = BelowThreshS58Server()
+    ctx, _ = ctx_for(srv)
+    prov = ArmyProvisioner(ctx.gateway, sleep_fn=lambda s: None)
+    task = BinhMan(
+        ctx,
+        generals=[10],
+        origin=(10, 10),
+        radius=5,
+        man_types=[7],
+        mode=2,
+        city_id=1001,
+        target_army=TargetArmy(cavalry=6000),
+        auto_recruit=True,
+        auto_morale=True,
+        min_morale=95,
+        return_threshold=30,
+        sleep_fn=lambda s: None,
+        provisioner=prov,
+    )
+
+    out = task.run_once()
+    assert out == "recovered_in_city"
+    assert state["troops"] == 1000
+    assert any(k == "OPT.ashx?id=47" for k, _ in srv.calls)
+    assert not any(k == "OPT.ashx?id=53" for k, _ in srv.calls)
+
+

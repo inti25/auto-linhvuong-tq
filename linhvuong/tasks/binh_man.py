@@ -381,8 +381,9 @@ class BinhMan:
         current_armies: dict[int, Optional[Army]] = (
             {gid: roster.army_of(gid) for gid in self.generals} if roster else {}
         )
+        troops_balanced = False
         if self.even_troops and roster is not None and cid:
-            current_armies, _ = self.provisioner.balance_troops(
+            current_armies, troops_balanced = self.provisioner.balance_troops(
                 base_id=cid,
                 general_ids=self.generals,
                 current_armies=current_armies,
@@ -390,13 +391,14 @@ class BinhMan:
                 on_log=self.ctx.notify,
             )
 
+        troops_added = False
         comfort_attempted: set[int] = set()
         exhausted_cities: set[int] = set()
         for gid in self.generals:
             # 2. Bổ sung quân theo TargetArmy hoặc cấu hình legacy
             if self.target_army and self.target_army.total > 0 and self.auto_recruit:
                 cur_army = current_armies.get(gid)
-                self.provisioner.adjust_troops(
+                adj_res = self.provisioner.adjust_troops(
                     base_id=cid,
                     general_id=gid,
                     current_army=cur_army,
@@ -406,6 +408,8 @@ class BinhMan:
                     comfort_attempted=comfort_attempted,
                     exhausted_cities=exhausted_cities,
                 )
+                if any(succ and diff > 0 for _, diff, succ, _ in (adj_res or [])):
+                    troops_added = True
             elif self.target_army is None:
                 self.ctx.gateway.call(
                     "OPT.ashx",
@@ -423,6 +427,18 @@ class BinhMan:
                         "_": "",
                     },
                 )
+
+        if self.auto_morale and cid and city_gens:
+            trainer = MoraleTrainer(self.ctx.gateway)
+            trainer.adjust_squad_morale(
+                base_id=cid,
+                general_ids=self.generals,
+                target_morale=self.min_morale,
+                base_gens=city_gens,
+                on_notify=self.ctx.notify,
+                stop_event=self.stop_event or getattr(self.ctx, "stop_event", None),
+                refresh_from_server=troops_added or troops_balanced,
+            )
 
     def run_once(self, remaining_percent: Optional[float] = None) -> str:
         # 0. Nếu Doanh trại đang trong thời gian đóng băng (frozen_time) từ bước dời trước
