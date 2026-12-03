@@ -4,7 +4,13 @@ from unittest.mock import MagicMock
 from linhvuong.gateway import GatewayClient
 from linhvuong.roster import Army, General
 from linhvuong.tasks.base import CaptchaRequired
-from linhvuong.troops import ArmyProvisioner, TargetArmy, has_population_shortage
+from linhvuong.troops import (
+    ArmyProvisioner,
+    EquipmentShortageEvent,
+    TargetArmy,
+    has_equipment_shortage,
+    has_population_shortage,
+)
 
 
 class FakeServer:
@@ -931,6 +937,208 @@ def test_adjust_troops_partial_by_equipment_on_ret42_single_and_double_slot():
     assert state_c["assigned"] == 25000
     assert state_c["recruits"] == 0
     assert state_c["idle_pop"] == 0
+
+
+def test_equipment_shortage_event_on_zero_stock_and_partial_equipment():
+    # 1. Kho hết sạch Du huy mã -> ret=42 ngay, không biên chế được -> phát EquipmentShortageEvent
+    events = []
+    logs = []
+    prov_zero, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [0, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": {"ret": 42},
+        }
+    )
+    res_zero = prov_zero.adjust_troops(
+        21936,
+        106412,
+        Army(0, 0, 0),
+        TargetArmy(cavalry=1000),
+        on_log=logs.append,
+        on_equipment_shortage=events.append,
+    )
+    assert res_zero == [(2, 1000, False, 42)]
+    assert has_equipment_shortage(res_zero) is True
+    assert len(events) == 1
+    ev = events[0]
+    assert isinstance(ev, EquipmentShortageEvent)
+    assert ev.city_id == 21936
+    assert ev.city_name == "ThienCo"
+    assert ev.general_id == 106412
+    assert ev.soldier_type == 2
+    assert ev.requested == 1000
+    assert ev.provisioned == 0
+    assert ev.missing_troops == 1000
+    assert len(ev.items) == 1
+    assert ev.items[0].equipment_id == 406
+    assert ev.items[0].display_name == "Du huy mã (逾辉马)"
+    assert ev.items[0].available == 0
+    assert ev.items[0].needed == 1000
+    assert any("Hết quân giới Kỵ" in m and "Du huy mã" in m for m in logs)
+
+    # 2. Biên chế từng phần 1 ô (406) -> phát event với provisioned=27006, missing_troops=16367
+    ev_a = []
+    prov_a, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 0}],
+        }
+    )
+    res_a = prov_a.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_a.append,
+    )
+    assert has_equipment_shortage(res_a) is True
+    assert len(ev_a) == 1
+    assert ev_a[0].provisioned == 27006
+    assert ev_a[0].missing_troops == 16367
+    assert len(ev_a[0].items) == 1
+    assert ev_a[0].items[0].available == 0
+    assert ev_a[0].items[0].needed == 16367
+
+    # 3. Biên chế từng phần 2 ô (406, 406) -> slots=2, available=0, needed=29870*2
+    ev_b = []
+    prov_b, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 406, "逾辉马", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 42}, {"ret": 0}],
+        }
+    )
+    prov_b.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_b.append,
+    )
+    assert len(ev_b) == 1
+    assert ev_b[0].provisioned == 13503
+    assert ev_b[0].missing_troops == 29870
+    assert ev_b[0].items[0].slots == 2
+    assert ev_b[0].items[0].available == 0
+    assert ev_b[0].items[0].needed == 59740
+
+
+def test_equipment_shortage_not_emitted_for_unequipped_slot_or_population_stop_and_fires_on_other_branches():
+    # 1. Tướng thực sự chưa lắp quân giới bộ binh -> KHÔNG phát EquipmentShortageEvent
+    ev_unequipped = []
+    logs_unequipped = []
+    prov_un, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[15230, "ThanhA", 50000, [[10000, "Ngư lân giáp"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 0, "", 0, "", 0, ""]},
+            "OPT.ashx?id=6": {"ret": 42},
+        }
+    )
+    res_un = prov_un.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_log=logs_unequipped.append,
+        on_equipment_shortage=ev_unequipped.append,
+    )
+    assert res_un == [(1, 500, False, 42)]
+    assert ev_unequipped == []
+    assert any("chưa lắp quân giới" in m for m in logs_unequipped)
+
+    # 2. Thiếu quân giới ban đầu, hạ xuống cap=27006 nhưng hết dân (chỉ mua được 20000) -> dừng vì thiếu dân (34), KHÔNG phát event hết quân giới
+    ev_pop = []
+    prov_pop, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[21936, "ThienCo", 5000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+                {"ret": 0, "list": [[21936, "ThienCo", 5000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "City.ashx?id=6": {"ret": 0, "population": [100000, 100000, 1000, 0, 20000]},
+            "OPT.ashx?id=4": {"ret": 55},
+            "OPT.ashx?id=41": [{"ret": 34}, {"ret": 0}],
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 53}, {"ret": 0}],
+        }
+    )
+    res_pop = prov_pop.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_pop.append,
+    )
+    assert res_pop == [(2, 25000, True, 0), (2, 18373, False, 34)]
+    assert ev_pop == []
+
+    # 3. Nhánh ret=53 -> mua đủ tân binh -> ret2=42 -> phát event; và gateway hook tự hoạt động + recover
+    gw_events = []
+    gw_recovered = []
+    prov_53_42, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[15230, "ThanhB", 0, []]]},
+                {"ret": 0, "list": [[15230, "ThanhB", 500, []]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]},
+            "OPT.ashx?id=41": {"ret": 0},
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 42}, {"ret": 0}],
+        }
+    )
+    prov_53_42.gateway.on_equipment_shortage = gw_events.append
+    prov_53_42.gateway.on_equipment_recovered = lambda cid, stype: gw_recovered.append((cid, stype))
+
+    res_53_42 = prov_53_42.adjust_troops(15230, 101, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_53_42 == [(1, 500, False, 42)]
+    assert len(gw_events) == 1
+    assert gw_events[0].city_id == 15230
+    assert gw_events[0].items[0].equipment_id == 306
+
+    # Lần sau đủ quân giới (ret=0) -> gọi on_equipment_recovered
+    res_ok = prov_53_42.adjust_troops(15230, 101, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+    assert gw_recovered == [(15230, 1)]
+
+    # 4. Nhánh ret=53 -> mua một phần -> ret_part=42 -> phát event
+    ev_part42 = []
+    prov_part42, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[15230, "ThanhC", 0, []]]},
+                {"ret": 0, "list": [[15230, "ThanhC", 200, []]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]},
+            "City.ashx?id=6": {"ret": 0, "population": [10000, 10000, 1000, 0, 200]},
+            "OPT.ashx?id=4": {"ret": 55},
+            "OPT.ashx?id=41": [{"ret": 34}, {"ret": 0}],
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 42}],
+        }
+    )
+    res_part42 = prov_part42.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_equipment_shortage=ev_part42.append,
+    )
+    assert res_part42 == [(1, 500, False, 42)]
+    assert len(ev_part42) == 1
+
+    # 5. Mock tối giản Common.ashx?id=12 = {"ret": 0} -> fallback event với items=()
+    ev_fallback = []
+    prov_fb, _ = make_provisioner({"OPT.ashx?id=6": {"ret": 42}})
+    res_fb = prov_fb.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_equipment_shortage=ev_fallback.append,
+    )
+    assert res_fb == [(1, 500, False, 42)]
+    assert len(ev_fallback) == 1
+    assert ev_fallback[0].items == ()
 
 
 

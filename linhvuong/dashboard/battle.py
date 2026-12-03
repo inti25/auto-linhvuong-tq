@@ -88,7 +88,7 @@ class BattleMixin:
 
         win = tk.Toplevel(self)
         win.title("🔔 Cài Đặt Thông Báo & Bắt Sống BOSS")
-        win.geometry("490x585")
+        win.geometry("490x645")
         win.configure(bg=BG)
         win.resizable(False, False)
         set_app_icon(win)
@@ -102,6 +102,9 @@ class BattleMixin:
         v_atk_en = tk.BooleanVar(value=getattr(self.notification_config, "attack_alert_enabled", True))
         v_atk_pvp = tk.BooleanVar(value=getattr(self.notification_config, "attack_alert_pvp_only", False))
         v_atk_int = tk.StringVar(value=str(getattr(self.notification_config, "attack_check_interval_minutes", 5)))
+        v_equip_en = tk.BooleanVar(
+            value=getattr(self.notification_config, "equipment_shortage_alert_enabled", True)
+        )
         v_capture = tk.BooleanVar(
             value=bool(self.bt_auto_capture_boss_var.get()) if hasattr(self, "bt_auto_capture_boss_var") else False
         )
@@ -178,6 +181,18 @@ class BattleMixin:
         ttk.Entry(a3, textvariable=v_atk_int, width=6).pack(side="left", padx=(0, 6))
         tk.Label(a3, text="(Mặc định 5 phút, tối thiểu 1)", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
 
+        f_equip = ttk.LabelFrame(win, text="🛡️ Cảnh Báo Biên Chế", style="Card.TLabelframe")
+        f_equip.pack(fill="x", padx=16, pady=(4, 8))
+
+        eq1 = tk.Frame(f_equip, bg=CARD)
+        eq1.pack(fill="x", padx=8, pady=4)
+        ttk.Checkbutton(
+            eq1,
+            text="Cảnh báo khi hết quân giới lúc biên chế",
+            variable=v_equip_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
         f_boss = ttk.LabelFrame(win, text="👑 Tự Động Bắt Sống BOSS Bằng Coin", style="Card.TLabelframe")
         f_boss.pack(fill="x", padx=16, pady=(4, 8))
 
@@ -237,6 +252,7 @@ class BattleMixin:
             self.notification_config.attack_check_interval_minutes = NotificationConfig._parse_attack_interval(
                 v_atk_int.get()
             )
+            self.notification_config.equipment_shortage_alert_enabled = bool(v_equip_en.get())
 
             if hasattr(self, "bt_auto_capture_boss_var"):
                 self.bt_auto_capture_boss_var.set(bool(v_capture.get()))

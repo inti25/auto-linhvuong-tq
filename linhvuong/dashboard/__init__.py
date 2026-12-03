@@ -15,6 +15,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable, Optional
@@ -42,7 +43,9 @@ from ..notifications import (
     NotificationConfig,
     dispatch_attack_alert,
     dispatch_boss_alert,
+    dispatch_equipment_shortage_alert,
     format_duration_hms,
+    reset_equipment_shortage_alerts,
 )
 from ..profile import BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
 from ..roster import Army, City, General, Roster, fetch_roster
@@ -208,6 +211,8 @@ class Dashboard(
         self.gateway = GatewayClient(
             server_id, session, relogin_callback=relogin_cb, proxy_pool=self.proxy_pool
         )
+        self.gateway.on_equipment_shortage = self._handle_equipment_shortage
+        self.gateway.on_equipment_recovered = self._handle_equipment_recovered
         self.tp_executor = ThaoPhatExecutor(self.gateway)
         self.roster = Roster()
         self._results = queue.Queue()
@@ -877,6 +882,56 @@ class Dashboard(
             self._attack_next_check_at = time.monotonic() + 60.0
         finally:
             self._attack_lock.release()
+
+    def _equipment_alert_account_key(self) -> str:
+        srv_id = int(getattr(getattr(self, "gateway", None), "server_id", 0) or 0)
+        usr = str(getattr(self, "username", "") or "").strip()
+        return f"{usr} @ S{srv_id}" if usr else f"S{srv_id}"
+
+    def _handle_equipment_shortage(self, event: Any) -> None:
+        if getattr(self, "_destroyed", False) or event is None:
+            return
+        city_name = str(getattr(event, "city_name", "") or "").strip()
+        general_name = str(getattr(event, "general_name", "") or "").strip()
+        roster = getattr(self, "roster", None)
+        if roster is not None:
+            if not city_name:
+                base = roster.base_by_id(int(getattr(event, "city_id", 0) or 0))
+                if base and base.name:
+                    city_name = base.name
+            if not general_name:
+                gid = int(getattr(event, "general_id", 0) or 0)
+                for b in roster.bases:
+                    gen = next((g for g in roster.generals_of(b.id) if g.id == gid), None)
+                    if gen and gen.name:
+                        general_name = gen.name
+                        break
+        if (
+            city_name != getattr(event, "city_name", "")
+            or general_name != getattr(event, "general_name", "")
+        ):
+            try:
+                event = replace(event, city_name=city_name, general_name=general_name)
+            except TypeError:
+                pass
+        cfg = getattr(self, "notification_config", None) or NotificationConfig()
+        dispatch_equipment_shortage_alert(
+            account_key=self._equipment_alert_account_key(),
+            event=event,
+            config=cfg,
+            on_log=lambda m: (
+                self.after(0, self._log_global, m)
+                if not getattr(self, "_destroyed", False)
+                else None
+            ),
+        )
+
+    def _handle_equipment_recovered(self, city_id: int, soldier_type: int) -> None:
+        reset_equipment_shortage_alerts(
+            account_key=self._equipment_alert_account_key(),
+            city_id=city_id,
+            soldier_type=soldier_type,
+        )
 
     def _refresh_attack_banner(self) -> None:
         if getattr(self, "_destroyed", False):

@@ -27,6 +27,8 @@ _ = platform.system()  # Warm platform uname cache before tests patch subprocess
 # Bộ nhớ chống lặp: (battle_id, boss_position) -> đã thông báo
 _notified_boss_keys: Set[Tuple[int, int]] = set()
 _notified_system_keys: Set[Tuple[str, str]] = set()
+EQUIPMENT_SHORTAGE_ALERT_COOLDOWN_SECONDS = 1800.0
+_notified_equipment_keys: dict[Tuple[str, int, int, Tuple[int, ...]], float] = {}
 _lock = threading.Lock()
 
 
@@ -35,6 +37,7 @@ def reset_notified_bosses() -> None:
     with _lock:
         _notified_boss_keys.clear()
         _notified_system_keys.clear()
+        _notified_equipment_keys.clear()
 
 
 def reset_system_alert(account_key: str, event_type: Optional[str] = None) -> None:
@@ -48,6 +51,26 @@ def reset_system_alert(account_key: str, event_type: Optional[str] = None) -> No
             _notified_system_keys.discard((account_key, event_type))
 
 
+def reset_equipment_shortage_alerts(
+    account_key: Optional[str] = None,
+    city_id: Optional[int] = None,
+    soldier_type: Optional[int] = None,
+) -> None:
+    """Xóa trạng thái chống lặp cảnh báo hết quân giới khi đã bổ sung đủ hoặc reset phiên."""
+    with _lock:
+        if account_key is None and city_id is None and soldier_type is None:
+            _notified_equipment_keys.clear()
+            return
+        for k in list(_notified_equipment_keys):
+            if account_key is not None and k[0] != account_key:
+                continue
+            if city_id is not None and k[1] != int(city_id):
+                continue
+            if soldier_type is not None and k[2] != int(soldier_type):
+                continue
+            _notified_equipment_keys.pop(k, None)
+
+
 @dataclass(init=False)
 class NotificationConfig:
     desktop_enabled: bool = True
@@ -59,6 +82,7 @@ class NotificationConfig:
     attack_alert_enabled: bool = True
     attack_alert_pvp_only: bool = False
     attack_check_interval_minutes: int = 5
+    equipment_shortage_alert_enabled: bool = True
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
@@ -87,6 +111,7 @@ class NotificationConfig:
         attack_alert_enabled: Optional[bool] = None,
         attack_alert_pvp_only: Optional[bool] = None,
         attack_check_interval_minutes: Optional[int] = None,
+        equipment_shortage_alert_enabled: Optional[bool] = None,
         **kwargs,
     ):
         d_val = notify_desktop_toast if notify_desktop_toast is not None else desktop_enabled
@@ -107,6 +132,9 @@ class NotificationConfig:
         self.attack_alert_pvp_only = False if attack_alert_pvp_only is None else bool(attack_alert_pvp_only)
         self.attack_check_interval_minutes = (
             5 if attack_check_interval_minutes is None else self._parse_attack_interval(attack_check_interval_minutes)
+        )
+        self.equipment_shortage_alert_enabled = (
+            True if equipment_shortage_alert_enabled is None else bool(equipment_shortage_alert_enabled)
         )
 
         self.telegram_bot_token = str(kwargs.get("telegram_bot_token", telegram_bot_token)).strip()
@@ -176,6 +204,7 @@ class NotificationConfig:
             attack_check_interval_minutes=cls._parse_attack_interval(
                 data.get("attack_check_interval_minutes", 5)
             ),
+            equipment_shortage_alert_enabled=bool(data.get("equipment_shortage_alert_enabled", True)),
             telegram_bot_token=str(data.get("telegram_bot_token", "")).strip(),
             telegram_chat_id=str(data.get("telegram_chat_id", "")).strip(),
         )
@@ -191,6 +220,7 @@ class NotificationConfig:
             "attack_alert_enabled": self.attack_alert_enabled,
             "attack_alert_pvp_only": self.attack_alert_pvp_only,
             "attack_check_interval_minutes": self.attack_check_interval_minutes,
+            "equipment_shortage_alert_enabled": self.equipment_shortage_alert_enabled,
             "notify_desktop_toast": self.desktop_enabled,
             "notify_sound": self.sound_enabled,
             "notify_web": self.web_enabled,
@@ -612,4 +642,131 @@ def dispatch_attack_alert(
                     pass
 
     threading.Thread(target=_worker, name="AttackNotificationWorker", daemon=True).start()
+    return True
+
+
+def dispatch_equipment_shortage_alert(
+    *,
+    account_key: str,
+    event: Any,
+    config: Optional[NotificationConfig] = None,
+    on_log: Optional[Callable[[str], None]] = None,
+    on_web_event: Optional[Callable[[dict], None]] = None,
+    bypass_dedup: bool = False,
+    cooldown_seconds: float = EQUIPMENT_SHORTAGE_ALERT_COOLDOWN_SECONDS,
+    now_fn: Callable[[], float] = time.monotonic,
+) -> bool:
+    """Phát Thông Báo Đa Kênh khi Thành hết/thiếu quân giới lúc biên chế (ret=42)."""
+    cfg = config or NotificationConfig()
+    if not cfg.equipment_shortage_alert_enabled or event is None:
+        return False
+
+    city_id = int(getattr(event, "city_id", 0) or 0)
+    city_name = str(getattr(event, "city_name", "") or "").strip()
+    general_id = int(getattr(event, "general_id", 0) or 0)
+    general_name = str(getattr(event, "general_name", "") or "").strip()
+    soldier_type = int(getattr(event, "soldier_type", 0) or 0)
+    requested = int(getattr(event, "requested", 0) or 0)
+    provisioned = int(getattr(event, "provisioned", 0) or 0)
+    missing_troops = int(getattr(event, "missing_troops", 0) or 0)
+    items = tuple(getattr(event, "items", ()) or ())
+    acc_label = str(account_key or "").strip() or "Tài khoản"
+
+    item_ids = tuple(sorted(int(getattr(it, "equipment_id", 0) or 0) for it in items))
+    dedup_key = (acc_label, city_id, soldier_type, item_ids)
+    if not bypass_dedup:
+        now_ts = float(now_fn())
+        with _lock:
+            last_ts = _notified_equipment_keys.get(dedup_key)
+            if last_ts is not None and (now_ts - last_ts) < max(0.0, float(cooldown_seconds)):
+                return False
+            _notified_equipment_keys[dedup_key] = now_ts
+
+    branch_name = {1: "Bộ binh", 2: "Kỵ binh", 3: "Cung binh"}.get(
+        soldier_type, f"Binh chủng #{soldier_type}"
+    )
+    city_label = f"{city_name} (ID {city_id})" if city_name else f"Thành #{city_id}"
+    gen_label = (
+        f"{general_name} (#{general_id})"
+        if general_name
+        else (f"Tướng #{general_id}" if general_id else "Võ tướng")
+    )
+    if provisioned > 0:
+        troop_summary = f"đã biên chế {provisioned:,}/{requested:,}, còn thiếu {missing_troops:,} lính"
+    else:
+        troop_summary = f"thiếu {missing_troops:,} lính (không biên chế được thêm)"
+
+    item_lines_plain: list[str] = []
+    item_lines_html: list[str] = []
+    for it in items:
+        dname = getattr(it, "display_name", "") or f"Quân giới #{getattr(it, 'equipment_id', 0)}"
+        avail = int(getattr(it, "available", 0) or 0)
+        needed = int(getattr(it, "needed", 0) or 0)
+        item_lines_plain.append(f"{dname} (còn {avail:,} / cần {needed:,})")
+        item_lines_html.append(f"• {html.escape(dname)}: còn {avail:,} / cần {needed:,}")
+
+    items_plain = "; ".join(item_lines_plain) if item_lines_plain else "Kho thành không đủ quân giới phù hợp"
+    items_html = "\n".join(item_lines_html) if item_lines_html else "• Kho thành không đủ quân giới phù hợp"
+
+    title = "🛡️ HẾT QUÂN GIỚI KHI BIÊN CHẾ!"
+    plain_body = (
+        f"Tài khoản: {acc_label} | Thành: {city_label}\n"
+        f"Tướng: {gen_label} | Binh chủng: {branch_name}\n"
+        f"Tình trạng: {troop_summary}\n"
+        f"Quân giới: {items_plain}"
+    )
+    telegram_msg = (
+        f"🛡️ <b>[Linh Vương] HẾT QUÂN GIỚI KHI BIÊN CHẾ!</b>\n"
+        f"👤 <b>Tài khoản:</b> {html.escape(acc_label)}\n"
+        f"🏰 <b>Thành:</b> {html.escape(city_label)}\n"
+        f"⚔️ <b>Tướng / Binh chủng:</b> {html.escape(gen_label)} — {html.escape(branch_name)}\n"
+        f"📉 <b>Tình trạng:</b> {html.escape(troop_summary)}\n"
+        f"📦 <b>Quân giới thiếu:</b>\n{items_html}"
+    )
+    log_line = f"🛡️ [HẾT QUÂN GIỚI] {city_label} — {branch_name} ({troop_summary}) | {items_plain}"
+
+    if on_log:
+        try:
+            on_log(log_line)
+        except Exception:
+            pass
+
+    if on_web_event and cfg.web_enabled:
+        try:
+            on_web_event(
+                {
+                    "kind": "equipment_shortage",
+                    "account_key": acc_label,
+                    "city_id": city_id,
+                    "city_name": city_name,
+                    "soldier_type": soldier_type,
+                    "title": title,
+                    "body": plain_body,
+                    "sound": cfg.sound_enabled,
+                }
+            )
+        except Exception:
+            pass
+
+    def _worker():
+        if cfg.desktop_enabled:
+            send_desktop_toast(title, plain_body, sound=cfg.sound_enabled)
+        elif cfg.sound_enabled:
+            play_alert_sound()
+
+        if cfg.telegram_enabled and cfg.telegram_bot_token and cfg.telegram_chat_id:
+            ok, res_msg = send_telegram_message(
+                bot_token=cfg.telegram_bot_token,
+                chat_id=cfg.telegram_chat_id,
+                message=telegram_msg,
+            )
+            if not ok and on_log:
+                try:
+                    on_log(f"⚠️ [Telegram] {res_msg}")
+                except Exception:
+                    pass
+
+    threading.Thread(
+        target=_worker, name="EquipmentShortageNotificationWorker", daemon=True
+    ).start()
     return True

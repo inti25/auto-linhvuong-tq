@@ -7,6 +7,7 @@ thời gian thực mà hoàn toàn không phụ thuộc Tkinter.
 
 from collections import deque
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -94,7 +95,9 @@ from .notifications import (
     NotificationConfig,
     dispatch_attack_alert,
     dispatch_boss_alert,
+    dispatch_equipment_shortage_alert,
     dispatch_system_alert,
+    reset_equipment_shortage_alerts,
     reset_system_alert,
 )
 from .paths import (
@@ -453,6 +456,8 @@ class AccountSession:
         self.gateway = GatewayClient(
             self.server_id, self.session, relogin_callback=relogin_cb, proxy_pool=self.proxy_pool
         )
+        self.gateway.on_equipment_shortage = self._handle_equipment_shortage
+        self.gateway.on_equipment_recovered = self._handle_equipment_recovered
         self.tp_executor = ThaoPhatExecutor(self.gateway)
         self.roster = Roster()
         self.shared_target_locks = TargetLocks()
@@ -590,8 +595,56 @@ class AccountSession:
             attack_alert_enabled=np.attack_alert_enabled,
             attack_alert_pvp_only=np.attack_alert_pvp_only,
             attack_check_interval_minutes=np.attack_check_interval_minutes,
+            equipment_shortage_alert_enabled=np.equipment_shortage_alert_enabled,
             telegram_bot_token=np.telegram_bot_token,
             telegram_chat_id=np.telegram_chat_id,
+        )
+
+    def _enrich_equipment_shortage_event(self, event: Any) -> Any:
+        if event is None:
+            return None
+        city_name = str(getattr(event, "city_name", "") or "").strip()
+        general_name = str(getattr(event, "general_name", "") or "").strip()
+        roster = getattr(self, "roster", None)
+        if roster is not None:
+            if not city_name:
+                base = roster.base_by_id(int(getattr(event, "city_id", 0) or 0))
+                if base and base.name:
+                    city_name = base.name
+            if not general_name:
+                gid = int(getattr(event, "general_id", 0) or 0)
+                for b in roster.bases:
+                    gen = next((g for g in roster.generals_of(b.id) if g.id == gid), None)
+                    if gen and gen.name:
+                        general_name = gen.name
+                        break
+        if (
+            city_name != getattr(event, "city_name", "")
+            or general_name != getattr(event, "general_name", "")
+        ):
+            try:
+                return replace(event, city_name=city_name, general_name=general_name)
+            except TypeError:
+                pass
+        return event
+
+    def _handle_equipment_shortage(self, event: Any) -> None:
+        if getattr(self, "_destroyed", False):
+            return
+        enriched = self._enrich_equipment_shortage_event(event)
+        dispatch_equipment_shortage_alert(
+            account_key=self.account_key,
+            event=enriched,
+            config=self._notification_config(),
+            on_log=lambda m: self.append_log("global", m),
+            on_web_event=lambda ev: self._emit("notification", ev),
+        )
+
+    def _handle_equipment_recovered(self, city_id: int, soldier_type: int) -> None:
+        reset_equipment_shortage_alerts(
+            account_key=self.account_key,
+            city_id=city_id,
+            soldier_type=soldier_type,
         )
 
     def _build_relogin_callback(self) -> Optional[Callable[[], bool]]:

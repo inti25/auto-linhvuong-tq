@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from .armament import fetch_armament
+from .armament import fetch_armament, parse_armament
 from .gateway import GatewayClient
 from .roster import Army
 
@@ -24,6 +24,42 @@ POPULATION_COMFORT_SUCCESS_COOLDOWN = 900.0
 POPULATION_COMFORT_RETRY_COOLDOWN = 60.0
 MIN_PARTIAL_PROVISION_BATCH = 50
 POPULATION_SHORTAGE_RETS = frozenset({34, 53, 55})
+EQUIPMENT_SHORTAGE_RET = 42
+SOLDIER_TYPE_NAMES = {
+    1: "Bộ binh",
+    2: "Kỵ binh",
+    3: "Cung binh",
+}
+
+_EXTRA_WEAPON_VI_NAMES: dict[int, str] = {
+    153: "Đông dương đao (Cường hóa)",
+    154: "Thú vương thương (Cường hóa)",
+    155: "Đồ mã qua (Cường hóa)",
+    252: "Hồng vũ cung",
+    253: "Ngưu giác cung (Cường hóa)",
+    254: "Xạ ảnh cung (Cường hóa)",
+    255: "Hồng vũ cung (Cường hóa)",
+    257: "Long phi hỏa nộ (Cường hóa)",
+    352: "Long phi chiến giáp (Cường hóa)",
+    451: "Hung Nô phiêu kị (Cường hóa)",
+    453: "Long phi thiết kỵ (Cường hóa)",
+}
+
+
+def _resolve_weapon_vi_name(eid: int) -> str:
+    """Tra tên tiếng Việt của quân giới theo ID (lazy-import tránh circular import)."""
+    wid = int(eid)
+    if wid in _EXTRA_WEAPON_VI_NAMES:
+        return _EXTRA_WEAPON_VI_NAMES[wid]
+    try:
+        from .tasks.logistics import TRANSFER_WEAPONS_DATA
+
+        info = TRANSFER_WEAPONS_DATA.get(wid)
+        if info and info[0]:
+            return str(info[0])
+    except Exception:
+        pass
+    return ""
 
 
 def has_population_shortage(results: Optional[list[tuple[int, int, bool, int]]]) -> bool:
@@ -34,6 +70,55 @@ def has_population_shortage(results: Optional[list[tuple[int, int, bool, int]]])
         (not succ) and ret_code in POPULATION_SHORTAGE_RETS
         for _, _, succ, ret_code in results
     )
+
+
+def has_equipment_shortage(results: Optional[list[tuple[int, int, bool, int]]]) -> bool:
+    """Kiểm tra kết quả adjust_troops có phản ánh thiếu/hết quân giới (ret=42) hay không."""
+    if not results:
+        return False
+    return any(
+        (not succ) and ret_code == EQUIPMENT_SHORTAGE_RET
+        for _, _, succ, ret_code in results
+    )
+
+
+@dataclass(frozen=True)
+class EquipmentShortageItem:
+    """Chi tiết một loại quân giới bị thiếu khi biên chế."""
+
+    equipment_id: int
+    name_vi: str
+    name_raw: str
+    available: int
+    needed: int
+    slots: int = 1
+
+    @property
+    def display_name(self) -> str:
+        vi = (self.name_vi or "").strip()
+        raw = (self.name_raw or "").strip()
+        if vi and raw and vi.lower() != raw.lower():
+            return f"{vi} ({raw})"
+        if vi:
+            return vi
+        if raw:
+            return raw
+        return f"Quân giới #{self.equipment_id}"
+
+
+@dataclass(frozen=True)
+class EquipmentShortageEvent:
+    """Sự kiện hết hoặc thiếu quân giới tại Thành trong lúc biên chế."""
+
+    city_id: int
+    city_name: str
+    general_id: int
+    soldier_type: int
+    requested: int
+    provisioned: int
+    missing_troops: int
+    items: tuple[EquipmentShortageItem, ...] = ()
+    general_name: str = ""
 
 
 def _raise_if_captcha(ret: Any) -> None:
@@ -55,7 +140,7 @@ ERROR_MESSAGES = {
     34: "Dân số rảnh rỗi không đủ",
     35: "Thành không có tướng khả dụng",
     40: "Tướng đang bận (không ở trong thành)",
-    42: "Tướng chưa trang bị vũ khí phù hợp cho binh chủng này",
+    42: "Kho thành không đủ quân giới (hoặc tướng chưa lắp quân giới cho binh chủng này)",
     43: "Điều quân vượt sức chứa thống lĩnh tối đa của tướng",
     53: "Tân binh không đủ để biên chế",
     55: "Đang trong thời gian chờ an dân",
@@ -260,18 +345,55 @@ class ArmyProvisioner:
         gateway: GatewayClient,
         sleep_fn: Callable[[float], None] = time.sleep,
         clock_fn: Callable[[], float] = time.monotonic,
+        on_equipment_shortage: Optional[Callable[[EquipmentShortageEvent], None]] = None,
+        on_equipment_recovered: Optional[Callable[[int, int], None]] = None,
     ):
         self.gateway = gateway
         self.sleep_fn = sleep_fn
         self.clock_fn = clock_fn
+        self.on_equipment_shortage = on_equipment_shortage
+        self.on_equipment_recovered = on_equipment_recovered
         self._comfort_next_allowed: dict[int, float] = {}
         self._waiting_population: dict[int, bool] = {}
 
-    def _fetch_city_stock(self, city_id: int) -> tuple[Optional[int], dict[str, int]]:
-        """Đọc số tân binh và tồn kho quân giới theo tên từ API Common.ashx?id=27."""
+    def _emit_equipment_shortage(
+        self,
+        event: EquipmentShortageEvent,
+        callback: Optional[Callable[[EquipmentShortageEvent], None]] = None,
+    ) -> None:
+        cb = (
+            callback
+            or self.on_equipment_shortage
+            or getattr(self.gateway, "on_equipment_shortage", None)
+        )
+        if callable(cb):
+            try:
+                cb(event)
+            except Exception as exc:
+                logger.debug(f"Lỗi callback cảnh báo hết quân giới: {exc}")
+
+    def _emit_equipment_recovered(
+        self,
+        city_id: int,
+        soldier_type: int,
+        callback: Optional[Callable[[int, int], None]] = None,
+    ) -> None:
+        cb = (
+            callback
+            or self.on_equipment_recovered
+            or getattr(self.gateway, "on_equipment_recovered", None)
+        )
+        if callable(cb):
+            try:
+                cb(int(city_id), int(soldier_type))
+            except Exception as exc:
+                logger.debug(f"Lỗi callback khôi phục quân giới: {exc}")
+
+    def _fetch_city_stock_info(self, city_id: int) -> tuple[Optional[int], dict[str, int], str]:
+        """Đọc số tân binh, tồn kho quân giới theo tên và tên Thành từ API Common.ashx?id=27."""
         resp = self.gateway.call("Common.ashx", 27, {"_": ""}) or {}
         if resp.get("ret") != 0:
-            return None, {}
+            return None, {}, ""
         target_cid = int(city_id)
         for city_data in resp.get("list", []):
             if not isinstance(city_data, list) or len(city_data) <= 2:
@@ -279,6 +401,7 @@ class ArmyProvisioner:
             try:
                 if int(city_data[0]) != target_cid:
                     continue
+                city_name = str(city_data[1] or "").strip()
                 recruits = int(city_data[2])
             except (ValueError, TypeError):
                 continue
@@ -295,13 +418,50 @@ class ArmyProvisioner:
                         name = str(entry[1] or "").strip()
                         if name:
                             equip_by_name[name] = max(equip_by_name.get(name, 0), qty)
-            return recruits, equip_by_name
-        return None, {}
+            return recruits, equip_by_name, city_name
+        return None, {}, ""
+
+    def _fetch_city_stock(self, city_id: int) -> tuple[Optional[int], dict[str, int]]:
+        """Đọc số tân binh và tồn kho quân giới theo tên từ API Common.ashx?id=27."""
+        recruits, equip_by_name, _ = self._fetch_city_stock_info(city_id)
+        return recruits, equip_by_name
 
     def check_recruits(self, city_id: int) -> Optional[int]:
         """Kiểm tra số lượng tân binh có sẵn trong kho của thành từ API Common.ashx?id=27."""
         recruits, _ = self._fetch_city_stock(city_id)
         return recruits
+
+    @staticmethod
+    def _build_shortage_items(
+        slot_counts: Counter[int],
+        names: dict[int, str],
+        equip_stock: dict[str, int],
+        diff: int,
+        provisioned: int,
+        per_slot_multiplier: bool,
+    ) -> tuple[EquipmentShortageItem, ...]:
+        remaining = max(0, int(diff) - int(provisioned))
+        items: list[EquipmentShortageItem] = []
+        all_items: list[EquipmentShortageItem] = []
+        for eid, cnt in slot_counts.items():
+            raw_name = str(names.get(eid, "") or "").strip()
+            vi_name = _resolve_weapon_vi_name(eid)
+            mult = int(cnt) if per_slot_multiplier else 1
+            stock_before = int(equip_stock.get(raw_name, 0)) if raw_name else 0
+            avail_after = max(0, stock_before - int(provisioned) * mult)
+            needed_for_rem = remaining * mult
+            item = EquipmentShortageItem(
+                equipment_id=int(eid),
+                name_vi=vi_name,
+                name_raw=raw_name,
+                available=avail_after,
+                needed=needed_for_rem,
+                slots=int(cnt),
+            )
+            all_items.append(item)
+            if avail_after < needed_for_rem:
+                items.append(item)
+        return tuple(items if items else all_items)
 
     def _estimate_equipment_caps(
         self,
@@ -347,19 +507,73 @@ class ArmyProvisioner:
         comfort_attempted: Optional[set[int]],
         exhausted_cities: Optional[set[int]],
         apply_min_batch_guard: bool,
+        max_assignable: Optional[int] = None,
         on_log: Optional[Callable[[str], None]] = None,
+        on_equipment_shortage: Optional[Callable[[EquipmentShortageEvent], None]] = None,
     ) -> Optional[list[tuple[int, int, bool, int]]]:
         """Biên chế từng phần tối đa theo lượng quân giới hiện có khi OPT.ashx?id=6 báo ret=42."""
-        _, equip_stock = self._fetch_city_stock(cid)
-        caps = [
-            c
-            for c in self._estimate_equipment_caps(cid, general_id, soldier_type, equip_stock)
-            if 0 < c < diff
-        ]
-        if not caps:
+        recruits, equip_stock, city_name = self._fetch_city_stock_info(cid)
+        stock_ok = recruits is not None
+        tname = {1: "Bộ", 2: "Kỵ", 3: "Cung"}.get(soldier_type, "Quân")
+
+        resp12 = self.gateway.call(
+            "Common.ashx",
+            12,
+            {"lGeneralID": str(int(general_id)), "lCityID": str(int(cid)), "_": ""},
+        )
+        has_equip_block = isinstance(resp12, dict) and any(
+            k in resp12 for k in ("infantry_equip", "cavalry_equip", "bowman_equip")
+        )
+        snap = parse_armament(resp12) if has_equip_block else None
+
+        if snap is None:
+            event = EquipmentShortageEvent(
+                city_id=cid,
+                city_name=city_name,
+                general_id=int(general_id),
+                soldier_type=soldier_type,
+                requested=diff,
+                provisioned=0,
+                missing_troops=diff,
+                items=(),
+            )
+            if on_log:
+                city_label = f"{city_name} ({cid})" if city_name else f"Thành {cid}"
+                on_log(
+                    f"   [Biên chế] ⚠️ Hết/thiếu quân giới {tname} tại {city_label} (mã 42, thiếu {diff:,} lính)"
+                )
+            self._emit_equipment_shortage(event, on_equipment_shortage)
             return None
 
-        tname = {1: "Bộ", 2: "Kỵ", 3: "Cung"}.get(soldier_type, "Quân")
+        scope_map = {1: snap.infantry, 2: snap.cavalry, 3: snap.bowman}
+        eids = scope_map.get(soldier_type, ())
+        slot_counts = Counter(e for e in eids if e > 0)
+        if not slot_counts:
+            if on_log:
+                on_log(
+                    f"   [Biên chế] ⚠️ Tướng #{general_id} chưa lắp quân giới cho {tname} binh (mã 42)"
+                )
+            return None
+
+        has_all_names = all(bool(snap.names.get(eid, "").strip()) for eid in slot_counts)
+        cap_unique = 0
+        cap_per_slot = 0
+        caps: list[int] = []
+        if equip_stock and has_all_names:
+            cap_unique = min(equip_stock.get(snap.names[eid].strip(), 0) for eid in slot_counts)
+            cap_per_slot = min(
+                equip_stock.get(snap.names[eid].strip(), 0) // cnt
+                for eid, cnt in slot_counts.items()
+            )
+            for c in (cap_unique, cap_per_slot):
+                if (
+                    0 < c < diff
+                    and (max_assignable is None or c <= max_assignable)
+                    and c not in caps
+                ):
+                    caps.append(c)
+
+        hit_other_error = False
         for cap in caps:
             payload = {
                 "lGeneralID": str(general_id),
@@ -373,10 +587,31 @@ class ArmyProvisioner:
             _raise_if_captcha(ret_eq)
             if ret_eq == 0:
                 remaining = diff - cap
-                if on_log:
-                    on_log(
-                        f"   [Biên chế từng phần] 📦 Kho quân giới chỉ đủ {tname} +{cap}/{diff} (còn thiếu {remaining} do thiếu quân giới)"
+                per_slot_mult = cap == cap_per_slot and cap_per_slot < cap_unique
+                items = (
+                    self._build_shortage_items(
+                        slot_counts, snap.names, equip_stock, diff, cap, per_slot_mult
                     )
+                    if stock_ok
+                    else ()
+                )
+                event = EquipmentShortageEvent(
+                    city_id=cid,
+                    city_name=city_name,
+                    general_id=int(general_id),
+                    soldier_type=soldier_type,
+                    requested=diff,
+                    provisioned=cap,
+                    missing_troops=remaining,
+                    items=items,
+                )
+                if on_log:
+                    items_str = ", ".join(it.display_name for it in items)
+                    detail = f" — hết {items_str}" if items_str else ""
+                    on_log(
+                        f"   [Biên chế từng phần] 📦 Kho quân giới chỉ đủ {tname} +{cap}/{diff} (còn thiếu {remaining} do thiếu quân giới{detail})"
+                    )
+                self._emit_equipment_shortage(event, on_equipment_shortage)
                 return [(soldier_type, cap, True, 0), (soldier_type, remaining, False, 42)]
             if ret_eq == 42:
                 continue
@@ -401,14 +636,16 @@ class ArmyProvisioner:
                 )
                 assignable = min(cap, known_avail + bought)
                 if assignable <= 0:
-                    return None
+                    hit_other_error = True
+                    break
                 if (
                     apply_min_batch_guard
                     and was_waiting
                     and bought == 0
                     and assignable < min(cap, MIN_PARTIAL_PROVISION_BATCH)
                 ):
-                    return None
+                    hit_other_error = True
+                    break
                 sub_payload = {
                     "lGeneralID": str(general_id),
                     "lSoldierType": str(soldier_type),
@@ -432,14 +669,69 @@ class ArmyProvisioner:
                         on_log(
                             f"   [Biên chế từng phần] 📦 Đã biên chế {tname} +{assignable}/{diff} theo quân giới hiện có (còn thiếu {remaining})"
                         )
+                    if rem_ret == 42:
+                        per_slot_mult = cap == cap_per_slot and cap_per_slot < cap_unique
+                        items = (
+                            self._build_shortage_items(
+                                slot_counts,
+                                snap.names,
+                                equip_stock,
+                                diff,
+                                assignable,
+                                per_slot_mult,
+                            )
+                            if stock_ok
+                            else ()
+                        )
+                        event = EquipmentShortageEvent(
+                            city_id=cid,
+                            city_name=city_name,
+                            general_id=int(general_id),
+                            soldier_type=soldier_type,
+                            requested=diff,
+                            provisioned=assignable,
+                            missing_troops=remaining,
+                            items=items,
+                        )
+                        self._emit_equipment_shortage(event, on_equipment_shortage)
                     return [
                         (soldier_type, assignable, True, 0),
                         (soldier_type, remaining, False, rem_ret),
                     ]
                 if ret_sub == 42:
                     continue
-                return None
-            return None
+                hit_other_error = True
+                break
+            hit_other_error = True
+            break
+
+        if not hit_other_error:
+            items = (
+                self._build_shortage_items(slot_counts, snap.names, equip_stock, diff, 0, True)
+                if stock_ok
+                else ()
+            )
+            event = EquipmentShortageEvent(
+                city_id=cid,
+                city_name=city_name,
+                general_id=int(general_id),
+                soldier_type=soldier_type,
+                requested=diff,
+                provisioned=0,
+                missing_troops=diff,
+                items=items,
+            )
+            if on_log:
+                city_label = f"{city_name} ({cid})" if city_name else f"Thành {cid}"
+                items_str = (
+                    ", ".join(it.display_name for it in items)
+                    if items
+                    else "không đủ quân giới trong kho"
+                )
+                on_log(
+                    f"   [Biên chế] ⚠️ Hết quân giới {tname} tại {city_label}: {items_str} (thiếu {diff:,} lính)"
+                )
+            self._emit_equipment_shortage(event, on_equipment_shortage)
         return None
 
     def check_idle_population(self, city_id: int) -> Optional[int]:
@@ -703,6 +995,7 @@ class ArmyProvisioner:
         comfort_attempted: Optional[set[int]] = None,
         exhausted_cities: Optional[set[int]] = None,
         apply_min_batch_guard: bool = True,
+        on_equipment_shortage: Optional[Callable[[EquipmentShortageEvent], None]] = None,
     ) -> list[tuple[int, int, bool, int]]:
         """Thiết lập biên chế quân cho tướng bằng API OPT.ashx?id=6.
 
@@ -748,6 +1041,8 @@ class ArmyProvisioner:
             _raise_if_captcha(ret)
 
             if ret == 0:
+                if cid > 0:
+                    self._emit_equipment_recovered(cid, soldier_type)
                 results.append((soldier_type, diff, True, 0))
                 continue
 
@@ -763,6 +1058,7 @@ class ArmyProvisioner:
                     exhausted_cities=exhausted_cities,
                     apply_min_batch_guard=apply_min_batch_guard,
                     on_log=on_log,
+                    on_equipment_shortage=on_equipment_shortage,
                 )
                 if eq_res is not None:
                     results.extend(eq_res)
@@ -804,6 +1100,8 @@ class ArmyProvisioner:
                     resp2 = self.gateway.call("OPT.ashx", 6, payload) or {}
                     ret2 = resp2.get("ret", -1)
                     _raise_if_captcha(ret2)
+                    if ret2 == 0:
+                        self._emit_equipment_recovered(cid, soldier_type)
                     if ret2 == 42:
                         eq_res = self._provision_partial_by_equipment(
                             cid,
@@ -816,6 +1114,7 @@ class ArmyProvisioner:
                             exhausted_cities=exhausted_cities,
                             apply_min_batch_guard=apply_min_batch_guard,
                             on_log=on_log,
+                            on_equipment_shortage=on_equipment_shortage,
                         )
                         if eq_res is not None:
                             results.extend(eq_res)
@@ -880,12 +1179,32 @@ class ArmyProvisioner:
                                 (soldier_type, remaining, False, shortage_ret)
                             )
                         else:
+                            if cid > 0:
+                                self._emit_equipment_recovered(cid, soldier_type)
                             if on_log:
                                 on_log(
                                     f"   [Biên chế] ✅ Đã biên chế {tname} +{assignable}"
                                 )
                             results.append((soldier_type, assignable, True, 0))
                         continue
+                    if ret_part == 42 and cid > 0:
+                        eq_res = self._provision_partial_by_equipment(
+                            cid,
+                            base_id,
+                            general_id,
+                            soldier_type,
+                            diff,
+                            auto_recruit=auto_recruit,
+                            comfort_attempted=comfort_attempted,
+                            exhausted_cities=exhausted_cities,
+                            apply_min_batch_guard=apply_min_batch_guard,
+                            max_assignable=assignable,
+                            on_log=on_log,
+                            on_equipment_shortage=on_equipment_shortage,
+                        )
+                        if eq_res is not None:
+                            results.extend(eq_res)
+                            continue
                     results.append((soldier_type, diff, False, ret_part))
                     continue
 

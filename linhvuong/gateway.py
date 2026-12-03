@@ -45,6 +45,8 @@ class GatewayClient:
         self._last_relogin_time = 0.0
         self._map_cache: dict[int, tuple[float, dict]] = {}
         self._map_cache_lock = threading.Lock()
+        self.on_equipment_shortage: Optional[Callable[[Any], None]] = None
+        self.on_equipment_recovered: Optional[Callable[[int, int], None]] = None
         headers_attr = getattr(self.session, "headers", None)
         if headers_attr is not None and hasattr(headers_attr, "update"):
             try:

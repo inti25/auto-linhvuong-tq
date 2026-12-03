@@ -575,6 +575,7 @@ class NotificationProfile:
     attack_alert_enabled: bool = True
     attack_alert_pvp_only: bool = False
     attack_check_interval_minutes: int = 5
+    equipment_shortage_alert_enabled: bool = True
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
@@ -603,6 +604,7 @@ class NotificationProfile:
         attack_alert_enabled: Optional[bool] = None,
         attack_alert_pvp_only: Optional[bool] = None,
         attack_check_interval_minutes: Optional[int] = None,
+        equipment_shortage_alert_enabled: Optional[bool] = None,
         **kwargs,
     ):
         d_val = notify_desktop_toast if notify_desktop_toast is not None else desktop_enabled
@@ -623,6 +625,9 @@ class NotificationProfile:
         self.attack_alert_pvp_only = False if attack_alert_pvp_only is None else bool(attack_alert_pvp_only)
         self.attack_check_interval_minutes = (
             5 if attack_check_interval_minutes is None else self._parse_attack_interval(attack_check_interval_minutes)
+        )
+        self.equipment_shortage_alert_enabled = (
+            True if equipment_shortage_alert_enabled is None else bool(equipment_shortage_alert_enabled)
         )
 
         self.telegram_bot_token = str(kwargs.get("telegram_bot_token", telegram_bot_token)).strip()
@@ -692,6 +697,7 @@ class NotificationProfile:
             attack_check_interval_minutes=cls._parse_attack_interval(
                 data.get("attack_check_interval_minutes", 5)
             ),
+            equipment_shortage_alert_enabled=bool(data.get("equipment_shortage_alert_enabled", True)),
             telegram_bot_token=str(data.get("telegram_bot_token", "")).strip(),
             telegram_chat_id=str(data.get("telegram_chat_id", "")).strip(),
         )
@@ -707,6 +713,7 @@ class NotificationProfile:
             "attack_alert_enabled": self.attack_alert_enabled,
             "attack_alert_pvp_only": self.attack_alert_pvp_only,
             "attack_check_interval_minutes": self.attack_check_interval_minutes,
+            "equipment_shortage_alert_enabled": self.equipment_shortage_alert_enabled,
             "notify_desktop_toast": self.desktop_enabled,
             "notify_sound": self.sound_enabled,
             "notify_web": self.web_enabled,

@@ -2445,3 +2445,65 @@ def test_runtime_and_web_binhman_split_thresholds(tmp_path, monkeypatch):
     assert "bm-stam-thresh" in app_js
     assert "bm-army-thresh" in app_js
 
+
+def test_runtime_account_session_equipment_shortage_alert_and_recover(tmp_path, monkeypatch):
+    from pathlib import Path
+    from linhvuong.notifications import reset_notified_bosses
+    from linhvuong.roster import Army
+    from linhvuong.troops import ArmyProvisioner, TargetArmy
+
+    reset_notified_bosses()
+    _mock_offline(monkeypatch)
+    monkeypatch.setattr("linhvuong.notifications.send_desktop_toast", lambda *a, **kw: False)
+    monkeypatch.setattr("linhvuong.notifications.play_alert_sound", lambda *a, **kw: None)
+
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    events = []
+    wm.subscribe(lambda acc, ev, payload: events.append((acc, ev, payload)))
+    sess = wm.login_account(server_id=53, username="eq_user", password="pw")
+    sess.update_profile({"notifications": {"desktop_enabled": False, "sound_enabled": False, "web_enabled": True}})
+
+    opt6_replies = [{"ret": 42}, {"ret": 42}, {"ret": 0}, {"ret": 42}]
+
+    def fake_call(ep, api_id, data=None, **kw):
+        if ep == "Common.ashx" and api_id == 27:
+            return {"ret": 0, "list": [[1001, "", 50000]]}
+        if ep == "Common.ashx" and api_id == 12:
+            return {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]}
+        if ep == "OPT.ashx" and api_id == 6:
+            return opt6_replies.pop(0)
+        return {"ret": 0}
+
+    sess.gateway.call = fake_call  # type: ignore[method-assign]
+    prov = ArmyProvisioner(sess.gateway, sleep_fn=lambda _s: None)
+
+    # Lần 1: ret=42 -> tự enrich tên Thành/Tướng từ sess.roster, emit notification & global log
+    res1 = prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res1 == [(1, 500, False, 42)]
+
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 1
+    assert "Lạc Dương" in notif_evs[0]["body"]
+    assert "Triệu Vân" in notif_evs[0]["body"]
+    assert "Thảo nghịch khôi giáp" in notif_evs[0]["body"]
+    assert any("HẾT QUÂN GIỚI" in line for line in sess.get_logs("global"))
+
+    # Lần 2: cùng Thành/binh chủng trong cooldown -> bị chống lặp
+    prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 1
+
+    # Lần 3: biên chế lại thành công (ret=0) -> reset chống lặp
+    res_ok = prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+
+    # Lần 4: lại thiếu -> phát cảnh báo mới
+    prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 2
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "nf-equip-en" in app_js
+    assert "equipment_shortage_alert_enabled" in app_js
+

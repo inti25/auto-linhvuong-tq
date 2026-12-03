@@ -7,11 +7,14 @@ from linhvuong.battle import BattleController, BattleEngine, BattleState, Battle
 from linhvuong.notifications import (
     NotificationConfig,
     dispatch_boss_alert,
+    dispatch_equipment_shortage_alert,
+    reset_equipment_shortage_alerts,
     reset_notified_bosses,
     send_desktop_toast,
     send_telegram_message,
 )
 from linhvuong.profile import CombatProfile, NotificationProfile, Profile
+from linhvuong.troops import EquipmentShortageEvent, EquipmentShortageItem
 
 
 def test_notification_config_serialization():
@@ -307,3 +310,161 @@ def test_auto_capture_boss_wears_down_morale_when_morale_too_high():
     # Tấn công bào mòn (action = 1) chứ chưa bắt (action != 5)
     engine.change_target_attack.assert_called_with(1012, 1, 11, action=1)
     assert any("Bào mòn BOSS" in m and "85% >= 60%" in m for m in logs)
+
+
+def test_equipment_shortage_alert_config_dispatch_dedup_and_reset():
+    reset_notified_bosses()
+
+    # Tương thích ngược hồ sơ cũ không có equipment_shortage_alert_enabled -> mặc định True
+    old_prof = Profile.from_dict({"notifications": {"desktop_enabled": False}})
+    assert old_prof.notifications.equipment_shortage_alert_enabled is True
+    old_cfg = NotificationConfig.from_dict({"desktop_enabled": False})
+    assert old_cfg.equipment_shortage_alert_enabled is True
+
+    # Roundtrip khi tắt
+    prof_off = Profile.from_dict({"notifications": {"equipment_shortage_alert_enabled": False}})
+    assert prof_off.notifications.equipment_shortage_alert_enabled is False
+    assert prof_off.to_dict()["notifications"]["equipment_shortage_alert_enabled"] is False
+    assert NotificationConfig.from_dict(prof_off.to_dict()["notifications"]).equipment_shortage_alert_enabled is False
+
+    ev_g1 = EquipmentShortageEvent(
+        city_id=21936,
+        city_name="ThienCo <Main>",
+        general_id=101,
+        general_name="Quan Vũ & <Test>",
+        soldier_type=2,
+        requested=5000,
+        provisioned=1200,
+        missing_troops=3800,
+        items=(EquipmentShortageItem(406, "Du huy mã", "逾辉马", available=0, needed=3800, slots=1),),
+    )
+    ev_g2 = EquipmentShortageEvent(
+        city_id=21936,
+        city_name="ThienCo <Main>",
+        general_id=102,
+        general_name="Trương Phi",
+        soldier_type=2,
+        requested=5000,
+        provisioned=0,
+        missing_troops=5000,
+        items=(EquipmentShortageItem(406, "Du huy mã", "逾辉马", available=0, needed=5000, slots=1),),
+    )
+
+    # Khi tắt cảnh báo hết quân giới -> không phát
+    cfg_disabled = NotificationConfig(
+        desktop_enabled=False,
+        sound_enabled=False,
+        web_enabled=True,
+        telegram_enabled=False,
+        equipment_shortage_alert_enabled=False,
+    )
+    assert dispatch_equipment_shortage_alert(account_key="acc @ S53", event=ev_g1, config=cfg_disabled) is False
+
+    cfg = NotificationConfig(
+        desktop_enabled=True,
+        sound_enabled=True,
+        web_enabled=True,
+        telegram_enabled=True,
+        telegram_bot_token="bot:tok",
+        telegram_chat_id="999",
+        equipment_shortage_alert_enabled=True,
+    )
+    now = [100.0]
+    logs = []
+    web_events = []
+
+    with patch("linhvuong.notifications.send_desktop_toast") as mock_toast, patch(
+        "linhvuong.notifications.send_telegram_message", return_value=(True, "ok")
+    ) as mock_tg, patch("threading.Thread") as mock_thread:
+        def immediate_thread(target=None, **kw):
+            m = MagicMock()
+            m.start.side_effect = target
+            return m
+
+        mock_thread.side_effect = immediate_thread
+
+        # Lần 1 phát đầy đủ
+        assert (
+            dispatch_equipment_shortage_alert(
+                account_key="acc @ S53",
+                event=ev_g1,
+                config=cfg,
+                on_log=logs.append,
+                on_web_event=web_events.append,
+                cooldown_seconds=1800.0,
+                now_fn=lambda: now[0],
+            )
+            is True
+        )
+        assert len(logs) == 1
+        assert "Du huy mã (逾辉马)" in logs[0]
+        assert len(web_events) == 1
+        assert web_events[0]["kind"] == "equipment_shortage"
+        assert web_events[0]["city_id"] == 21936
+        mock_toast.assert_called_once()
+        mock_tg.assert_called_once()
+        tg_msg = mock_tg.call_args[1]["message"]
+        assert "ThienCo &lt;Main&gt;" in tg_msg
+        assert "Quan Vũ &amp; &lt;Test&gt;" in tg_msg
+
+        # Tướng khác cùng Thành / binh chủng / quân giới trong cooldown -> chống lặp
+        assert (
+            dispatch_equipment_shortage_alert(
+                account_key="acc @ S53",
+                event=ev_g2,
+                config=cfg,
+                on_log=logs.append,
+                on_web_event=web_events.append,
+                cooldown_seconds=1800.0,
+                now_fn=lambda: now[0],
+            )
+            is False
+        )
+
+        # Khác binh chủng -> vẫn phát độc lập
+        ev_inf = EquipmentShortageEvent(
+            city_id=21936,
+            city_name="ThienCo <Main>",
+            general_id=101,
+            soldier_type=1,
+            requested=1000,
+            provisioned=0,
+            missing_troops=1000,
+            items=(EquipmentShortageItem(306, "Thảo nghịch khôi giáp", "讨逆盔甲", 0, 1000, 1),),
+        )
+        assert (
+            dispatch_equipment_shortage_alert(
+                account_key="acc @ S53",
+                event=ev_inf,
+                config=cfg,
+                cooldown_seconds=1800.0,
+                now_fn=lambda: now[0],
+            )
+            is True
+        )
+
+        # Hết cooldown -> phát lại
+        now[0] += 1801.0
+        assert (
+            dispatch_equipment_shortage_alert(
+                account_key="acc @ S53",
+                event=ev_g1,
+                config=cfg,
+                cooldown_seconds=1800.0,
+                now_fn=lambda: now[0],
+            )
+            is True
+        )
+
+        # Reset thủ công (khi biên chế lại đủ) -> phát ngay nếu lại thiếu
+        reset_equipment_shortage_alerts(account_key="acc @ S53", city_id=21936, soldier_type=2)
+        assert (
+            dispatch_equipment_shortage_alert(
+                account_key="acc @ S53",
+                event=ev_g1,
+                config=cfg,
+                cooldown_seconds=1800.0,
+                now_fn=lambda: now[0],
+            )
+            is True
+        )

@@ -2756,17 +2756,46 @@ def test_notification_and_boss_capture_gui():
         dash._notify_win.destroy()
         dash._notify_win = None
 
+        # Kiểm tra _handle_equipment_shortage dùng thông tin từ roster và gọi dispatch_equipment_shortage_alert
+        from linhvuong.troops import EquipmentShortageEvent, EquipmentShortageItem
+
+        dash.username = "guiuser"
+        dash.roster = Roster(
+            cities=[City(id=1001, name="ThanhGUI", type="Thành")],
+            _generals={1001: [General(id=77, name="TrieuVan", role="vo", level=10, morale=100, stamina=100, stamina_max=100)]},
+        )
+        ev_raw = EquipmentShortageEvent(
+            city_id=1001,
+            city_name="",
+            general_id=77,
+            soldier_type=2,
+            requested=1000,
+            provisioned=0,
+            missing_troops=1000,
+            items=(EquipmentShortageItem(406, "Du huy mã", "逾辉马", 0, 1000, 1),),
+        )
+        with patch("linhvuong.dashboard.dispatch_equipment_shortage_alert") as mock_eq_dispatch:
+            dash._handle_equipment_shortage(ev_raw)
+            mock_eq_dispatch.assert_called_once()
+            eq_kw = mock_eq_dispatch.call_args.kwargs
+            assert eq_kw["event"].city_name == "ThanhGUI"
+            assert eq_kw["event"].general_name == "TrieuVan"
+            assert eq_kw["config"].equipment_shortage_alert_enabled is True
+
         # 4. Profile Collect & Apply roundtrip
+        dash.notification_config.equipment_shortage_alert_enabled = False
         prof = dash._collect_unified_profile()
         assert "notifications" in prof
         assert prof["combat"]["auto_capture_boss"] is True
         assert prof["combat"]["capture_boss_max_morale"] == "55"
         assert prof["notifications"]["telegram_bot_token"] == "123:ABC"
+        assert prof["notifications"]["equipment_shortage_alert_enabled"] is False
 
         # Reset vars and reapply
         dash.bt_auto_capture_boss_var.set(False)
         dash.bt_capture_morale_var.set("60")
         dash.notification_config.telegram_bot_token = ""
+        dash.notification_config.equipment_shortage_alert_enabled = True
 
         sections = dash._apply_unified_profile(prof)
         assert "Chiến Trường" in sections
@@ -2774,6 +2803,7 @@ def test_notification_and_boss_capture_gui():
         assert dash.bt_auto_capture_boss_var.get() is True
         assert dash.bt_capture_morale_var.get() == "55"
         assert dash.notification_config.telegram_bot_token == "123:ABC"
+        assert dash.notification_config.equipment_shortage_alert_enabled is False
     finally:
         dash.destroy()
 

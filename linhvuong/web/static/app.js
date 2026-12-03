@@ -102,7 +102,7 @@
   }
 
   function triggerWebNotification(ev) {
-    const toastKind = ev.kind === "captcha" ? "warn" : ev.kind === "attack" ? "error" : "info";
+    const toastKind = (ev.kind === "captcha" || ev.kind === "equipment_shortage") ? "warn" : ev.kind === "attack" ? "error" : "info";
     showToast(ev.title || "Thông báo", ev.body || "", toastKind);
     if (ev.sound !== false) playAlertBeep();
     if ("Notification" in window && Notification.permission === "granted") {
@@ -3186,6 +3186,7 @@
          <label>Chu kỳ kiểm tra (phút):</label>
          <input id="nf-atk-int" type="number" min="1" max="60" value="${esc(String(np.attack_check_interval_minutes || 5))}" style="width:70px;"/>
        </div>
+       <div class="form-row"><label><input id="nf-equip-en" type="checkbox" ${np.equipment_shortage_alert_enabled !== false ? "checked" : ""}/> 🛡️ Cảnh báo khi hết quân giới lúc biên chế</label></div>
        <hr style="border-color:var(--border);margin:12px 0;"/>
        <div class="form-row"><label><input id="nf-autocap" type="checkbox" ${cb.auto_capture_boss ? "checked" : ""}/> 👑 Tự động bắt sống BOSS bằng Coin khi sĩ khí &lt; </label><input id="nf-mor" type="number" value="${esc(cb.capture_boss_max_morale)}" style="width:65px;"/></div>`,
       `<button id="btn-nf-test" class="btn-sm">🧪 Thử nghiệm</button>
@@ -3203,6 +3204,7 @@
           attack_alert_enabled: $("nf-atk-en").checked,
           attack_alert_pvp_only: $("nf-atk-pvp").checked,
           attack_check_interval_minutes: atkInt,
+          equipment_shortage_alert_enabled: $("nf-equip-en").checked,
           telegram_bot_token: $("nf-tok").value.trim(),
           telegram_chat_id: $("nf-cid").value.trim(),
         },
