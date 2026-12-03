@@ -468,3 +468,36 @@ def test_equipment_shortage_alert_config_dispatch_dedup_and_reset():
             )
             is True
         )
+
+
+def test_notification_from_dict_prefers_canonical_keys_over_stale_aliases():
+    # Chỉ có khóa legacy -> fallback bình thường
+    p_legacy = NotificationProfile.from_dict({"notify_telegram": True, "notify_web": False})
+    assert p_legacy.telegram_enabled is True
+    assert p_legacy.web_enabled is False
+    c_legacy = NotificationConfig.from_dict({"notify_telegram": True, "notify_web": False})
+    assert c_legacy.telegram_enabled is True
+    assert c_legacy.web_enabled is False
+
+    # Có cả khóa chuẩn và khóa alias cũ -> khóa chuẩn phải thắng
+    mixed = {
+        "desktop_enabled": False,
+        "notify_desktop_toast": True,
+        "sound_enabled": False,
+        "notify_sound": True,
+        "web_enabled": False,
+        "notify_web": True,
+        "telegram_enabled": True,
+        "notify_telegram": False,
+    }
+    p_mixed = NotificationProfile.from_dict(mixed)
+    assert p_mixed.desktop_enabled is False
+    assert p_mixed.sound_enabled is False
+    assert p_mixed.web_enabled is False
+    assert p_mixed.telegram_enabled is True
+
+    c_mixed = NotificationConfig.from_dict(mixed)
+    assert c_mixed.desktop_enabled is False
+    assert c_mixed.sound_enabled is False
+    assert c_mixed.web_enabled is False
+    assert c_mixed.telegram_enabled is True

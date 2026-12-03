@@ -537,10 +537,14 @@
     state.pendingSelfProfileUpdates += 1;
     state.pendingSelfProfileExpiresAt = Date.now() + 5000;
     try {
-      await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/profile`, {
+      const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/profile`, {
         method: "PUT",
         body: patch,
       });
+      if (res && res.profile && state.snapshot) {
+        state.snapshot.profile = res.profile;
+      }
+      return res;
     } catch (e) {
       state.pendingSelfProfileUpdates = Math.max(0, state.pendingSelfProfileUpdates - 1);
       throw e;
@@ -3192,7 +3196,7 @@
       `<button id="btn-nf-test" class="btn-sm">🧪 Thử nghiệm</button>
        <button id="btn-nf-save" class="btn-primary btn-sm">💾 Lưu cấu hình</button>`
     );
-    $("btn-nf-save").onclick = async () => {
+    async function saveNotificationSettings() {
       const atkInt = Math.max(1, Math.min(60, parseInt($("nf-atk-int").value || "5", 10) || 5));
       await saveProfileImmediate({
         notifications: {
@@ -3215,10 +3219,21 @@
       });
       closeModal();
       showToast("Đã lưu", "Cài đặt thông báo & BOSS đã được cập nhật.");
+    }
+    $("btn-nf-save").onclick = async () => {
+      try {
+        await saveNotificationSettings();
+      } catch (e) {
+        showToast("Lỗi lưu cấu hình", e.message || String(e), "error");
+      }
     };
     $("btn-nf-test").onclick = async () => {
-      await $("btn-nf-save").click();
-      await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/notifications/test`, { method: "POST" });
+      try {
+        await saveNotificationSettings();
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/notifications/test`, { method: "POST" });
+      } catch (e) {
+        showToast("Lỗi thử nghiệm thông báo", e.message || String(e), "error");
+      }
     };
   }
 

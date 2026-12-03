@@ -929,6 +929,17 @@ class AccountSession:
                 if key in current and isinstance(current[key], dict) and isinstance(val, dict):
                     merged = dict(current[key])
                     merged.update(val)
+                    if key == "notifications":
+                        for canonical, alias in (
+                            ("desktop_enabled", "notify_desktop_toast"),
+                            ("sound_enabled", "notify_sound"),
+                            ("web_enabled", "notify_web"),
+                            ("telegram_enabled", "notify_telegram"),
+                        ):
+                            if canonical in val and alias not in val:
+                                merged[alias] = merged[canonical]
+                            elif alias in val and canonical not in val:
+                                merged[canonical] = merged[alias]
                     current[key] = merged
                 else:
                     current[key] = val

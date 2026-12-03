@@ -176,21 +176,21 @@ class NotificationConfig:
     def from_dict(cls, data: dict) -> "NotificationConfig":
         if not isinstance(data, dict):
             return cls()
-        d_val = data.get("notify_desktop_toast")
+        d_val = data.get("desktop_enabled")
         if d_val is None:
-            d_val = data.get("desktop_enabled", True)
+            d_val = data.get("notify_desktop_toast", True)
 
-        s_val = data.get("notify_sound")
+        s_val = data.get("sound_enabled")
         if s_val is None:
-            s_val = data.get("sound_enabled", True)
+            s_val = data.get("notify_sound", True)
 
-        w_val = data.get("notify_web")
+        w_val = data.get("web_enabled")
         if w_val is None:
-            w_val = data.get("web_enabled", True)
+            w_val = data.get("notify_web", True)
 
-        t_val = data.get("notify_telegram")
+        t_val = data.get("telegram_enabled")
         if t_val is None:
-            t_val = data.get("telegram_enabled", False)
+            t_val = data.get("notify_telegram", False)
 
         return cls(
             desktop_enabled=bool(d_val),

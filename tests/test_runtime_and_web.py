@@ -2507,3 +2507,66 @@ def test_runtime_account_session_equipment_shortage_alert_and_recover(tmp_path, 
     assert "nf-equip-en" in app_js
     assert "equipment_shortage_alert_enabled" in app_js
 
+
+def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, monkeypatch):
+    from linhvuong.profile import ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="tguser", password="pw")
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+
+    with TestClient(app) as client:
+        r = client.put(
+            f"/api/accounts/{sess.account_key}/profile",
+            json={
+                "notifications": {
+                    "web_enabled": False,
+                    "sound_enabled": False,
+                    "telegram_enabled": True,
+                    "telegram_alert_captcha": True,
+                    "telegram_alert_disconnect": False,
+                    "attack_alert_enabled": True,
+                    "attack_alert_pvp_only": True,
+                    "attack_check_interval_minutes": 7,
+                    "equipment_shortage_alert_enabled": False,
+                    "telegram_bot_token": "bot-token-xyz",
+                    "telegram_chat_id": "chat-id-999",
+                }
+            },
+        )
+        assert r.status_code == 200
+        notif = r.json()["profile"]["notifications"]
+        assert notif["telegram_enabled"] is True
+        assert notif["notify_telegram"] is True
+        assert notif["web_enabled"] is False
+        assert notif["notify_web"] is False
+        assert notif["sound_enabled"] is False
+        assert notif["notify_sound"] is False
+        assert notif["equipment_shortage_alert_enabled"] is False
+        assert notif["telegram_bot_token"] == "bot-token-xyz"
+        assert notif["telegram_chat_id"] == "chat-id-999"
+
+        ncfg = sess._notification_config()
+        assert ncfg.telegram_enabled is True
+        assert ncfg.web_enabled is False
+        assert ncfg.sound_enabled is False
+
+        disk_prof = ProfileStore.load(sess.profile_path)
+        assert disk_prof.notifications.telegram_enabled is True
+        assert disk_prof.notifications.web_enabled is False
+        assert disk_prof.notifications.sound_enabled is False
+        assert disk_prof.notifications.equipment_shortage_alert_enabled is False
+
+        # Tương thích ngược khi patch dùng khóa alias notify_telegram
+        r2 = client.put(
+            f"/api/accounts/{sess.account_key}/profile",
+            json={"notifications": {"notify_telegram": False}},
+        )
+        assert r2.status_code == 200
+        notif2 = r2.json()["profile"]["notifications"]
+        assert notif2["telegram_enabled"] is False
+        assert notif2["notify_telegram"] is False
+
+    wm.graceful_shutdown()
+
