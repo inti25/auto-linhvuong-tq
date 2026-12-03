@@ -591,6 +591,12 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/accounts/{account_key}/tasks/goidan/map-index/reset", dependencies=[Depends(require_admin)])
+    def goidan_map_index_reset(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        info = sess.reset_goidan_map_index()
+        return {"ok": True, "map_index": info}
+
     @app.post("/api/accounts/{account_key}/tasks/crafting/now", dependencies=[Depends(require_admin)])
     def craft_now(account_key: str, body: dict = Body(...)) -> dict:
         sess = _get_session(account_key)

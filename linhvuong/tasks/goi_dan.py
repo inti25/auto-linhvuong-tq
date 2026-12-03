@@ -29,6 +29,7 @@ from ..locks import LockReason
 from ..roster import Army, fetch_roster
 from ..scan import Target
 from ..troops import ArmyProvisioner, TargetArmy, has_population_shortage
+from ..world_map_index import WorldMapIndex, get_world_map_index
 from .base import (
     RET_CAPTCHA_REQUIRED,
     RET_OK,
@@ -80,6 +81,10 @@ class GoiDan:
         caller_username: str = "",
         on_caller_alert: Optional[Callable[[str, str], None]] = None,
         even_troops: bool = False,
+        scan_full_map: bool = False,
+        world_map_index: Optional[WorldMapIndex] = None,
+        extra_origins: Optional[list[tuple[int, int]]] = None,
+        on_map_index_progress: Optional[Callable[[dict], None]] = None,
     ):
         self.ctx = ctx
         self.generals = generals
@@ -115,6 +120,10 @@ class GoiDan:
         self.caller_username = (caller_username or "").strip()
         self.on_caller_alert = on_caller_alert
         self.even_troops = bool(even_troops)
+        self.scan_full_map = bool(scan_full_map)
+        self.world_map_index = world_map_index
+        self.extra_origins = list(extra_origins) if extra_origins else []
+        self.on_map_index_progress = on_map_index_progress
         self._helper_origins: Optional[list[tuple[int, int]]] = None
 
         # Tự động suy ra mode từ target_type nếu mode chưa được chỉ định
@@ -297,8 +306,42 @@ class GoiDan:
         self._helper_origins = origins
         return origins
 
+    def _resolve_world_map_index(self) -> Optional[WorldMapIndex]:
+        if self.world_map_index is not None:
+            return self.world_map_index
+        server_id = getattr(self.ctx.gateway, "server_id", 0) or 0
+        if int(server_id) > 0:
+            return get_world_map_index(int(server_id))
+        return None
+
     def _find_pullable_man(self, curr_type: int) -> Optional[Target]:
-        """Quét mở rộng tối thiểu tới 25..50 ô (hoặc self.radius nếu lớn hơn) và fallback quanh thành Tài Khoản Gọi Hộ."""
+        """Quét tìm Man Thường (toàn bản đồ qua Chỉ Mục hoặc quét cục bộ quanh Thành/Acc gọi hộ)."""
+        if self.scan_full_map:
+            index = self._resolve_world_map_index()
+            if index is not None:
+                seed_origins: list[tuple[int, int]] = []
+                if self.origin:
+                    seed_origins.append(self.origin)
+                for eo in self.extra_origins:
+                    if eo and eo != (0, 0):
+                        seed_origins.append(eo)
+                if self.has_helper_caller():
+                    seed_origins.extend(self._get_helper_city_origins())
+                workers = max(1, int(getattr(self.ctx.scanner, "workers", 3) or 3))
+                return index.find_target(
+                    self.ctx.gateway,
+                    self.ctx.locks,
+                    curr_type,
+                    owner_id=self.origin_id,
+                    seed_origins=seed_origins,
+                    origin=self.origin,
+                    workers=workers,
+                    stop_event=self.stop_event,
+                    sleep_fn=self.sleep_fn,
+                    notify=self.ctx.notify,
+                    on_progress=self.on_map_index_progress,
+                )
+
         for scan_radius in sorted({25, 50, max(25, self.radius)}):
             target = self._find_nearest_uncached(scan_radius, [curr_type])
             if target is not None:
@@ -429,7 +472,10 @@ class GoiDan:
 
         empty_mids: Optional[list[int]] = None
         last_ret: Optional[int] = None
-        for _ in range(3):
+        max_attempts = 8 if self.scan_full_map else 3
+        for _ in range(max_attempts):
+            if self.stop_event is not None and self.stop_event.is_set():
+                return None, "stopped"
             try:
                 source_target = self._find_pullable_man(curr_type)
             except HelperCallerLoginError as exc:
@@ -440,6 +486,8 @@ class GoiDan:
                 return None, "caller_login_failed"
 
             if source_target is None:
+                if self.stop_event is not None and self.stop_event.is_set():
+                    return None, "stopped"
                 if last_ret is not None:
                     return None, f"call_failed:{last_ret}"
                 if self.ctx.notify:
@@ -494,6 +542,10 @@ class GoiDan:
             if ret_call in (208, 209):
                 # Đánh dấu tạm khóa Man đã mất hoặc đang đóng băng để lần quét kế tiếp không chọn lặp lại
                 self.ctx.locks.mark(source_target.target_id, LockReason.TAKEN_BY_OTHER, owner=-1)
+                if self.scan_full_map:
+                    idx_obj = self._resolve_world_map_index()
+                    if idx_obj is not None:
+                        idx_obj.remove_pooled_target(source_target.target_id)
                 self._notify_call_error(
                     ret_call,
                     curr_type,
@@ -514,6 +566,11 @@ class GoiDan:
                 if is_helper and ret_call == 90:
                     self._emit_caller_alert("out_of_items", msg)
                 return None, f"call_failed:{ret_call}"
+
+            if self.scan_full_map:
+                idx_obj = self._resolve_world_map_index()
+                if idx_obj is not None:
+                    idx_obj.remove_pooled_target(source_target.target_id)
 
             return self._finish_call_and_locate(
                 idx,
@@ -561,7 +618,7 @@ class GoiDan:
 
             if err is None and target is not None:
                 return target, None
-            if err in ("call_failed:90", "call_failed:236", "caller_login_failed", "caller_captcha"):
+            if err in ("stopped", "call_failed:90", "call_failed:236", "caller_login_failed", "caller_captcha"):
                 return None, err
             if err and (err != "no_target" or last_err is None):
                 last_err = err

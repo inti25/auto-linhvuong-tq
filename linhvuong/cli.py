@@ -266,6 +266,7 @@ def build_task(
             city_id=cfg.get("city_id", 0),
             auto_recover=cfg.get("auto_recover", False),
             refill_amount=cfg.get("refill_amount", 500),
+            scan_full_map=bool(cfg.get("scan_full_map", False)),
             **common,
         )
 

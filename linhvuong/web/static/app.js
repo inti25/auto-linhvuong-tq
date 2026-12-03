@@ -782,7 +782,22 @@
       gdCallerSt.textContent = formatGdCallerStatusText(callerAux, callerUsr);
       gdCallerSt.style.color = callerAux.ready ? "#4ade80" : "var(--muted)";
     }
+    const gdMapIdxSt = $("gd-map-index-status");
+    if (gdMapIdxSt) {
+      gdMapIdxSt.textContent = formatGdMapIndexStatusText(aux.goidan_map_index || {});
+    }
     if (typeof updateEnhanceAuxDom === "function") updateEnhanceAuxDom(aux);
+  }
+
+  function formatGdMapIndexStatusText(idx) {
+    const sid = Number(idx?.server_id || 0);
+    if (!sid) return "Chỉ mục bản đồ: chưa kết nối";
+    const active = Number(idx.active_chunks || 0);
+    const total = Number(idx.total_chunks || 0);
+    const cursor = Number(idx.cursor || 0);
+    if (idx.completed) return `Chỉ mục S${sid}: ${active.toLocaleString("vi-VN")} ô mỏ/thành (Hoàn tất)`;
+    if (cursor > 0) return `Chỉ mục S${sid}: đang lập ${cursor.toLocaleString("vi-VN")}/${total.toLocaleString("vi-VN")} (${active.toLocaleString("vi-VN")} ô)`;
+    return `Chỉ mục S${sid}: chưa lập (tối đa ${total.toLocaleString("vi-VN")} ô)`;
   }
 
   function formatGdCallerStatusText(callerAux, username) {
@@ -2080,6 +2095,8 @@
     const snap = state.snapshot;
     const gd = snap.profile.goi_dan;
     const callerAux = snap.aux?.goidan_caller || {};
+    const mapIndexAux = snap.aux?.goidan_map_index || {};
+    const scanFullMap = gd.scan_full_map !== false;
     const draftPass = state.gdCallerPassByKey[state.currentKey] || "";
     const cities = snap.roster.cities?.length ? snap.roster.cities : (snap.roster.bases || []);
     const cid = gd.city_id || cities[0]?.id || 0;
@@ -2091,7 +2108,8 @@
       <div class="card">
         <div class="form-row">
           <label>Thành trì <select id="gd-city">${cities.map((c) => `<option value="${c.id}" ${c.id === cid ? "selected" : ""}>${esc(c.display_name)}</option>`).join("")}</select></label>
-          <label>Bán kính <input id="gd-rad" type="number" value="${esc(gd.radius)}" style="width:58px;"/></label>
+          <label>Bán kính <input id="gd-rad" type="number" value="${esc(gd.radius)}" style="width:58px;" ${scanFullMap ? "disabled" : ""}/></label>
+          <label><input id="gd-full-map" type="checkbox" ${scanFullMap ? "checked" : ""}/> Quét toàn bản đồ</label>
           <label>Chu kỳ <input id="gd-int" type="number" value="${esc(gd.interval)}" style="width:58px;"/>s</label>
           <label>Chiêu <select id="gd-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(gd.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
           <button id="btn-tgl-gd" class="btn-success btn-sm">▶️ Bắt đầu Gọi Man</button>
@@ -2118,6 +2136,10 @@
           <label><input id="gd-caller-vault" type="checkbox" ${callerAux.has_vault_password ? "checked" : ""}/> Lưu Két</label>
           <button id="btn-gd-caller-test" type="button" class="btn-sm">🔑 Kiểm tra</button>
           <span id="gd-caller-status" style="font-size:12px;color:${callerAux.ready ? "#4ade80" : "var(--muted)"};">${esc(formatGdCallerStatusText(callerAux, gd.caller_username))}</span>
+        </div>
+        <div class="form-row">
+          <button id="btn-gd-reset-map" type="button" class="btn-sm">🔄 Quét lại bản đồ</button>
+          <span id="gd-map-index-status" style="font-size:12px;color:var(--muted);">${esc(formatGdMapIndexStatusText(mapIndexAux))}</span>
         </div>
         <div class="form-row" style="margin-bottom:0;">
           <span style="color:var(--muted);">Mục tiêu:</span>
@@ -2163,6 +2185,7 @@
           min_tactician_stamina: $("gd-min-tac-stam").value,
           caller_enabled: $("gd-caller-en").checked,
           caller_username: ($("gd-caller-user").value || "").trim(),
+          scan_full_map: $("gd-full-map").checked,
           target_types: types.length ? types : [301],
           target_type: types[0] || 301,
           generals: [...root.querySelectorAll(".gd-gen-chk:checked")].map((x) => Number(x.dataset.gid)),
@@ -2191,6 +2214,22 @@
       return res;
     };
     $("gd-city").onchange = () => { syncGd(); renderActiveTab(); };
+    $("gd-full-map").onchange = () => {
+      $("gd-rad").disabled = $("gd-full-map").checked;
+      syncGd();
+    };
+    $("btn-gd-reset-map").onclick = async () => {
+      try {
+        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/map-index/reset`, { method: "POST" });
+        if (res.map_index && state.snapshot?.aux) {
+          state.snapshot.aux.goidan_map_index = res.map_index;
+          renderAuxDomOnly();
+        }
+        showToast("Đã đặt lại chỉ mục", "Lượt Gọi Man tới sẽ lập lại Chỉ Mục Bản Đồ Máy Chủ.", "success");
+      } catch (e) {
+        showToast("Lỗi", e.message, "error");
+      }
+    };
     ["gd-rad", "gd-int", "gd-act", "gd-inf", "gd-cav", "gd-arc", "gd-rec", "gd-even-troops", "gd-mor", "gd-minm", "gd-swap-tac", "gd-min-tac-stam", "gd-caller-en", "gd-caller-user"].forEach((id) => ($(id).onchange = syncGd));
     $("gd-caller-pass").oninput = () => { state.gdCallerPassByKey[state.currentKey] = $("gd-caller-pass").value || ""; };
     $("gd-caller-pass").onchange = () => {

@@ -1842,6 +1842,134 @@ def test_goi_dan_partial_provision_trains_morale_and_waits_for_100pct_even_with_
     assert any(k == "OPT.ashx?id=53" for k, _ in srv.calls)
 
 
+def test_goi_man_full_map_pulls_distant_target_ignores_source_capital_and_protects_dest_tile(tmp_path):
+    """Quét toàn bản đồ kéo được Man Thường ở rất xa, không lọc Man nguồn theo Thiên Thành ở xa
+    nhưng vẫn tôn trọng skip_capital_radius cho ô trống đích quanh Thành."""
+    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.world_map_index import WorldMapIndex
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    # Chebyshev từ (0,0): (19, 20) -> 20 <= 20 (bị loại), (21, 20) -> 21 > 20 (an toàn)
+    near_cap_empty = mid_from_coords(19, 20)
+    safe_empty = mid_from_coords(21, 20)
+    far_chunk = mid_from_coords(390, -260)
+    far_man_xy = (392, -258)
+
+    server = FakeServer(
+        map_views={
+            origin_mid: {
+                "npc_tent": [],
+                "infos": [
+                    [near_cap_empty, 1, 0, 0, 0, 0],
+                    [safe_empty, 1, 0, 0, 0, 0],
+                ],
+            },
+            far_chunk: {
+                "citys": [[9, "Thiên Thành Xa", 6, mid_from_coords(391, -259)]],
+                "npc_tent": [man(far_man_xy[0], far_man_xy[1], 7701, 7)],
+            },
+        },
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": lambda: server.map_views.update(
+                {origin_mid: {"npc_tent": [man(21, 20, 7701, 7)]}}
+            )
+            or {"ret": 0},
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx, _ = ctx_for(server)
+    idx = WorldMapIndex(53, tmp_path / "idx.json", grid=[origin_mid, far_chunk])
+
+    task = GoiMan(
+        ctx,
+        generals=[10],
+        origin=origin,
+        radius=5,
+        skip_capital_radius=20,
+        target_type=7,
+        city_id=123,
+        scan_full_map=True,
+        world_map_index=idx,
+        sleep_fn=lambda _: None,
+    )
+    res = task.run_once()
+    assert res == "called_and_attacked"
+    calls_69 = [d for k, d in server.calls if k == "OPT.ashx?id=69"]
+    assert len(calls_69) == 1
+    assert calls_69[0]["param1"] == "7701"
+    assert calls_69[0]["param2"] == str(safe_empty)
+
+
+def test_goi_man_full_map_retries_next_pooled_target_on_208_and_helper_split(tmp_path):
+    """Khi mục tiêu trong Bộ Đệm trả ret=208, phải xóa khỏi đệm, thử ứng viên kế và Acc gọi hộ chỉ gọi OPT.ashx?id=69."""
+    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.world_map_index import WorldMapIndex
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    dest_mid = mid_from_coords(21, 20)
+    far_chunk = mid_from_coords(-390, 260)
+
+    main_server = FakeServer(
+        map_views={
+            origin_mid: {"npc_tent": [], "infos": [[dest_mid, 1, 0, 0, 0, 0]]},
+            far_chunk: {
+                "npc_tent": [
+                    man(-390, 260, 8801, 1),
+                    man(-388, 261, 8802, 1),
+                ]
+            },
+        },
+        handlers={"City.ashx?id=50": {"ret": 0}, "OPT.ashx?id=53": {"ret": 0}},
+    )
+    helper_calls_69 = [0]
+
+    def _helper_opt69():
+        helper_calls_69[0] += 1
+        if helper_calls_69[0] == 1:
+            return {"ret": 208}
+        main_server.map_views.update({origin_mid: {"npc_tent": [man(21, 20, 8802, 1)]}})
+        return {"ret": 0}
+
+    helper_server = FakeServer(handlers={"OPT.ashx?id=69": _helper_opt69})
+
+    ctx, _ = ctx_for(main_server)
+    helper_gw = GatewayClient(53, helper_server, sleep=lambda _: None)
+    idx = WorldMapIndex(53, tmp_path / "idx_helper.json", grid=[origin_mid, far_chunk])
+
+    task = GoiMan(
+        ctx,
+        generals=[10],
+        origin=origin,
+        radius=5,
+        target_types=[1],
+        city_id=123,
+        caller_gateway=helper_gw,
+        caller_username="acc_phu",
+        scan_full_map=True,
+        world_map_index=idx,
+        sleep_fn=lambda _: None,
+    )
+    res = task.run_once()
+    assert res == "called_and_attacked"
+    helper_apis = [k for k, _ in helper_server.calls]
+    assert "Map.ashx?id=6" not in helper_apis
+    assert [d["param1"] for k, d in helper_server.calls if k == "OPT.ashx?id=69"] == ["8801", "8802"]
+    assert idx.pop_pooled_target(1, ctx.locks) is None
+
+
+def test_goidan_profile_scan_full_map_defaults_true_and_roundtrips():
+    from linhvuong.profile import GoiDanProfile
+
+    p_default = GoiDanProfile.from_dict({})
+    assert p_default.scan_full_map is True
+    p_off = GoiDanProfile.from_dict({"scan_full_map": False})
+    assert p_off.scan_full_map is False
+
+
+
 
 
 

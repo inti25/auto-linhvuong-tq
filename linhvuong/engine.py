@@ -118,6 +118,13 @@ class TaskRunnerThread(threading.Thread):
             return
 
         try:
+            if isinstance(self.task, (list, tuple)):
+                for sub in self.task:
+                    if hasattr(sub, "stop_event") and getattr(sub, "stop_event", None) is None:
+                        sub.stop_event = self.stop_event
+            elif hasattr(self.task, "stop_event") and getattr(self.task, "stop_event", None) is None:
+                self.task.stop_event = self.stop_event
+
             while not self.stop_event.is_set():
                 cycle += 1
 

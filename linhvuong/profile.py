@@ -223,6 +223,7 @@ class GoiDanProfile:
     action_combo_idx: int = 0
     caller_enabled: bool = False
     caller_username: str = ""
+    scan_full_map: bool = True
 
     @classmethod
     def from_dict(cls, data: dict) -> "GoiDanProfile":
@@ -271,6 +272,7 @@ class GoiDanProfile:
             action_combo_idx=int(data.get("action_combo_idx", 0)),
             caller_enabled=bool(data.get("caller_enabled", False)),
             caller_username=str(data.get("caller_username", "") or "").strip(),
+            scan_full_map=bool(data.get("scan_full_map", True)),
         )
 
 

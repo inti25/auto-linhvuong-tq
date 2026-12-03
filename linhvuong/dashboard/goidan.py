@@ -20,6 +20,7 @@ from ..tasks.goi_dan import VONG_LINH, GoiDan
 from ..tasks.morale import MoraleTrainer as _DefaultMoraleTrainer
 from ..tasks.thao_phat import ERROR_MESSAGES, TargetArmy
 from ..battle import ATTACK_ACTION_COMBO_OPTIONS
+from ..world_map_index import get_world_map_index, reset_world_map_index
 from .runners import GoiDanAutoRunner
 from .shared import (
     BG,
@@ -73,6 +74,7 @@ class GoiDanMixin:
             "action_combo_idx": self.gd_action_mode_combo.current() if hasattr(self, "gd_action_mode_combo") else 0,
             "caller_enabled": bool(self.gd_caller_enabled_var.get()) if hasattr(self, "gd_caller_enabled_var") else False,
             "caller_username": (self.gd_caller_user_var.get() or "").strip() if hasattr(self, "gd_caller_user_var") else "",
+            "scan_full_map": bool(self.gd_scan_full_map_var.get()) if hasattr(self, "gd_scan_full_map_var") else True,
         }
 
     def _apply_goi_dan_profile_dict(self, gd_data: dict) -> None:
@@ -126,6 +128,11 @@ class GoiDanMixin:
             self.gd_caller_enabled_var.set(bool(gd_data["caller_enabled"]))
         if hasattr(self, "gd_caller_user_var") and "caller_username" in gd_data:
             self.gd_caller_user_var.set(str(gd_data.get("caller_username") or ""))
+        if hasattr(self, "gd_scan_full_map_var") and "scan_full_map" in gd_data:
+            self.gd_scan_full_map_var.set(bool(gd_data["scan_full_map"]))
+            self._sync_gd_radius_state()
+        if hasattr(self, "gd_map_index_lbl"):
+            self._refresh_gd_map_index_label()
         apply_action_mode_widgets(
             getattr(self, "gd_action_mode_var", None),
             getattr(self, "gd_action_mode_combo", None),
@@ -184,8 +191,19 @@ class GoiDanMixin:
         self.gd_mode_combo = _LegacyComboAdapter(self.gd_target_dropdown)
 
         tk.Label(top, text="Bán kính quét:", bg=BG, fg=FG).grid(row=1, column=0, sticky="w", padx=4, pady=4)
+        rad_f = tk.Frame(top, bg=BG)
+        rad_f.grid(row=1, column=1, sticky="w", padx=4, pady=4)
         self.gd_radius_var = tk.StringVar(value="5")
-        ttk.Entry(top, textvariable=self.gd_radius_var, width=8).grid(row=1, column=1, sticky="w", padx=4, pady=4)
+        self.gd_radius_entry = ttk.Entry(rad_f, textvariable=self.gd_radius_var, width=6)
+        self.gd_radius_entry.pack(side="left", padx=(0, 6))
+        self.gd_scan_full_map_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            rad_f,
+            text="Quét toàn bản đồ",
+            variable=self.gd_scan_full_map_var,
+            style="TCheckbutton",
+            command=self._on_gd_scan_full_map_toggled,
+        ).pack(side="left")
 
         tk.Label(top, text="Chu kỳ (s):", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).grid(row=1, column=2, sticky="w", padx=4, pady=4)
         self.gd_interval_var = tk.StringVar(value="10")
@@ -286,8 +304,23 @@ class GoiDanMixin:
         )
         self.gd_caller_test_btn.pack(side="left")
 
+        # Row 7: Chỉ Mục Bản Đồ Máy Chủ (Gọi Man Toàn Bản Đồ)
+        map_idx_f = tk.Frame(top, bg=BG)
+        map_idx_f.grid(row=7, column=0, columnspan=4, sticky="w", padx=4, pady=4)
+        self.gd_reset_map_btn = ttk.Button(
+            map_idx_f,
+            text="🔄 Quét lại bản đồ",
+            style="Secondary.TButton",
+            command=self._reset_gd_map_index,
+        )
+        self.gd_reset_map_btn.pack(side="left", padx=(0, 8))
+        self.gd_map_index_lbl = tk.Label(map_idx_f, text="Chỉ mục bản đồ: chưa lập", bg=BG, fg=FG, font=("Segoe UI", 9))
+        self.gd_map_index_lbl.pack(side="left")
+        self._sync_gd_radius_state()
+        self._refresh_gd_map_index_label()
+
         ctrl_frame = tk.Frame(top, bg=BG)
-        ctrl_frame.grid(row=0, column=4, rowspan=7, padx=16)
+        ctrl_frame.grid(row=0, column=4, rowspan=8, padx=16)
         self.gd_start_btn = ttk.Button(ctrl_frame, text="▶️ Bắt đầu Gọi Man", style="Success.TButton", command=self._toggle_goidan)
         self.gd_start_btn.pack(side="top", pady=2)
         self.gd_once_btn = ttk.Button(ctrl_frame, text="⚡ Chạy 1 Lượt", style="Action.TButton", command=self._run_goidan_once)
@@ -431,6 +464,57 @@ class GoiDanMixin:
     def _on_gd_action_mode_changed(self, _event=None):
         if hasattr(self, "gd_action_mode_combo") and hasattr(self, "gd_action_mode_var"):
             sync_action_mode_from_combo(self.gd_action_mode_var, self.gd_action_mode_combo)
+
+    def _sync_gd_radius_state(self):
+        if hasattr(self, "gd_radius_entry") and hasattr(self, "gd_scan_full_map_var"):
+            self.gd_radius_entry.configure(state="disabled" if self.gd_scan_full_map_var.get() else "normal")
+
+    def _on_gd_scan_full_map_toggled(self):
+        self._sync_gd_radius_state()
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
+
+    def _resolve_gd_server_id(self) -> int:
+        sid = int(getattr(self, "server_id", 0) or 0)
+        if not sid and hasattr(self, "gateway"):
+            sid = int(getattr(self.gateway, "server_id", 0) or 0)
+        return sid
+
+    @staticmethod
+    def _format_gd_map_index_text(status: dict) -> str:
+        sid = int(status.get("server_id", 0) or 0)
+        if sid <= 0:
+            return "Chỉ mục bản đồ: chưa kết nối"
+        active = int(status.get("active_chunks", 0) or 0)
+        total = int(status.get("total_chunks", 0) or 0)
+        cursor = int(status.get("cursor", 0) or 0)
+        if status.get("completed"):
+            return f"Chỉ mục S{sid}: {active:,} ô mỏ/thành (Hoàn tất)".replace(",", ".")
+        if cursor > 0:
+            return f"Chỉ mục S{sid}: đang lập {cursor:,}/{total:,} ({active:,} ô)".replace(",", ".")
+        return f"Chỉ mục S{sid}: chưa lập (tối đa {total:,} ô)".replace(",", ".")
+
+    def _refresh_gd_map_index_label(self, status: Optional[dict] = None):
+        if not hasattr(self, "gd_map_index_lbl"):
+            return
+        if status is None:
+            sid = self._resolve_gd_server_id()
+            status = (
+                get_world_map_index(sid, data_dir=get_data_dir()).status_dict()
+                if sid > 0
+                else {"server_id": 0}
+            )
+        self.gd_map_index_lbl.config(text=self._format_gd_map_index_text(status))
+
+    def _reset_gd_map_index(self):
+        sid = self._resolve_gd_server_id()
+        if sid <= 0:
+            return
+        info = reset_world_map_index(sid, data_dir=get_data_dir())
+        self._refresh_gd_map_index_label(info)
+        self._append_gd_log(
+            f"🔄 Đã xóa Chỉ Mục Bản Đồ Máy Chủ S{sid}. Lượt Gọi Man tới sẽ lập lại chỉ mục."
+        )
 
     def _get_gd_target_type(self) -> int:
         if hasattr(self, "gd_target_dropdown"):
@@ -606,6 +690,14 @@ class GoiDanMixin:
             self.gd_min_tactician_stamina_var.get() if hasattr(self, "gd_min_tactician_stamina_var") else "30"
         )
         gd_combo_val = self.gd_action_mode_combo.get() if hasattr(self, "gd_action_mode_combo") else None
+        scan_full_map = bool(self.gd_scan_full_map_var.get()) if hasattr(self, "gd_scan_full_map_var") else True
+        sid = self._resolve_gd_server_id()
+        map_index = get_world_map_index(sid, data_dir=get_data_dir()) if (scan_full_map and sid > 0) else None
+        extra_origins = [
+            (b.pos_x, b.pos_y)
+            for b in (self.roster.bases if self.roster else [])
+            if b.id != city.id and (getattr(b, "pos_x", 0), getattr(b, "pos_y", 0)) != (0, 0)
+        ]
 
         return GoiDan(
             ctx=ctx,
@@ -635,6 +727,10 @@ class GoiDanMixin:
             caller_provider=caller_provider,
             caller_username=caller_usr,
             even_troops=even_troops,
+            scan_full_map=scan_full_map,
+            world_map_index=map_index,
+            extra_origins=extra_origins,
+            on_map_index_progress=lambda st: self.after(0, self._refresh_gd_map_index_label, st),
         )
 
     def _manual_adjust_gd_troops(self):

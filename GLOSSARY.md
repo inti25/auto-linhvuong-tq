@@ -81,8 +81,12 @@ _Avoid_: Quái, monster
 Một Man cụ thể đang tồn tại trên bản đồ, định danh bằng `target_id`.
 _Avoid_: Target (khi nói tiếng Việt), địch
 
+**Man Thường**:
+Các đạo quân **Man** tự nhiên từ Cấp 1 đến Cấp 10 phân bố trên bản đồ thế giới (Uy Quốc đến Hổ Báo Kỵ), có thể bị kéo về ô trống sát **Thành** qua **Gọi Man**.
+_Avoid_: Dân thường, Man hoang dã, quái thường
+
 **Gọi Man**:
-Hành động triệu hồi Man (gồm Dân thường `type=63` và Vong Linh `type=33`) về vị trí lân cận để đánh luyện tướng.
+Hành động triệu hồi hoặc kéo **Man** (gồm **Man Thường** từ phạm vi toàn bản đồ hoặc lân cận về sát **Thành**, và **Vong Linh** triệu hồi tại chỗ quanh Thành) để đánh luyện tướng.
 _Avoid_: Gọi dân, summon
 
 **Võ tướng xuất kích**:
@@ -510,6 +514,14 @@ _Avoid_: Train tướng tự động, mở khóa ô bằng Nguyên bảo (`OPT.a
 **Tài Khoản Gọi Hộ** (`Helper Caller Account`):
 Tài khoản Linh Vương cùng máy chủ được cấu hình tùy chọn trong chế độ **Gọi Man** để thay tài khoản chính tiêu thụ đạo cụ kéo **Man Thường** (Cấp 1–10) về ô đất trống sát thành đã chọn của tài khoản chính; tài khoản chính sau đó xuất quân tiêu diệt, hồi phục quân số và sĩ khí rồi tiếp tục vòng lặp. Không áp dụng cho **Vong Linh** vì bùa Vong Linh chỉ triệu hồi quanh thành của chính tài khoản kích hoạt.
 _Avoid_: account phụ, acc phụ, alt account, helper account
+
+**Chỉ Mục Bản Đồ Máy Chủ**:
+Danh sách các khung nhìn bản đồ có chứa mỏ tài nguyên, thành trì hoặc **Man** trên một máy chủ, được lập lũy tiến và lưu dùng chung giữa mọi tài khoản cùng máy chủ để bỏ qua các vùng bản đồ trống ở các lượt quét sau.
+_Avoid_: Bản đồ cache, full grid dump, tọa độ mỏ rời rạc
+
+**Bộ Đệm Mục Tiêu Toàn Bản Đồ**:
+Hàng đợi tạm thời trong bộ nhớ dùng chung theo máy chủ, lưu giữ các **Man Thường** vừa bắt gặp trong quá trình quét để phục vụ các lượt kéo **Gọi Man** kế tiếp mà không phải quét lại bản đồ.
+_Avoid_: Target cache lẻ, danh sách quái tạm
 
 
 ## Danh Mục Công Trình (Nhà)

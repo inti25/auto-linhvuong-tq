@@ -157,6 +157,7 @@ from .tasks.training import (
 )
 from .troops import ArmyProvisioner
 from .world_chat import STATE_VI_NAMES
+from .world_map_index import get_world_map_index, reset_world_map_index
 
 logger = logging.getLogger("linhvuong.runtime")
 
@@ -1045,6 +1046,7 @@ class AccountSession:
             "training": self._serialize_training_status(),
             "nien_thu_announcement": self._nien_thu_ann,
             "goidan_caller": self.get_goidan_caller_status(),
+            "goidan_map_index": self.get_goidan_map_index_status(),
             "incoming_attacks": self._attack_monitor.serialize_snapshot(),
         }
 
@@ -2498,6 +2500,30 @@ class AccountSession:
         self._emit("aux_updated", self.get_aux_status())
         return status
 
+    def get_goidan_map_index_status(self) -> dict:
+        if self.server_id <= 0:
+            return {
+                "server_id": 0,
+                "completed": False,
+                "cursor": 0,
+                "total_chunks": 0,
+                "active_chunks": 0,
+                "pooled_targets": 0,
+                "updated_at": 0.0,
+            }
+        return get_world_map_index(self.server_id, data_dir=self.data_dir).status_dict()
+
+    def reset_goidan_map_index(self) -> dict:
+        if self.server_id <= 0:
+            return self.get_goidan_map_index_status()
+        info = reset_world_map_index(self.server_id, data_dir=self.data_dir)
+        self.append_log(
+            "goidan",
+            f"🔄 Đã xóa Chỉ Mục Bản Đồ Máy Chủ S{self.server_id}. Lượt Gọi Man tới sẽ lập lại chỉ mục.",
+        )
+        self._emit("aux_updated", self.get_aux_status())
+        return info
+
     def _on_goidan_caller_alert(self, alert_type: str, msg: str) -> None:
         self._emit(
             "notification",
@@ -2592,6 +2618,17 @@ class AccountSession:
             cavalry=max(0, _safe_int(gd.target_cavalry, 0)),
             archers=max(0, _safe_int(gd.target_archers, 0)),
         )
+        scan_full_map = bool(getattr(gd, "scan_full_map", True))
+        map_index = (
+            get_world_map_index(self.server_id, data_dir=self.data_dir)
+            if scan_full_map and self.server_id > 0
+            else None
+        )
+        extra_origins = [
+            (b.pos_x, b.pos_y)
+            for b in (self.roster.bases if self.roster else [])
+            if b.id != cid and (b.pos_x, b.pos_y) != (0, 0)
+        ]
         return GoiDan(
             ctx=ctx,
             generals=list(gd.generals),
@@ -2617,6 +2654,10 @@ class AccountSession:
             caller_username=gd.caller_username,
             on_caller_alert=self._on_goidan_caller_alert,
             even_troops=bool(getattr(gd, "even_troops", False)),
+            scan_full_map=scan_full_map,
+            world_map_index=map_index,
+            extra_origins=extra_origins,
+            on_map_index_progress=lambda _st: self._emit("aux_updated", self.get_aux_status()),
         )
 
     def start_goidan(self) -> None:

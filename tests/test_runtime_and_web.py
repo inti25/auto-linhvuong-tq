@@ -2570,3 +2570,56 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
 
     wm.graceful_shutdown()
 
+
+def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch):
+    import threading
+    import time
+    from linhvuong.engine import AutomationEngine
+    from linhvuong.paths import world_map_index_path
+    from linhvuong.world_map_index import clear_world_map_index_registry, get_world_map_index
+
+    clear_world_map_index_registry()
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="mapidxuser", password="pw")
+
+    idx = get_world_map_index(53, data_dir=tmp_path)
+    idx.observe_chunk(1000, {"citys": [[1, "C1", 3, 1000]]})
+    idx.save()
+    assert world_map_index_path(53, data_dir=tmp_path).exists()
+    assert sess.get_aux_status()["goidan_map_index"]["active_chunks"] == 1
+
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+    with TestClient(app) as client:
+        r = client.post(f"/api/accounts/{sess.account_key}/tasks/goidan/map-index/reset")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is True
+        assert data["map_index"]["active_chunks"] == 0
+        assert not world_map_index_path(53, data_dir=tmp_path).exists()
+
+    # AutomationEngine gắn stop_event cho tác vụ run_once để dừng ngay lập tức
+    started = threading.Event()
+
+    class _BlockingOnceTask:
+        def __init__(self):
+            self.stop_event = None
+
+        def run_once(self):
+            started.set()
+            assert self.stop_event is not None
+            self.stop_event.wait(timeout=2.0)
+            return "stopped"
+
+    engine = AutomationEngine()
+    t = _BlockingOnceTask()
+    engine.start("goidan", t, interval=5.0, jitter=0.0)
+    assert started.wait(timeout=1.0)
+    t0 = time.monotonic()
+    engine.stop("goidan")
+    assert (time.monotonic() - t0) < 1.0
+
+    wm.graceful_shutdown()
+    clear_world_map_index_registry()
+
+
