@@ -3221,6 +3221,7 @@
        <div class="field"><label>Telegram Bot Token</label><input id="nf-tok" type="password" value="${esc(np.telegram_bot_token)}"/></div>
        <div class="field"><label>Telegram Chat ID</label><input id="nf-cid" type="text" value="${esc(np.telegram_chat_id)}"/></div>
        <hr style="border-color:var(--border);margin:12px 0;"/>
+       <div class="form-row"><label><input id="nf-boss-en" type="checkbox" ${np.boss_alert_enabled !== false ? "checked" : ""}/> 🐉 Cảnh báo khi phát hiện BOSS trên chiến trường</label></div>
        <div class="form-row"><label><input id="nf-atk-en" type="checkbox" ${np.attack_alert_enabled !== false ? "checked" : ""}/> 🚨 Cảnh báo khi có quân tấn công</label></div>
        <div class="form-row" style="padding-left:20px;">
          <label><input id="nf-atk-pvp" type="checkbox" ${np.attack_alert_pvp_only ? "checked" : ""}/> Chỉ báo người chơi PvP (bỏ qua NPC/Man)</label>
@@ -3248,6 +3249,7 @@
           attack_alert_pvp_only: $("nf-atk-pvp").checked,
           attack_check_interval_minutes: atkInt,
           equipment_shortage_alert_enabled: $("nf-equip-en").checked,
+          boss_alert_enabled: $("nf-boss-en").checked,
           telegram_bot_token: $("nf-tok").value.trim(),
           telegram_chat_id: $("nf-cid").value.trim(),
         },

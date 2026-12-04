@@ -597,6 +597,7 @@ class AccountSession:
             attack_alert_pvp_only=np.attack_alert_pvp_only,
             attack_check_interval_minutes=np.attack_check_interval_minutes,
             equipment_shortage_alert_enabled=np.equipment_shortage_alert_enabled,
+            boss_alert_enabled=np.boss_alert_enabled,
             telegram_bot_token=np.telegram_bot_token,
             telegram_chat_id=np.telegram_chat_id,
         )

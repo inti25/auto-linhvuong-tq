@@ -501,3 +501,115 @@ def test_notification_from_dict_prefers_canonical_keys_over_stale_aliases():
     assert c_mixed.sound_enabled is False
     assert c_mixed.web_enabled is False
     assert c_mixed.telegram_enabled is True
+
+
+def test_boss_alert_toggle_in_config_profile_and_dispatch():
+    reset_notified_bosses()
+
+    # Tương thích ngược hồ sơ cũ không có boss_alert_enabled -> mặc định True
+    old_prof = Profile.from_dict({"notifications": {"desktop_enabled": False}})
+    assert old_prof.notifications.boss_alert_enabled is True
+    old_cfg = NotificationConfig.from_dict({"desktop_enabled": False})
+    assert old_cfg.boss_alert_enabled is True
+
+    # Roundtrip khi tắt boss_alert_enabled
+    prof_off = Profile.from_dict({"notifications": {"boss_alert_enabled": False}})
+    assert prof_off.notifications.boss_alert_enabled is False
+    assert prof_off.to_dict()["notifications"]["boss_alert_enabled"] is False
+    assert NotificationConfig.from_dict(prof_off.to_dict()["notifications"]).boss_alert_enabled is False
+
+    cfg_off = NotificationConfig(
+        desktop_enabled=True,
+        sound_enabled=True,
+        web_enabled=True,
+        telegram_enabled=True,
+        telegram_bot_token="bot:tok",
+        telegram_chat_id="999",
+        boss_alert_enabled=False,
+    )
+    logs = []
+    web_events = []
+
+    with patch("linhvuong.notifications.send_desktop_toast") as mock_toast, patch(
+        "linhvuong.notifications.send_telegram_message", return_value=(True, "ok")
+    ) as mock_tg, patch("threading.Thread") as mock_thread:
+        def immediate_thread(target=None, **kw):
+            m = MagicMock()
+            m.start.side_effect = target
+            return m
+
+        mock_thread.side_effect = immediate_thread
+
+        # Trận thật khi boss_alert_enabled=False -> trả False, không bắn kênh nào và không ghi khóa dedup
+        assert (
+            dispatch_boss_alert(
+                boss_name="卑弥呼",
+                position=11,
+                site="倭国部队",
+                battle_id=2025,
+                server_id=53,
+                config=cfg_off,
+                on_log=logs.append,
+                on_web_event=web_events.append,
+            )
+            is False
+        )
+        assert logs == []
+        assert web_events == []
+        mock_toast.assert_not_called()
+        mock_tg.assert_not_called()
+
+        # Khi bật lại cho cùng trận 2025 -> vẫn phát được bình thường
+        cfg_on = NotificationConfig(
+            desktop_enabled=True,
+            sound_enabled=True,
+            web_enabled=True,
+            telegram_enabled=True,
+            telegram_bot_token="bot:tok",
+            telegram_chat_id="999",
+            boss_alert_enabled=True,
+        )
+        assert (
+            dispatch_boss_alert(
+                boss_name="卑弥呼",
+                position=11,
+                site="倭国部队",
+                battle_id=2025,
+                server_id=53,
+                config=cfg_on,
+                on_log=logs.append,
+                on_web_event=web_events.append,
+            )
+            is True
+        )
+        assert len(logs) == 1
+        assert len(web_events) == 1
+        mock_toast.assert_called_once()
+        mock_tg.assert_called_once()
+
+        # Nút Thử Nghiệm (battle_id=9999 hoặc bypass_dedup=True) vẫn chạy được dù boss_alert_enabled=False
+        assert (
+            dispatch_boss_alert(
+                boss_name="[Thử Nghiệm] Tào Tháo",
+                position=11,
+                site="Chiến trường",
+                battle_id=9999,
+                server_id=53,
+                config=cfg_off,
+                on_log=logs.append,
+                on_web_event=web_events.append,
+            )
+            is True
+        )
+        assert (
+            dispatch_boss_alert(
+                boss_name="卑弥呼",
+                position=11,
+                site="Chiến trường",
+                battle_id=2026,
+                server_id=53,
+                config=cfg_off,
+                bypass_dedup=True,
+            )
+            is True
+        )

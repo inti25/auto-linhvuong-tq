@@ -83,6 +83,7 @@ class NotificationConfig:
     attack_alert_pvp_only: bool = False
     attack_check_interval_minutes: int = 5
     equipment_shortage_alert_enabled: bool = True
+    boss_alert_enabled: bool = True
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
@@ -112,6 +113,7 @@ class NotificationConfig:
         attack_alert_pvp_only: Optional[bool] = None,
         attack_check_interval_minutes: Optional[int] = None,
         equipment_shortage_alert_enabled: Optional[bool] = None,
+        boss_alert_enabled: Optional[bool] = None,
         **kwargs,
     ):
         d_val = notify_desktop_toast if notify_desktop_toast is not None else desktop_enabled
@@ -136,6 +138,7 @@ class NotificationConfig:
         self.equipment_shortage_alert_enabled = (
             True if equipment_shortage_alert_enabled is None else bool(equipment_shortage_alert_enabled)
         )
+        self.boss_alert_enabled = True if boss_alert_enabled is None else bool(boss_alert_enabled)
 
         self.telegram_bot_token = str(kwargs.get("telegram_bot_token", telegram_bot_token)).strip()
         self.telegram_chat_id = str(kwargs.get("telegram_chat_id", telegram_chat_id)).strip()
@@ -205,6 +208,7 @@ class NotificationConfig:
                 data.get("attack_check_interval_minutes", 5)
             ),
             equipment_shortage_alert_enabled=bool(data.get("equipment_shortage_alert_enabled", True)),
+            boss_alert_enabled=bool(data.get("boss_alert_enabled", True)),
             telegram_bot_token=str(data.get("telegram_bot_token", "")).strip(),
             telegram_chat_id=str(data.get("telegram_chat_id", "")).strip(),
         )
@@ -221,6 +225,7 @@ class NotificationConfig:
             "attack_alert_pvp_only": self.attack_alert_pvp_only,
             "attack_check_interval_minutes": self.attack_check_interval_minutes,
             "equipment_shortage_alert_enabled": self.equipment_shortage_alert_enabled,
+            "boss_alert_enabled": self.boss_alert_enabled,
             "notify_desktop_toast": self.desktop_enabled,
             "notify_sound": self.sound_enabled,
             "notify_web": self.web_enabled,
@@ -331,9 +336,12 @@ def dispatch_boss_alert(
     if "boss_position" in kwargs:
         position = kwargs["boss_position"]
     cfg = config or NotificationConfig()
+    is_test_ping = bool(bypass_dedup) or battle_id == 9999
+    if not is_test_ping and not cfg.boss_alert_enabled:
+        return False
     key = (battle_id, position)
 
-    if not bypass_dedup and battle_id != 9999:
+    if not is_test_ping:
         with _lock:
             if key in _notified_boss_keys:
                 return False  # Đã thông báo cho Boss này trên chiến trường này

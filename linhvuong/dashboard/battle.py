@@ -88,7 +88,7 @@ class BattleMixin:
 
         win = tk.Toplevel(self)
         win.title("🔔 Cài Đặt Thông Báo & Bắt Sống BOSS")
-        win.geometry("490x645")
+        win.geometry("490x675")
         win.configure(bg=BG)
         win.resizable(False, False)
         set_app_icon(win)
@@ -104,6 +104,9 @@ class BattleMixin:
         v_atk_int = tk.StringVar(value=str(getattr(self.notification_config, "attack_check_interval_minutes", 5)))
         v_equip_en = tk.BooleanVar(
             value=getattr(self.notification_config, "equipment_shortage_alert_enabled", True)
+        )
+        v_boss_en = tk.BooleanVar(
+            value=getattr(self.notification_config, "boss_alert_enabled", True)
         )
         v_capture = tk.BooleanVar(
             value=bool(self.bt_auto_capture_boss_var.get()) if hasattr(self, "bt_auto_capture_boss_var") else False
@@ -121,7 +124,7 @@ class BattleMixin:
 
         tk.Label(
             f_notif,
-            text="Phát cảnh báo tức thì khi phát hiện BOSS Man trên chiến trường:",
+            text="Kênh nhận thông báo đa kênh (BOSS, quân tấn công, hết quân giới):",
             bg=CARD,
             fg=MUTED,
             font=("Segoe UI", 9),
@@ -193,11 +196,20 @@ class BattleMixin:
             style="TCheckbutton",
         ).pack(anchor="w")
 
-        f_boss = ttk.LabelFrame(win, text="👑 Tự Động Bắt Sống BOSS Bằng Coin", style="Card.TLabelframe")
+        f_boss = ttk.LabelFrame(win, text="👑 Cảnh Báo & Tự Động Bắt Sống BOSS", style="Card.TLabelframe")
         f_boss.pack(fill="x", padx=16, pady=(4, 8))
 
+        b0 = tk.Frame(f_boss, bg=CARD)
+        b0.pack(fill="x", padx=8, pady=(4, 2))
+        ttk.Checkbutton(
+            b0,
+            text="🐉 Cảnh báo khi phát hiện BOSS trên chiến trường",
+            variable=v_boss_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
         b1 = tk.Frame(f_boss, bg=CARD)
-        b1.pack(fill="x", padx=8, pady=4)
+        b1.pack(fill="x", padx=8, pady=(2, 4))
         ttk.Checkbutton(
             b1,
             text="Tự động bắt sống BOSS bằng Coin khi chỉ còn BOSS",
@@ -253,6 +265,7 @@ class BattleMixin:
                 v_atk_int.get()
             )
             self.notification_config.equipment_shortage_alert_enabled = bool(v_equip_en.get())
+            self.notification_config.boss_alert_enabled = bool(v_boss_en.get())
 
             if hasattr(self, "bt_auto_capture_boss_var"):
                 self.bt_auto_capture_boss_var.set(bool(v_capture.get()))

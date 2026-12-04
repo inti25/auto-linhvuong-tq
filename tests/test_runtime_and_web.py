@@ -2509,6 +2509,7 @@ def test_runtime_account_session_equipment_shortage_alert_and_recover(tmp_path, 
 
 
 def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, monkeypatch):
+    from pathlib import Path
     from linhvuong.profile import ProfileStore
 
     _mock_offline(monkeypatch)
@@ -2530,6 +2531,7 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
                     "attack_alert_pvp_only": True,
                     "attack_check_interval_minutes": 7,
                     "equipment_shortage_alert_enabled": False,
+                    "boss_alert_enabled": False,
                     "telegram_bot_token": "bot-token-xyz",
                     "telegram_chat_id": "chat-id-999",
                 }
@@ -2544,6 +2546,7 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
         assert notif["sound_enabled"] is False
         assert notif["notify_sound"] is False
         assert notif["equipment_shortage_alert_enabled"] is False
+        assert notif["boss_alert_enabled"] is False
         assert notif["telegram_bot_token"] == "bot-token-xyz"
         assert notif["telegram_chat_id"] == "chat-id-999"
 
@@ -2551,12 +2554,14 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
         assert ncfg.telegram_enabled is True
         assert ncfg.web_enabled is False
         assert ncfg.sound_enabled is False
+        assert ncfg.boss_alert_enabled is False
 
         disk_prof = ProfileStore.load(sess.profile_path)
         assert disk_prof.notifications.telegram_enabled is True
         assert disk_prof.notifications.web_enabled is False
         assert disk_prof.notifications.sound_enabled is False
         assert disk_prof.notifications.equipment_shortage_alert_enabled is False
+        assert disk_prof.notifications.boss_alert_enabled is False
 
         # Tương thích ngược khi patch dùng khóa alias notify_telegram
         r2 = client.put(
@@ -2569,6 +2574,9 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
         assert notif2["notify_telegram"] is False
 
     wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "nf-boss-en" in app_js
+    assert "boss_alert_enabled" in app_js
 
 
 def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch):

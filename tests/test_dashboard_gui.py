@@ -2784,18 +2784,21 @@ def test_notification_and_boss_capture_gui():
 
         # 4. Profile Collect & Apply roundtrip
         dash.notification_config.equipment_shortage_alert_enabled = False
+        dash.notification_config.boss_alert_enabled = False
         prof = dash._collect_unified_profile()
         assert "notifications" in prof
         assert prof["combat"]["auto_capture_boss"] is True
         assert prof["combat"]["capture_boss_max_morale"] == "55"
         assert prof["notifications"]["telegram_bot_token"] == "123:ABC"
         assert prof["notifications"]["equipment_shortage_alert_enabled"] is False
+        assert prof["notifications"]["boss_alert_enabled"] is False
 
         # Reset vars and reapply
         dash.bt_auto_capture_boss_var.set(False)
         dash.bt_capture_morale_var.set("60")
         dash.notification_config.telegram_bot_token = ""
         dash.notification_config.equipment_shortage_alert_enabled = True
+        dash.notification_config.boss_alert_enabled = True
 
         sections = dash._apply_unified_profile(prof)
         assert "Chiến Trường" in sections
@@ -2804,6 +2807,7 @@ def test_notification_and_boss_capture_gui():
         assert dash.bt_capture_morale_var.get() == "55"
         assert dash.notification_config.telegram_bot_token == "123:ABC"
         assert dash.notification_config.equipment_shortage_alert_enabled is False
+        assert dash.notification_config.boss_alert_enabled is False
     finally:
         dash.destroy()
 
