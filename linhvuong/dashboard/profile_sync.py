@@ -180,6 +180,9 @@ class ProfileSyncMixin:
             "nt_run_immediately_var",
             # Chế tạo quân giới
             "craft_enable_var",
+            # Luyện văn
+            "cl_target_level_var",
+            "cl_interval_var",
         )
         for attr in traced_vars:
             var = getattr(self, attr, None)
@@ -270,6 +273,7 @@ class ProfileSyncMixin:
             "nien_thu": self._collect_nien_thu_profile_dict(),
             "crafting": self._collect_crafting_profile_dict(),
             "training": self._collect_training_profile_dict(),
+            "civil_leveling": self._collect_civil_leveling_profile_dict(),
         }
 
     def _apply_unified_profile(self, data: dict) -> list[str]:
@@ -343,6 +347,11 @@ class ProfileSyncMixin:
         if "training" in data and isinstance(data["training"], dict):
             self._apply_training_profile_dict(data["training"])
             loaded_sections.append("Đào Tạo Tướng")
+
+        # 13. Luyện Văn (Thái thú & Quân sư)
+        if "civil_leveling" in data and isinstance(data["civil_leveling"], dict):
+            self._apply_civil_leveling_profile_dict(data["civil_leveling"])
+            loaded_sections.append("Luyện Văn")
 
         return loaded_sections
 
@@ -454,6 +463,18 @@ class ProfileSyncMixin:
             for cid in stale_craft:
                 self.craft_configs.pop(cid, None)
                 changed = True
+
+        # 4b. Luyện Văn (chỉ Thành)
+        if hasattr(self, "civil_leveling_configs") and isinstance(self.civil_leveling_configs, dict):
+            stale_cl = [cid for cid in self.civil_leveling_configs if cid not in valid_city_ids]
+            for cid in stale_cl:
+                self.civil_leveling_configs.pop(cid, None)
+                changed = True
+            for cid, ccfg in self.civil_leveling_configs.items():
+                cname = base_name_map.get(cid, "")
+                if cname and getattr(ccfg, "name", "") != cname:
+                    ccfg.name = cname
+                    changed = True
 
         # 5. Tham chiếu chờ của Thảo Phạt / Niên Thú
         if getattr(self, "_pending_tp_city_id", None) is not None and self._pending_tp_city_id not in valid_base_ids:

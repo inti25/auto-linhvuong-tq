@@ -69,7 +69,7 @@ class General:
     status: int = 0  # 0: rảnh rỗi, != 0: bận
     upgrading_time: int = 0  # thời gian nâng sĩ khí còn lại (giây)
     loyalty: int = 100  # Lòng trung thành (0-100)
-    special_status: int = 0  # 0: bình thường, 1: Thái thú, 2/3: Mưu sĩ
+    special_status: int = 0  # 0: bình thường, 1: Thái thú, 2: Quân sư, 3: Mưu sĩ
     tactician_id: int = 0  # ID Mưu sĩ đang theo (chỉ áp dụng cho Võ tướng)
     tactician_name: str = ""  # Tên Mưu sĩ đang theo
     stat1: int = 0
@@ -87,13 +87,18 @@ class General:
         return self.special_status == 1
 
     @property
+    def is_advisor(self) -> bool:
+        """Văn quan đang giữ chức Quân sư cấp Thành."""
+        return self.special_status == 2
+
+    @property
     def is_tactician(self) -> bool:
         """Văn quan đang được biên chế làm Mưu sĩ cho Võ tướng."""
-        return self.special_status in (2, 3)
+        return self.special_status == 3
 
     @property
     def is_available_tactician(self) -> bool:
-        """Văn quan nhàn rỗi có thể gán làm Mưu sĩ (không bận, không giữ chức Thái thú/Mưu sĩ)."""
+        """Văn quan nhàn rỗi có thể gán làm Mưu sĩ (không bận, không giữ chức Thái thú/Quân sư/Mưu sĩ)."""
         return self.role == "van" and self.status == 0 and self.special_status == 0
 
     @property
@@ -104,7 +109,9 @@ class General:
             return f"Nâng SK ({self.upgrading_time}s)"
         if self.special_status == 1:
             return "Thái thú"
-        if self.special_status in (2, 3):
+        if self.special_status == 2:
+            return "Quân sư"
+        if self.special_status == 3:
             return "Mưu sĩ"
         return "Rảnh rỗi"
 
@@ -204,7 +211,7 @@ def _resolve_missing_tacticians(
             if type_ != 1:
                 continue
             spec = int(g[4]) if len(g) > 4 else 0
-            if spec not in (2, 3):
+            if spec != 3:
                 continue
             van_id = int(g[0])
             if van_id in resolved_tac_ids:
@@ -338,7 +345,7 @@ def fetch_roster(
                         upgrading_map[gid] = up_t
                         roster._upgrading_time[gid] = up_t
 
-    # Võ tướng 0 quân không xuất hiện trong Common.ashx?id=76: tra cứu thêm qua Văn quan special_status 2/3
+    # Võ tướng 0 quân không xuất hiện trong Common.ashx?id=76: tra cứu thêm qua Văn quan special_status 3 (Mưu sĩ)
     if include_civil:
         _resolve_missing_tacticians(gateway, raw_generals_by_cid, target_ids, tactician_map)
 

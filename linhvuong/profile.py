@@ -909,6 +909,60 @@ class TrainingProfile:
 
 
 @dataclass
+class CityCivilLevelingConfig:
+    city_id: int = 0
+    name: str = ""
+    mayor_enabled: bool = False
+    advisor_enabled: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict, fallback_city_id: Optional[int] = None) -> "CityCivilLevelingConfig":
+        if not isinstance(data, dict):
+            return cls(city_id=int(fallback_city_id or 0))
+        parsed_cid = _parse_int_id(data.get("city_id"))
+        if parsed_cid is None or parsed_cid <= 0:
+            parsed_cid = fallback_city_id if (fallback_city_id is not None and fallback_city_id > 0) else 0
+        return cls(
+            city_id=int(parsed_cid),
+            name=str(data.get("name", "") or ""),
+            mayor_enabled=bool(data.get("mayor_enabled", False)),
+            advisor_enabled=bool(data.get("advisor_enabled", False)),
+        )
+
+
+@dataclass
+class CivilLevelingProfile:
+    target_level: str = "100"
+    interval: str = "10"  # Chu kỳ kiểm tra (phút)
+    cities: dict[str, CityCivilLevelingConfig] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "CivilLevelingProfile":
+        if not isinstance(data, dict):
+            return cls()
+        raw_tl = data.get("target_level", "100")
+        tl_str = str(raw_tl).strip() if raw_tl not in (None, "") else "100"
+        raw_iv = data.get("interval", "10")
+        iv_str = str(raw_iv).strip() if raw_iv not in (None, "") else "10"
+        cities_map: dict[str, CityCivilLevelingConfig] = {}
+        raw_cities = data.get("cities")
+        if isinstance(raw_cities, dict):
+            for cid_str, cinfo in raw_cities.items():
+                parsed_key = _parse_int_id(cid_str)
+                if parsed_key is None or parsed_key <= 0:
+                    continue
+                cfg = CityCivilLevelingConfig.from_dict(cinfo if isinstance(cinfo, dict) else {}, fallback_city_id=parsed_key)
+                if cfg.city_id <= 0:
+                    cfg.city_id = parsed_key
+                cities_map[str(parsed_key)] = cfg
+        return cls(
+            target_level=tl_str,
+            interval=iv_str,
+            cities=cities_map,
+        )
+
+
+@dataclass
 class BaseSyncResult:
     """Kết quả Đồng Bộ Danh Sách Căn Cứ vào Hồ Sơ Cấu Hình."""
 
@@ -990,6 +1044,7 @@ class Profile:
     notifications: NotificationProfile = field(default_factory=NotificationProfile)
     nien_thu: NienThuProfile = field(default_factory=NienThuProfile)
     training: TrainingProfile = field(default_factory=TrainingProfile)
+    civil_leveling: CivilLevelingProfile = field(default_factory=CivilLevelingProfile)
 
     def sync_with_bases(
         self,
@@ -1121,6 +1176,21 @@ class Profile:
             self.crafting.cities = new_craft_cities
             res.changed = True
 
+        # 4b. CivilLeveling.cities (chỉ Thành)
+        new_cl_cities, cl_removed, cl_changed = _prune_id_dict(self.civil_leveling.cities, valid_city_ids)
+        removed_set.update(cl_removed)
+        if cl_changed:
+            res.changed = True
+        for cid_str, ccfg in new_cl_cities.items():
+            cid = int(cid_str)
+            cname = base_name_map.get(cid, "")
+            if cname and ccfg.name != cname:
+                ccfg.name = cname
+                if cid not in res.renamed_ids:
+                    res.renamed_ids.append(cid)
+                res.changed = True
+        self.civil_leveling.cities = new_cl_cities
+
         # 5. Các trường tham chiếu đơn theo Thành (roster.cities)
         for attr_name, section in (
             ("research.city_id", self.research),
@@ -1161,6 +1231,12 @@ class Profile:
                 k: asdict(v) if not isinstance(v, dict) else v
                 for k, v in self.crafting.cities.items()
             }
+        # Chuyển cities của civil_leveling thành dict thuần
+        if "civil_leveling" in data and "cities" in data["civil_leveling"]:
+            data["civil_leveling"]["cities"] = {
+                k: asdict(v) if not isinstance(v, dict) else v
+                for k, v in self.civil_leveling.cities.items()
+            }
         if "notifications" in data and hasattr(self.notifications, "to_dict"):
             data["notifications"] = self.notifications.to_dict()
         return data
@@ -1198,6 +1274,7 @@ class Profile:
             notifications=NotificationProfile.from_dict(data.get("notifications", {})),
             nien_thu=NienThuProfile.from_dict(data.get("nien_thu", {})),
             training=TrainingProfile.from_dict(data.get("training", {})),
+            civil_leveling=CivilLevelingProfile.from_dict(data.get("civil_leveling", {})),
         )
 
 

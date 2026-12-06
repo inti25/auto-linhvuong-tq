@@ -92,6 +92,7 @@ from .shared import (
     _LegacyComboAdapter,
 )
 from .add_points_dialog import AddPointsDialogMixin
+from .civil_leveling_dialog import CivilLevelingDialogMixin
 from .tactician_dialog import TacticianDialogMixin
 from .thaophat import ThaoPhatMixin
 from .training_dialog import TrainingDialogMixin
@@ -106,6 +107,7 @@ class Dashboard(
     EquipDialogMixin,
     AddPointsDialogMixin,
     TrainingDialogMixin,
+    CivilLevelingDialogMixin,
     CraftingMixin,
     BuildingMixin,
     InternalAuxMixin,
@@ -297,6 +299,13 @@ class Dashboard(
         self._training_running: bool = False
         self._training_lock = threading.Lock()
         self._training_countdown_after_id: Optional[str] = None
+        self.cl_target_level_var = tk.StringVar(value="100")
+        self.cl_interval_var = tk.StringVar(value="10")
+        self.civil_leveling_configs: dict[int, Any] = {}
+        self._cl_city_statuses: dict[int, str] = {}
+        self._cl_once_running: bool = False
+        self._cl_lock = threading.Lock()
+        self._cl_log_history: list[str] = []
         self.aux_explore_var = tk.BooleanVar(value=False)
         self.aux_explore_whip_var = tk.BooleanVar(value=False)
         self.aux_explore_coin_var = tk.BooleanVar(value=False)
@@ -602,8 +611,32 @@ class Dashboard(
                 self.after(0, self._append_nt_log, msg)
             except Exception:
                 pass
+        elif task_id == "civil_leveling":
+            try:
+                self.after(0, self._append_cl_log, msg)
+            except Exception:
+                pass
 
     def _on_engine_status(self, task_id: str, status: str):
+        if task_id == "civil_leveling":
+            def _update_cl():
+                if getattr(self, "_destroyed", False):
+                    return
+                if hasattr(self, "cl_status_var"):
+                    if status == TaskStatus.PAUSED_CAPTCHA:
+                        self.cl_status_var.set("Tạm dừng (Captcha)")
+                    elif status == TaskStatus.STOPPED:
+                        self.cl_status_var.set("Đã dừng")
+                    elif status == TaskStatus.RUNNING:
+                        self.cl_status_var.set("Đang chạy định kỳ...")
+                if hasattr(self, "_update_cl_controls"):
+                    self._update_cl_controls()
+
+            try:
+                self.after(0, _update_cl)
+            except Exception:
+                pass
+            return
         if task_id != "nien_thu":
             return
 
@@ -1168,6 +1201,8 @@ class Dashboard(
             self._refresh_training_dialog_all()
         if hasattr(self, "_on_add_points_roster_updated"):
             self._on_add_points_roster_updated()
+        if hasattr(self, "_on_cl_roster_updated"):
+            self._on_cl_roster_updated()
 
         today_str = time.strftime("%Y-%m-%d")
         if getattr(self, "aux_daily_reward_var", None) and self.aux_daily_reward_var.get():

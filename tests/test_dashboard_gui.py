@@ -2992,7 +2992,7 @@ def test_overview_tab_displays_loyalty_tactician_and_action_buttons():
             stamina_max=100,
             loyalty=100,
             status=0,
-            special_status=2,
+            special_status=3,
         )
         roster = Roster(cities=[c1], camps=[], _generals={15230: [g1, g2]})
         dash._loaded(roster)
@@ -3063,7 +3063,7 @@ def test_tactician_dialog_selection_and_by_level_execution():
             tactician_id=11, tactician_name="VanOld",
         )
         vo2 = General(id=2, name="Vo2", role="vo", level=30, morale=100, stamina=100, stamina_max=100)
-        van_old = General(id=11, name="VanOld", role="van", level=20, morale=100, stamina=100, stamina_max=100, special_status=2)
+        van_old = General(id=11, name="VanOld", role="van", level=20, morale=100, stamina=100, stamina_max=100, special_status=3)
         van_mayor = General(id=12, name="ThaiThu", role="van", level=99, morale=100, stamina=100, stamina_max=100, special_status=1)
         van_new = General(id=13, name="VanNew", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=0)
         roster = Roster(cities=[c1], camps=[], _generals={100: [vo1, vo2, van_old, van_mayor, van_new]})
@@ -4227,6 +4227,60 @@ def test_dashboard_continuous_building_loop_ui_and_protections():
             assert loop_plans[0].loop_min == 5
             assert loop_plans[0].loop_max == 18
             assert callable(kw.get("on_loop_direction_change"))
+    finally:
+        dash.destroy()
+
+
+def test_dashboard_civil_leveling_dialog_and_profile_roundtrip(tmp_path):
+    dash = safe_dashboard()
+    try:
+        assert hasattr(dash, "civil_leveling_btn")
+        c1 = City(id=100, name="ThanhA", type="Thành", pos_x=10, pos_y=20, level=15)
+        camp = City(id=-50, name="Trai", type="Doanh trại", pos_x=12, pos_y=22, level=5)
+        tt = General(id=11, name="ThaiThu", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=1)
+        qs = General(id=12, name="QuanSu", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2)
+        db = General(id=13, name="DuBi", role="van", level=45, morale=100, stamina=100, stamina_max=100, special_status=0)
+        roster = Roster(cities=[c1], camps=[camp], _generals={100: [tt, qs, db], -50: []})
+        dash._loaded(roster)
+
+        dash._open_civil_leveling_dialog()
+        assert dash._cl_dialog.winfo_exists()
+        # Chỉ hiển thị Thành (không có Doanh trại)
+        assert list(dash.cl_tree.get_children()) == ["100"]
+        vals = dash.cl_tree.item("100", "values")
+        assert vals[0] == "☐"
+        assert "ThaiThu" in vals[1]
+        assert vals[2] == "☐"
+        assert "QuanSu" in vals[3]
+        assert vals[4] == "1"
+
+        # Chọn nhanh TT và lưu/nạp profile
+        dash._cl_bulk_toggle("mayor", True)
+        dash.cl_target_level_var.set("110")
+        dash.cl_interval_var.set("15")
+        prof_file = tmp_path / "cl_prof.json"
+        dash._save_unified_profile(prof_file)
+
+        dash._cl_bulk_toggle("mayor", False)
+        dash.cl_target_level_var.set("50")
+        ok, msg = dash._load_unified_profile(prof_file)
+        assert ok is True
+        assert "Luyện Văn" in msg
+        assert dash.cl_target_level_var.get() == "110"
+        assert dash.cl_interval_var.get() == "15"
+        assert dash.civil_leveling_configs[100].mayor_enabled is True
+        assert dash.civil_leveling_configs[100].advisor_enabled is False
+
+        # Bật/tắt vòng lặp qua AutomationEngine
+        with patch.object(dash.engine, "start") as mock_start, patch.object(
+            dash.engine, "stop"
+        ) as mock_stop, patch.object(dash.engine, "is_running", side_effect=[False, True, True, False]):
+            dash._toggle_civil_leveling_loop()
+            mock_start.assert_called_once()
+            assert mock_start.call_args[0][0] == "civil_leveling"
+            assert mock_start.call_args[1]["interval"] == 900.0
+            dash._toggle_civil_leveling_loop()
+            mock_stop.assert_called_once_with("civil_leveling")
     finally:
         dash.destroy()
 

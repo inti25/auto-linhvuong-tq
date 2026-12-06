@@ -78,6 +78,13 @@ class OverviewMixin:
             command=self._open_training_dialog,
         )
         self.training_btn.pack(side="left", padx=3)
+        self.civil_leveling_btn = ttk.Button(
+            profile_frame,
+            text="📜 Luyện Văn",
+            style="Action.TButton",
+            command=self._open_civil_leveling_dialog,
+        )
+        self.civil_leveling_btn.pack(side="left", padx=3)
 
         # Tầng trên: Thành & Doanh trại, Tướng đồn trú, Chi tiết biên chế
         top_body = tk.Frame(parent, bg=BG)

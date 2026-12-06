@@ -221,6 +221,58 @@ def test_fetch_roster_resolves_tacticians_for_zero_troop_martial_generals():
     assert [d["lGeneralID"] for d in c14_calls] == ["6331"]
 
 
+def test_roster_separates_advisor_and_tactician_and_skips_c14_for_advisor():
+    """special_status=2 là Quân sư (không gọi Common.ashx?id=14); special_status=3 là Mưu sĩ."""
+
+    class RoleSession:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            key = url.split("/GateWay/")[1]
+            self.calls.append((key, dict(data or {})))
+            if key == "Common.ashx?id=29":
+                return Resp({"ret": 0, "city": [[15237, "ThienNam"]]})
+            if key == "City.ashx?id=7":
+                return Resp({"ret": 0, "infos": []})
+            if key == "Common.ashx?id=32" and data.get("type") == "1":
+                return Resp({
+                    "ret": 0,
+                    "list": [[15237, "ThienNam", 229, 244, [
+                        [7001, "ThaiThu", "", 1, 1, 0, 90, 100, 900, 900],
+                        [7002, "QuanSu", "", 1, 2, 0, 80, 100, 800, 800],
+                        [7003, "MuuSi", "", 1, 3, 0, 70, 100, 700, 700],
+                    ]]],
+                })
+            if key == "Common.ashx?id=32" and data.get("type") == "2":
+                return Resp({
+                    "ret": 0,
+                    "list": [[15237, "ThienNam", 229, 244, [
+                        [7010, "VoTuong", "", 2, 0, 0, 95, 100, 950, 950],
+                    ]]],
+                })
+            if key == "Common.ashx?id=76":
+                return Resp({"ret": 0, "list": []})
+            if key == "Common.ashx?id=14":
+                return Resp({"ret": 0, "partner_id": 7010})
+            return Resp({"ret": 0})
+
+    sess = RoleSession()
+    gw = GatewayClient(57, sess, sleep=lambda s: None)
+    r = fetch_roster(gw)
+    gens = {g.id: g for g in r.generals_of(15237)}
+
+    assert gens[7001].is_mayor is True and gens[7001].status_text == "Thái thú"
+    assert gens[7002].is_advisor is True and gens[7002].is_tactician is False
+    assert gens[7002].status_text == "Quân sư"
+    assert gens[7003].is_tactician is True and gens[7003].is_advisor is False
+    assert gens[7003].status_text == "Mưu sĩ"
+    assert gens[7010].tactician_id == 7003
+
+    c14_calls = [d["lGeneralID"] for k, d in sess.calls if k == "Common.ashx?id=14"]
+    assert c14_calls == ["7003"]
+
+
 def test_fetch_roster_parses_stat123_and_skill_point_with_short_row_fallback():
     class _Resp:
         status_code = 200

@@ -2717,4 +2717,97 @@ def test_runtime_continuous_building_loop_persistence_and_web_ui(tmp_path, monke
         assert token in app_js
 
 
+def test_runtime_and_web_civil_leveling_lifecycle_and_api(tmp_path, monkeypatch):
+    from pathlib import Path
+    import time
+    import linhvuong.runtime as rt_mod
+    import linhvuong.tasks.civil_leveling as cl_mod
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    assert "civil_leveling" in rt_mod.RESUMABLE_TASKS
+    assert any(tid == "civil_leveling" for tid, _ in rt_mod.AUTO_START_TASK_LABELS)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "cluser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("cluser @ S53")
+
+        c1 = City(id=1001, name="Thanh1", type="Thành", pos_x=10, pos_y=20)
+        tt = General(id=11, name="TT1", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=1)
+        qs = General(id=12, name="QS1", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2)
+        db = General(id=13, name="DuBi1", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=0)
+        roster_before = Roster(cities=[c1], camps=[], _generals={1001: [tt, qs, db]})
+        roster_after = Roster(
+            cities=[c1],
+            camps=[],
+            _generals={
+                1001: [
+                    General(id=13, name="DuBi1", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=1),
+                    General(id=12, name="QS1", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2),
+                    General(id=11, name="TT1", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=0),
+                ]
+            },
+        )
+        sess.roster = roster_before
+
+        ser = rt_mod.serialize_roster(roster_before)
+        qs_ser = next(g for g in ser["generals"] if g["id"] == 12)
+        assert qs_ser["is_advisor"] is True
+        assert qs_ser["is_tactician"] is False
+        assert qs_ser["special_status"] == 2
+
+        # Chưa bật thành nào -> start & once trả lỗi 400
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/start").status_code == 400
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/once").status_code == 400
+
+        # Bật thành 1001 qua PUT /profile
+        r_put = client.put(
+            "/api/accounts/cluser%20%40%20S53/profile",
+            json={
+                "civil_leveling": {
+                    "target_level": "100",
+                    "interval": "5",
+                    "cities": {"1001": {"city_id": 1001, "name": "Thanh1", "mayor_enabled": True, "advisor_enabled": True}},
+                }
+            },
+        )
+        assert r_put.status_code == 200
+
+        opt_calls = []
+        monkeypatch.setattr(
+            sess.gateway,
+            "call",
+            lambda ep, oid, data=None, **_kw: opt_calls.append((ep, oid, dict(data or {}))) or {"ret": 0},
+        )
+        fetch_seq = iter([roster_before, roster_after])
+        monkeypatch.setattr(cl_mod, "fetch_roster", lambda *_a, **_kw: next(fetch_seq, roster_after))
+
+        r_once = client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/once")
+        assert r_once.status_code == 200
+        deadline = time.monotonic() + 2.0
+        while sess._civil_leveling_once_running and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert [(c[2]["lType"], c[2]["lGeneralID"]) for c in opt_calls] == [("0", "11"), ("1", "13")]
+        assert sess.roster is roster_after
+
+        # Start & stop engine loop
+        captured = {}
+        monkeypatch.setattr(sess.engine, "start", lambda name, task, **kw: captured.update({"name": name, "task": task, "kw": kw}))
+        monkeypatch.setattr(sess.engine, "stop", lambda name: captured.update({"stopped": name}))
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/start").status_code == 200
+        assert captured["name"] == "civil_leveling"
+        assert captured["kw"]["interval"] == 300.0
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/stop").status_code == 200
+        assert captured["stopped"] == "civil_leveling"
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("btn-open-civil-leveling", "openCivilLevelingModal", "cl-target-level", "cl-tbody", "civil_leveling"):
+        assert token in app_js
+
+
 

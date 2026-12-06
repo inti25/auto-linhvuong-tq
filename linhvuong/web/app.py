@@ -488,6 +488,7 @@ def create_app(
             "crafting": sess.start_crafting,
             "transfer_loop": sess.start_transfer_loop,
             "army_transfer": sess.start_army_transfer,
+            "civil_leveling": sess.start_civil_leveling,
         }
         fn = dispatch.get(task_name)
         if not fn:
@@ -512,6 +513,7 @@ def create_app(
             "crafting": sess.stop_crafting,
             "transfer_loop": sess.stop_transfer_loop,
             "army_transfer": sess.stop_army_transfer,
+            "civil_leveling": sess.stop_civil_leveling,
         }
         fn = dispatch.get(task_name)
         if not fn:
@@ -604,6 +606,15 @@ def create_app(
             sess.craft_now(int(body["city_id"]))
             return {"ok": True}
         except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/tasks/civil_leveling/once", dependencies=[Depends(require_admin)])
+    def civil_leveling_once(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        try:
+            sess.run_civil_leveling_once()
+            return {"ok": True}
+        except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/accounts/{account_key}/aux/explore", dependencies=[Depends(require_admin)])

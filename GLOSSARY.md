@@ -22,16 +22,20 @@ Tướng chuyên về quân sự (loại 2), có chỉ số dũng võ, thể l�
 _Avoid_: Tướng võ, martial
 
 **Văn quan**:
-Tướng chuyên về mưu lược, nội chính và điều hành (loại 1), đảm nhiệm chức vụ Thái thú, nghiên cứu Kỹ Thuật Đại Học hoặc Mưu sĩ hỗ trợ, không tham gia đánh ải Thảo Phạt.
+Tướng chuyên về mưu lược, nội chính và điều hành (loại 1), đảm nhiệm chức vụ **Thái thú**, **Quân sư**, nghiên cứu Kỹ Thuật Đại Học hoặc **Mưu sĩ** hỗ trợ, không tham gia đánh ải Thảo Phạt.
 _Avoid_: Văn tướng, mưu sĩ (khi chỉ chung văn chức)
 
 **Mưu sĩ**:
-Văn quan được biên chế đi theo hỗ trợ trực tiếp cho một Võ tướng cụ thể trong tác chiến.
-_Avoid_: Quân sư, partner
+Văn quan được biên chế đi theo hỗ trợ trực tiếp cho một Võ tướng cụ thể trong tác chiến (`special_status = 3`).
+_Avoid_: Partner, quân sư (khi chỉ Mưu sĩ đi theo Võ tướng)
 
 **Thái thú**:
-Chức vụ điều hành nội chính của một Thành do một Văn quan đảm nhiệm; khi đang giữ chức vụ này thì không thể đồng thời biên chế làm Mưu sĩ.
+Chức vụ điều hành nội chính của một Thành do một Văn quan đảm nhiệm (`special_status = 1`); khi đang giữ chức vụ này thì không thể đồng thời làm **Quân sư** hay **Mưu sĩ**.
 _Avoid_: Chủ thành, mayor
+
+**Quân sư**:
+Chức vụ cố vấn cấp Thành do một Văn quan đảm nhiệm (`special_status = 2`), tách biệt với **Mưu sĩ** đi theo Võ tướng (`special_status = 3`); khi đang giữ chức vụ này thì không thể đồng thời làm **Thái thú** hay **Mưu sĩ**.
+_Avoid_: Mưu sĩ (khi chỉ chức vụ cấp Thành), advisor
 
 **Lòng trung thành**:
 Chỉ số gắn bó của Văn quan hoặc Võ tướng (thang 0–100), khác với Sĩ khí của đạo quân.
@@ -526,6 +530,10 @@ _Avoid_: Bản đồ cache, full grid dump, tọa độ mỏ rời rạc
 **Bộ Đệm Mục Tiêu Toàn Bản Đồ**:
 Hàng đợi tạm thời trong bộ nhớ dùng chung theo máy chủ, lưu giữ các **Man Thường** vừa bắt gặp trong quá trình quét để phục vụ các lượt kéo **Gọi Man** kế tiếp mà không phải quét lại bản đồ.
 _Avoid_: Target cache lẻ, danh sách quái tạm
+
+**Luyện Văn**:
+Tính năng tự động kiểm tra định kỳ cấp độ của **Thái thú** và **Quân sư** tại các **Thành** được chọn; khi đương nhiệm đạt hoặc vượt **Cấp Mục Tiêu** (hoặc ô chức vụ đang trống), tự động bổ nhiệm **Văn quan** nhàn rỗi cùng Thành có cấp thấp hơn **Cấp Mục Tiêu** (ưu tiên cấp Cao → Thấp).
+_Avoid_: Đào Tạo Tướng (dành cho Điểm Tướng Đài & Tụ Hiền Lâu), train văn
 
 
 ## Danh Mục Công Trình (Nhà)

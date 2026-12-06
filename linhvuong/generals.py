@@ -24,6 +24,12 @@ MODE_SEQUENTIAL = "sequential"
 MODE_REMOVE = "remove"
 VALID_TACTICIAN_MODES = (MODE_BY_LEVEL, MODE_BY_NAME, MODE_SEQUENTIAL, MODE_REMOVE)
 
+OFFICE_TYPE_REMOVE = 0
+OFFICE_TYPE_MAYOR = 1
+OFFICE_TYPE_ADVISOR = 2
+OFFICE_TYPE_TACTICIAN = 3
+VALID_CITY_OFFICE_TYPES = (OFFICE_TYPE_REMOVE, OFFICE_TYPE_MAYOR, OFFICE_TYPE_ADVISOR)
+
 EQUIP_TYPES: tuple[int, ...] = (1, 2, 3, 4)
 EQUIP_SLOT_KEYS: dict[int, str] = {1: "helm", 2: "weapon", 3: "armor", 4: "horse"}
 EQUIP_SLOT_NAMES: dict[int, str] = {1: "Mũ", 2: "Vũ khí", 3: "Giáp", 4: "Thú cưỡi"}
@@ -496,12 +502,38 @@ def set_tactician(
     """Gán hoặc tháo Mưu sĩ cho Võ tướng qua API OPT.ashx?id=5."""
     payload = {
         "lGeneralID": str(int(civilian_id)),
-        "lType": "0" if remove else "3",
+        "lType": str(OFFICE_TYPE_REMOVE if remove else OFFICE_TYPE_TACTICIAN),
         "lFollowGeneralID": "0" if remove else str(int(military_id)),
         "lCityID": str(int(city_id)),
         "_": "",
     }
     resp = gateway.call("OPT.ashx", 5, payload) or {}
+    if not isinstance(resp, dict):
+        return False, -1, "Lỗi kết nối"
+    ret = int(resp.get("ret", -1))
+    if ret == 0:
+        return True, 0, "Thành công"
+    return False, ret, TACTICIAN_ERROR_MESSAGES.get(ret, f"Mã lỗi {ret}")
+
+
+def set_city_official(
+    gateway: GatewayClient,
+    city_id: int,
+    civilian_id: int,
+    office_type: int,
+) -> tuple[bool, int, str]:
+    """Bổ nhiệm hoặc bãi nhiệm Thái thú / Quân sư cấp Thành qua API OPT.ashx?id=5."""
+    otype = int(office_type)
+    if otype not in VALID_CITY_OFFICE_TYPES:
+        raise ValueError(f"Mã chức vụ thành không hợp lệ: {office_type}")
+    payload = {
+        "lGeneralID": str(int(civilian_id)),
+        "lType": str(otype),
+        "lFollowGeneralID": "0",
+        "lCityID": str(int(city_id)),
+        "_": "",
+    }
+    resp = gateway.call("OPT.ashx", 5, payload)
     if not isinstance(resp, dict):
         return False, -1, "Lỗi kết nối"
     ret = int(resp.get("ret", -1))
@@ -648,13 +680,13 @@ def _assign_tacticians_for_city(
         return
 
     # Chỉ lấy Văn quan cùng thành đang rảnh rỗi (hoặc vừa được tháo ra),
-    # loại trừ hoàn toàn Thái thú (special_status == 1) và Văn quan đang làm nhiệm vụ khác (status != 0).
+    # loại trừ hoàn toàn Thái thú (1), Quân sư (2) và Văn quan đang làm nhiệm vụ khác (status != 0).
     available_civs = [
         c
         for c in roster.generals_of(city_id)
         if c.role == "van"
         and c.status == 0
-        and c.special_status != 1
+        and c.special_status not in (1, 2)
         and (c.special_status == 0 or c.id in freed_civ_ids)
     ]
 
@@ -975,10 +1007,10 @@ def classify_item_role(item_type_id: int) -> Optional[str]:
 
 
 def civil_priority_tier(gen: General, active_tactician_ids: Optional[set[int]] = None) -> int:
-    """Xếp tầng ưu tiên Văn quan: 0 = Thái thú, 1 = Mưu sĩ đang biên chế, 2 = Nhàn rỗi."""
+    """Xếp tầng ưu tiên Văn quan: 0 = Thái thú, 1 = Quân sư / Mưu sĩ đang biên chế, 2 = Nhàn rỗi."""
     if gen.is_mayor:
         return 0
-    if gen.is_tactician or (active_tactician_ids is not None and gen.id in active_tactician_ids):
+    if gen.is_advisor or gen.is_tactician or (active_tactician_ids is not None and gen.id in active_tactician_ids):
         return 1
     return 2
 

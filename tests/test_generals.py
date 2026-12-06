@@ -95,7 +95,8 @@ def test_roster_parses_loyalty_special_status_and_tactician():
                 [
                     # id, name, _, _, special_status, status, level, loyalty, stamina, stamina_max
                     [417513, "GiaCatLuong", 100, 100, 1, 0, 35, 92, 100, 100],  # Thái thú, loyalty 92
-                    [417514, "QuachGia", 100, 100, 2, 0, 30, 88, 100, 100],     # Mưu sĩ, loyalty 88
+                    [417514, "QuachGia", 100, 100, 3, 0, 30, 88, 100, 100],     # Mưu sĩ, loyalty 88
+                    [417516, "TuanDu", 100, 100, 2, 0, 28, 95, 100, 100],       # Quân sư, loyalty 95
                     [417515, "TuanUc", 100, 100, 0, 0, 25, 100, 100, 100],      # Rảnh rỗi
                 ],
             ]
@@ -157,10 +158,19 @@ def test_roster_parses_loyalty_special_status_and_tactician():
 
     tac = by_id[417514]
     assert tac.loyalty == 88
-    assert tac.special_status == 2
+    assert tac.special_status == 3
     assert tac.is_tactician is True
+    assert tac.is_advisor is False
     assert tac.is_available_tactician is False
     assert tac.status_text == "Mưu sĩ"
+
+    adv = by_id[417516]
+    assert adv.loyalty == 95
+    assert adv.special_status == 2
+    assert adv.is_advisor is True
+    assert adv.is_tactician is False
+    assert adv.is_available_tactician is False
+    assert adv.status_text == "Quân sư"
 
     free_civ = by_id[417515]
     assert free_civ.is_available_tactician is True
@@ -325,16 +335,17 @@ def test_configure_tacticians_reassign_checkbox_off_vs_on_and_excludes_mayor():
     vo3_busy = _make_gen(3, "Vo3Busy", "vo", city_id=100, level=60, status=1, tactician_id=12, tactician_name="VanBusy")
     vo4_unselected = _make_gen(4, "Vo4Other", "vo", city_id=100, level=70, tactician_id=13, tactician_name="VanOther")
 
-    van_old = _make_gen(11, "VanOld", "van", city_id=100, level=20, special_status=2)
-    van_busy_tac = _make_gen(12, "VanBusy", "van", city_id=100, level=80, special_status=2)
-    van_unselected_tac = _make_gen(13, "VanOther", "van", city_id=100, level=85, special_status=2)
+    van_old = _make_gen(11, "VanOld", "van", city_id=100, level=20, special_status=3)
+    van_busy_tac = _make_gen(12, "VanBusy", "van", city_id=100, level=80, special_status=3)
+    van_unselected_tac = _make_gen(13, "VanOther", "van", city_id=100, level=85, special_status=3)
     van_mayor = _make_gen(14, "ThaiThu", "van", city_id=100, level=99, status=0, special_status=1)
+    van_advisor = _make_gen(16, "QuanSu", "van", city_id=100, level=98, status=0, special_status=2)
     van_new = _make_gen(15, "VanNew", "van", city_id=100, level=40, status=0, special_status=0)
 
     roster = Roster(
         cities=[c1],
         camps=[],
-        _generals={100: [vo1, vo2, vo3_busy, vo4_unselected, van_old, van_busy_tac, van_unselected_tac, van_mayor, van_new]},
+        _generals={100: [vo1, vo2, vo3_busy, vo4_unselected, van_old, van_busy_tac, van_unselected_tac, van_mayor, van_advisor, van_new]},
     )
 
     # Case 1: reassign_existing=False -> giữ nguyên Vo1, chỉ gán cho Vo2
@@ -1033,3 +1044,17 @@ def test_add_points_generals_allows_busy_skips_zero_points_and_supports_stop():
     assert s.generals_succeeded == 2
     assert calls == [1, 1, 3]
     assert s.stopped is True
+
+
+def test_civil_priority_tier_places_advisor_at_tier_1():
+    from linhvuong.generals import civil_priority_tier
+
+    mayor = _make_gen(1, "TT", "van", city_id=100, special_status=1)
+    advisor = _make_gen(2, "QS", "van", city_id=100, special_status=2)
+    tactician = _make_gen(3, "MS", "van", city_id=100, special_status=3)
+    idle = _make_gen(4, "Idle", "van", city_id=100, special_status=0)
+
+    assert civil_priority_tier(mayor) == 0
+    assert civil_priority_tier(advisor) == 1
+    assert civil_priority_tier(tactician) == 1
+    assert civil_priority_tier(idle) == 2

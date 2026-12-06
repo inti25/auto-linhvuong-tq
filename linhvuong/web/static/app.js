@@ -242,6 +242,7 @@
         renderActiveTab();
       }
       if (typeof renderTrainingModalBody === "function" && $("trn-tbody")) renderTrainingModalBody();
+      if (typeof renderCivilLevelingModalBody === "function" && $("cl-tbody")) renderCivilLevelingModalBody();
     } else if (event === "roster_updated") {
       state.snapshot.roster = payload;
       renderActiveTab();
@@ -251,6 +252,7 @@
       if (typeof renderRenameModalBody === "function" && $("ren-tbody")) renderRenameModalBody();
       if (typeof renderAddPointsModalBody === "function" && $("ap-tbody")) renderAddPointsModalBody();
       if (typeof renderTrainingModalBody === "function" && $("trn-tbody")) renderTrainingModalBody();
+      if (typeof renderCivilLevelingModalBody === "function" && $("cl-tbody")) renderCivilLevelingModalBody();
     } else if (event === "techs_updated") {
       state.snapshot.tech_levels = payload.levels || {};
       state.snapshot.tech_current = payload.current || null;
@@ -379,6 +381,7 @@
     { id: "nienthu", label: "🧧 Niên thú" },
     { id: "crafting", label: "🛡️ Chế tạo quân giới" },
     { id: "transfer_loop", label: "🚚 Chuyển quân giới lặp" },
+    { id: "civil_leveling", label: "📜 Luyện văn" },
   ];
 
   function getAutoStartOptions() {
@@ -773,6 +776,9 @@
     const trnLbl = $("train-status-lbl");
     if (trnLbl) trnLbl.textContent = aux.training_status || "Sẵn sàng";
     if (typeof renderTrainingModalSlots === "function" && $("trn-slots-grid")) renderTrainingModalSlots();
+    const clLbl = $("cl-status-lbl");
+    if (clLbl) clLbl.textContent = aux.civil_leveling_status || "Sẵn sàng";
+    if (typeof renderCivilLevelingModalBody === "function" && $("cl-tbody")) renderCivilLevelingModalBody();
     const ntSt = $("nt-status-lbl");
     if (ntSt) ntSt.textContent = ntStatusText();
     const gdCallerSt = $("gd-caller-status");
@@ -838,6 +844,13 @@
     bindBtn("btn-tgl-craft", t.crafting?.running, "⏹️ Dừng Chế Tạo", "▶️ Chạy Chế Tạo");
     bindBtn("btn-tgl-xfer", t.transfer_loop?.running, "⏹️ Dừng lặp", "▶️ Chạy lặp");
     bindBtn("btn-tgl-army-xfer", t.army_transfer?.running, "⏹️ Dừng chuyển", "▶️ Chạy lặp");
+    bindBtn("btn-cl-toggle", t.civil_leveling?.running, "⏹️ Dừng Luyện Văn", "▶️ Chạy Luyện Văn");
+    const clOpenBtn = $("btn-open-civil-leveling");
+    if (clOpenBtn) {
+      const clOn = !!t.civil_leveling?.running;
+      clOpenBtn.textContent = clOn ? "📜 Luyện Văn (Đang chạy)" : "📜 Luyện Văn";
+      clOpenBtn.className = clOn ? "btn-success btn-sm" : "btn-sm";
+    }
   }
 
   function fmtSec(s) {
@@ -2430,7 +2443,8 @@
     ];
     const wNameById = Object.fromEntries(weapons.map((w) => [w.id, w.name]));
     const craftLabelOf = (wids) => (wids || [101]).map((id) => wNameById[id] || `#${id}`).join(", ");
-    const roleLabel = (g) => (g.is_mayor ? "Thái thú" : (g.role === "van" ? "Văn quan" : "Võ tướng"));
+    const roleLabel = (g) => (g.is_mayor ? "Thái thú" : (g.is_advisor ? "Quân sư" : (g.role === "van" ? "Văn quan" : "Võ tướng")));
+    const clRunning = !!snap.summary?.tasks?.civil_leveling?.running;
     const maxArm = selGen ? Math.max(1, selGen.army?.infantry || 0, selGen.army?.cavalry || 0, selGen.army?.archers || 0) : 1;
 
     root.innerHTML = `
@@ -2443,6 +2457,7 @@
           <button id="btn-open-rename" class="btn-sm">✏️ Đổi Tên Tướng</button>
           <button id="btn-open-add-points" class="btn-sm">✨ Cộng Điểm</button>
           <button id="btn-open-training" class="btn-sm">🎓 Đào Tạo Tướng</button>
+          <button id="btn-open-civil-leveling" class="${clRunning ? "btn-success" : ""} btn-sm">${clRunning ? "📜 Luyện Văn (Đang chạy)" : "📜 Luyện Văn"}</button>
         </div>
       </div>
 
@@ -2560,6 +2575,7 @@
     $("btn-open-rename").onclick = openRenameModal;
     $("btn-open-add-points").onclick = openAddPointsModal;
     $("btn-open-training").onclick = openTrainingModal;
+    $("btn-open-civil-leveling").onclick = openCivilLevelingModal;
 
     $("mo-city").onchange = () => { state.moraleCityFilter = $("mo-city").value; renderActiveTab(); };
     root.querySelectorAll(".mo-chk").forEach((c) => (c.onchange = () => {
@@ -3439,7 +3455,7 @@
         (g) =>
           g.role === "van" &&
           (cityVal === "all" || String(g.city_id) === cityVal) &&
-          (g.is_available_tactician ?? (g.status === 0 && !g.is_mayor && !g.is_tactician))
+          (g.is_available_tactician ?? (g.status === 0 && !g.is_mayor && !g.is_advisor && !g.is_tactician))
       ).length;
       const selVisible = vos.filter((g) => selectedTacIds.has(g.id)).length;
       const sumEl = $("tac-summary");
@@ -3513,6 +3529,7 @@
   let renderAddPointsModalBody = null;
   let renderTrainingModalBody = null;
   let renderTrainingModalSlots = null;
+  let renderCivilLevelingModalBody = null;
 
   async function openEquipModal() {
     const bases = state.snapshot.roster.bases || [];
@@ -3555,7 +3572,7 @@
       const cur = (state.snapshot.roster.generals || []).filter(
         (g) => !seen.has(g.id) && seen.add(g.id) && (g.role === "vo" || g.role === "van") && (c === "all" || String(g.city_id) === c) && (r === "all" || g.role === r)
       );
-      const tier = (g) => (g.role === "van" ? (g.is_mayor ? 0 : g.is_tactician ? 1 : 2) : 2);
+      const tier = (g) => (g.role === "van" ? (g.is_mayor ? 0 : (g.is_advisor || g.is_tactician) ? 1 : 2) : 2);
       return [...cur].sort((a, b) => tier(a) - tier(b) || b.level - a.level || a.id - b.id);
     };
     const pruneSelectedIds = () => {
@@ -3593,7 +3610,7 @@
       tbody.innerHTML = rows.map((g) => {
         const bname = curBases.find((b) => b.id === g.city_id)?.name || g.city_id;
         const eq = inv?.equipped_by_general?.[String(g.id)] || {};
-        const roleTxt = g.is_mayor ? "Thái thú" : (g.role === "van" ? "Văn quan" : "Võ tướng");
+        const roleTxt = g.is_mayor ? "Thái thú" : (g.is_advisor ? "Quân sư" : (g.role === "van" ? "Văn quan" : "Võ tướng"));
         return `<tr><td><input type="checkbox" class="eq-chk" data-gid="${g.id}" ${selectedIds.has(g.id) ? "checked" : ""}/></td><td>${esc(g.name)}</td><td>${esc(roleTxt)}</td><td>${esc(bname)}</td><td>${g.level}</td><td>${esc(eq["1"] || "-")}</td><td>${esc(eq["2"] || "-")}</td><td>${esc(eq["3"] || "-")}</td><td>${esc(eq["4"] || "-")}</td><td>${esc(g.status_text || "-")}</td></tr>`;
       }).join("");
       tbody.querySelectorAll(".eq-chk").forEach((c) => (c.onchange = () => {
@@ -3845,7 +3862,7 @@
       if (!tbody) return;
       tbody.innerHTML = rows.map((g) => {
         const bname = curBases.find((b) => b.id === g.city_id)?.name || g.city_id;
-        const roleTxt = g.is_mayor ? "Thái thú" : (g.role === "van" ? "Văn quan" : "Võ tướng");
+        const roleTxt = g.is_mayor ? "Thái thú" : (g.is_advisor ? "Quân sư" : (g.role === "van" ? "Văn quan" : "Võ tướng"));
         const prevName = selectedIds.has(g.id) ? (map[g.id] || "(trống)") : "-";
         const w = selectedIds.has(g.id) ? nameWidth(map[g.id] || "") : 0;
         const bad = selectedIds.has(g.id) && (!map[g.id] || w > maxW);
@@ -3998,7 +4015,7 @@
         const sp = Number(g.skill_point || 0);
         totalSp += Math.max(0, sp);
         const bname = curBases.find((b) => b.id === g.city_id)?.name || g.city_id;
-        const roleTxt = g.is_mayor ? "Thái thú" : (g.role === "van" ? "Văn quan" : "Võ tướng");
+        const roleTxt = g.is_mayor ? "Thái thú" : (g.is_advisor ? "Quân sư" : (g.role === "van" ? "Văn quan" : "Võ tướng"));
         return `<tr><td><input type="checkbox" class="ap-chk" data-gid="${g.id}" ${selectedIds.has(g.id) ? "checked" : ""}/></td><td>${esc(g.name)}</td><td>${esc(roleTxt)}</td><td>${esc(bname)}</td><td>${g.level}</td><td style="text-align:right;">${g.stat1 ?? 0}</td><td style="text-align:right;">${g.stat2 ?? 0}</td><td style="text-align:right;">${g.stat3 ?? 0}</td><td style="text-align:right;font-weight:700;color:${sp > 0 ? "var(--accent)" : "var(--muted)"};">${sp}</td><td>${esc(g.status_text || "Rảnh")}</td></tr>`;
       }).join("");
       tbody.querySelectorAll(".ap-chk").forEach((c) => (c.onchange = () => {
@@ -4209,7 +4226,7 @@
       if (tbody) {
         tbody.innerHTML = rows.map((g) => {
           const bname = curBases.find((b) => b.id === g.city_id)?.name || g.city_id;
-          const roleTxt = g.is_mayor ? "Thái thú" : (g.role === "van" ? "Văn quan" : "Võ tướng");
+          const roleTxt = g.is_mayor ? "Thái thú" : (g.is_advisor ? "Quân sư" : (g.role === "van" ? "Văn quan" : "Võ tướng"));
           const stTxt = activeIds.has(g.id) ? "🎓 Đang đào tạo" : (g.status_text || "Rảnh rỗi");
           return `<tr><td><input type="checkbox" class="trn-chk" data-gid="${g.id}" ${selSet.has(g.id) ? "checked" : ""}/></td><td>${esc(g.name)}</td><td>${esc(bname)}</td><td>${g.level}</td><td>${esc(roleTxt)}</td><td>${esc(stTxt)}</td></tr>`;
         }).join("");
@@ -4259,6 +4276,164 @@
 
     renderTrainingModalBody();
     loadTrainingStatus();
+  }
+
+  function openCivilLevelingModal() {
+    const prof = state.snapshot.profile || {};
+    const curCl = prof.civil_leveling || {};
+    prof.civil_leveling = {
+      target_level: String(curCl.target_level ?? "100"),
+      interval: String(curCl.interval ?? "10"),
+      cities: { ...(curCl.cities || {}) },
+    };
+    const isRunning = !!state.snapshot.summary?.tasks?.civil_leveling?.running;
+
+    openModal(
+      "📜 Luyện Văn (Xoay Vòng Thái Thú & Quân Sư)",
+      `<div class="form-row">
+         <label>Cấp Mục Tiêu <input id="cl-target-level" type="number" min="1" value="${esc(prof.civil_leveling.target_level)}" style="width:70px;"/></label>
+         <label>Chu kỳ (phút) <input id="cl-interval" type="number" min="1" value="${esc(prof.civil_leveling.interval)}" style="width:70px;"/></label>
+         <button id="btn-cl-all-mayor" class="btn-sm">☑ Tất cả TT</button>
+         <button id="btn-cl-none-mayor" class="btn-sm">☐ Bỏ TT</button>
+         <button id="btn-cl-all-adv" class="btn-sm">☑ Tất cả QS</button>
+         <button id="btn-cl-none-adv" class="btn-sm">☐ Bỏ QS</button>
+         <button id="btn-cl-refresh" class="btn-sm" style="margin-left:auto;">🔄 Làm mới</button>
+       </div>
+       <div class="form-row">
+         <button id="btn-cl-once" class="btn-primary btn-sm">⚡ Kiểm tra & đổi ngay</button>
+         <button id="btn-cl-toggle" class="${isRunning ? "btn-danger" : "btn-success"} btn-sm">${isRunning ? "⏹️ Dừng Luyện Văn" : "▶️ Chạy Luyện Văn"}</button>
+         <span id="cl-status-lbl" style="font-size:12px;color:var(--accent);">${esc(state.snapshot.aux?.civil_leveling_status || "Sẵn sàng")}</span>
+       </div>
+       <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Chọn Thái thú / Quân sư cần luyện trên từng Thành (không áp dụng cho Doanh trại). Khi đạt Cấp Mục Tiêu sẽ tự đổi sang Văn quan nhàn rỗi cùng Thành (Cao → Thấp); hết dự bị thì giữ nguyên.</div>
+       <div class="table-wrap" style="max-height:260px;">
+         <table><thead><tr><th>Thành</th><th>Thái thú hiện tại</th><th>Quân sư hiện tại</th><th>Dự bị (&lt;MT)</th><th>Trạng thái</th></tr></thead>
+         <tbody id="cl-tbody"></tbody></table>
+       </div>
+       <div id="log-civil_leveling" class="log-box" style="height:125px;margin-top:8px;">${esc((state.snapshot.logs.civil_leveling || []).join("\n"))}</div>`,
+      `<button class="btn-sm" onclick="document.getElementById('modal-backdrop').classList.add('hidden')">Đóng</button>`
+    );
+
+    const saveClPatch = (patch) => {
+      const next = { ...(state.snapshot.profile.civil_leveling || {}), ...patch };
+      state.snapshot.profile.civil_leveling = next;
+      scheduleProfileSave({ civil_leveling: next });
+    };
+
+    const getCitiesOnly = () => (state.snapshot.roster?.cities || []).filter((c) => Number(c.id) > 0 && !c.is_camp);
+
+    const ensureCityCfg = (city) => {
+      const citiesMap = state.snapshot.profile.civil_leveling.cities || {};
+      const key = String(city.id);
+      if (!citiesMap[key]) {
+        citiesMap[key] = { city_id: city.id, name: city.name, mayor_enabled: false, advisor_enabled: false };
+      } else if (city.name && citiesMap[key].name !== city.name) {
+        citiesMap[key].name = city.name;
+      }
+      state.snapshot.profile.civil_leveling.cities = citiesMap;
+      return citiesMap[key];
+    };
+
+    renderCivilLevelingModalBody = () => {
+      const tbody = $("cl-tbody");
+      if (!tbody) return;
+      const cl = state.snapshot.profile.civil_leveling || {};
+      const tl = Math.max(1, parseInt($("cl-target-level")?.value || cl.target_level || "100", 10) || 100);
+      const cities = getCitiesOnly();
+      const allGens = state.snapshot.roster?.generals || [];
+      const activeTacIds = new Set(allGens.filter((g) => g.role === "vo" && Number(g.tactician_id) > 0).map((g) => Number(g.tactician_id)));
+      const cityStatuses = state.snapshot.aux?.civil_leveling_city_statuses || {};
+
+      const fmtGen = (g) => {
+        if (!g) return `<span style="color:var(--muted);">(Trống)</span>`;
+        const mark = g.level >= tl ? ` <span style="color:#4ade80;">✅</span>` : "";
+        const busy = g.status !== 0 ? ` <span style="color:#fbbf24;">[${esc(g.status_text || "Bận")}]</span>` : "";
+        return `${esc(g.name)} (Lv.${g.level})${mark}${busy}`;
+      };
+
+      tbody.innerHTML = cities.map((c) => {
+        const cfg = ensureCityCfg(c);
+        const gens = allGens.filter((g) => g.city_id === c.id && g.role === "van");
+        const mayor = gens.find((g) => Number(g.special_status) === 1 || g.is_mayor) || null;
+        const advisor = gens.find((g) => Number(g.special_status) === 2 || g.is_advisor) || null;
+        const reserve = gens.filter(
+          (g) => g.status === 0 && !g.is_mayor && !g.is_advisor && !g.is_tactician && !(Number(g.special_status) > 0) && !activeTacIds.has(g.id) && g.level < tl
+        ).length;
+        const stTxt = cityStatuses[c.id] || cityStatuses[String(c.id)] || ((cfg.mayor_enabled || cfg.advisor_enabled) ? "Sẵn sàng" : "Tắt");
+        return `<tr>
+          <td><strong>${esc(c.name)}</strong></td>
+          <td><label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="cl-mayor-chk" data-cid="${c.id}" ${cfg.mayor_enabled ? "checked" : ""}/> ${fmtGen(mayor)}</label></td>
+          <td><label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="cl-advisor-chk" data-cid="${c.id}" ${cfg.advisor_enabled ? "checked" : ""}/> ${fmtGen(advisor)}</label></td>
+          <td style="text-align:center;">${reserve}</td>
+          <td>${esc(stTxt)}</td>
+        </tr>`;
+      }).join("");
+
+      tbody.querySelectorAll(".cl-mayor-chk").forEach((chk) => {
+        chk.onchange = () => {
+          const cid = Number(chk.dataset.cid);
+          const city = cities.find((x) => x.id === cid) || { id: cid, name: "" };
+          const cfg = ensureCityCfg(city);
+          cfg.mayor_enabled = chk.checked;
+          saveClPatch({ cities: { ...state.snapshot.profile.civil_leveling.cities } });
+          renderCivilLevelingModalBody();
+        };
+      });
+      tbody.querySelectorAll(".cl-advisor-chk").forEach((chk) => {
+        chk.onchange = () => {
+          const cid = Number(chk.dataset.cid);
+          const city = cities.find((x) => x.id === cid) || { id: cid, name: "" };
+          const cfg = ensureCityCfg(city);
+          cfg.advisor_enabled = chk.checked;
+          saveClPatch({ cities: { ...state.snapshot.profile.civil_leveling.cities } });
+          renderCivilLevelingModalBody();
+        };
+      });
+      updateRunningButtonsOnly();
+    };
+
+    const bulkSet = (field, val) => {
+      const cities = getCitiesOnly();
+      for (const c of cities) {
+        const cfg = ensureCityCfg(c);
+        cfg[field] = val;
+      }
+      saveClPatch({ cities: { ...state.snapshot.profile.civil_leveling.cities } });
+      renderCivilLevelingModalBody();
+    };
+
+    $("cl-target-level").oninput = () => {
+      saveClPatch({ target_level: $("cl-target-level").value || "100" });
+      renderCivilLevelingModalBody();
+    };
+    $("cl-interval").oninput = () => saveClPatch({ interval: $("cl-interval").value || "10" });
+    $("btn-cl-all-mayor").onclick = () => bulkSet("mayor_enabled", true);
+    $("btn-cl-none-mayor").onclick = () => bulkSet("mayor_enabled", false);
+    $("btn-cl-all-adv").onclick = () => bulkSet("advisor_enabled", true);
+    $("btn-cl-none-adv").onclick = () => bulkSet("advisor_enabled", false);
+    $("btn-cl-refresh").onclick = async () => {
+      try {
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/roster/reload`, { method: "POST" });
+        showToast("Luyện Văn", "Đã làm mới dữ liệu Thành & Tướng.");
+      } catch (e) { showToast("Lỗi làm mới", e.message, "error"); }
+    };
+    $("btn-cl-once").onclick = async () => {
+      try {
+        await saveProfileImmediate({ civil_leveling: state.snapshot.profile.civil_leveling });
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/civil_leveling/once`, { method: "POST" });
+        showToast("Luyện Văn", "Đang kiểm tra & đổi Văn quan...");
+      } catch (e) { showToast("Lỗi Luyện Văn", e.message, "error"); }
+    };
+    $("btn-cl-toggle").onclick = async () => {
+      try {
+        const runningNow = !!state.snapshot.summary?.tasks?.civil_leveling?.running;
+        if (!runningNow) {
+          await saveProfileImmediate({ civil_leveling: state.snapshot.profile.civil_leveling });
+        }
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/civil_leveling/${runningNow ? "stop" : "start"}`, { method: "POST" });
+      } catch (e) { showToast("Lỗi Luyện Văn", e.message, "error"); }
+    };
+
+    renderCivilLevelingModalBody();
   }
 
   async function openSysLogsModal() {

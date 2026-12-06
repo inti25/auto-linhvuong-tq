@@ -640,7 +640,7 @@ class TrainingDialogMixin:
 
         for g, bname in rows:
             chk = "☑" if g.id in sel_set else "☐"
-            role_txt = "Thái thú" if g.is_mayor else ROLE_TEXT.get(g.role, g.role)
+            role_txt = "Thái thú" if g.is_mayor else ("Quân sư" if g.is_advisor else ROLE_TEXT.get(g.role, g.role))
             st_txt = "🎓 Đang đào tạo" if g.id in active_ids else g.status_text
             self.trn_tree.insert(
                 "", "end", iid=str(g.id), text=g.name, values=(chk, bname, g.level, role_txt, st_txt)

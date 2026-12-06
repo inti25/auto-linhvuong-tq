@@ -285,6 +285,14 @@ def test_dashboard_loaded_prunes_stale_cities_and_updates_existing_profile_json(
                         "10229": {"city_id": 10229, "enabled": True},
                     }
                 },
+                "civil_leveling": {
+                    "target_level": "120",
+                    "interval": "15",
+                    "cities": {
+                        "10129": {"city_id": 10129, "name": "Cũ", "mayor_enabled": True, "advisor_enabled": False},
+                        "10229": {"city_id": 10229, "name": "Ma", "mayor_enabled": True, "advisor_enabled": True},
+                    },
+                },
             },
             ensure_ascii=False,
         ),
@@ -316,6 +324,8 @@ def test_dashboard_loaded_prunes_stale_cities_and_updates_existing_profile_json(
         assert 10229 not in dash.bm_base_configs
         assert dash.bm_base_configs[10254].enabled is False
         assert set(dash.craft_configs.keys()) == {10129}
+        assert set(dash.civil_leveling_configs.keys()) == {10129}
+        assert dash.civil_leveling_configs[10129].name == "1"
 
         synced = json.loads(profile_path.read_text(encoding="utf-8"))
         assert set(synced["building"]["cities"].keys()) == {"10129", "10254"}
@@ -327,5 +337,8 @@ def test_dashboard_loaded_prunes_stale_cities_and_updates_existing_profile_json(
         assert set(synced["binh_man"]["bases"].keys()) == {"10129", "10254"}
         assert "10229" not in synced["binh_man"]["bases"]
         assert list(synced["crafting"]["cities"].keys()) == ["10129"]
+        assert list(synced["civil_leveling"]["cities"].keys()) == ["10129"]
+        assert synced["civil_leveling"]["cities"]["10129"]["name"] == "1"
+        assert synced["civil_leveling"]["cities"]["10129"]["mayor_enabled"] is True
     finally:
         dash.destroy()

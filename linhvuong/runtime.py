@@ -155,6 +155,13 @@ from .tasks.training import (
     resolve_training_city_id,
     run_training_cycle,
 )
+from .tasks.civil_leveling import (
+    CivilLevelingSummary,
+    CivilLevelingTask,
+    parse_interval_minutes,
+    parse_target_level,
+    run_civil_leveling_cycle,
+)
 from .troops import ArmyProvisioner
 from .world_chat import STATE_VI_NAMES
 from .world_map_index import get_world_map_index, reset_world_map_index
@@ -172,6 +179,7 @@ RESUMABLE_TASKS = (
     "crafting",
     "transfer_loop",
     "army_transfer",
+    "civil_leveling",
 )
 
 AUTO_START_TASK_LABELS = (
@@ -184,6 +192,7 @@ AUTO_START_TASK_LABELS = (
     ("crafting", "🛡️ Chế tạo quân giới"),
     ("transfer_loop", "🚚 Chuyển quân giới lặp"),
     ("resource_monitor", "📦 Tài Nguyên"),
+    ("civil_leveling", "📜 Luyện văn"),
 )
 
 
@@ -216,6 +225,7 @@ LOG_CHANNELS = (
     "add_points",
     "enhance",
     "training",
+    "civil_leveling",
 )
 
 
@@ -270,8 +280,11 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
                 "status_text": g.status_text,
                 "tactician_id": getattr(g, "tactician_id", 0),
                 "tactician_name": g.tactician_name,
+                "special_status": int(getattr(g, "special_status", 0)),
                 "is_mayor": bool(getattr(g, "is_mayor", False)),
+                "is_advisor": bool(getattr(g, "is_advisor", False)),
                 "is_tactician": bool(getattr(g, "is_tactician", False)),
+                "is_available_tactician": bool(getattr(g, "is_available_tactician", False)),
                 "upgrading_time": getattr(g, "upgrading_time", 0),
                 "stat1": getattr(g, "stat1", 0),
                 "stat2": getattr(g, "stat2", 0),
@@ -565,6 +578,11 @@ class AccountSession:
         self._training_next_check_at: float = 0.0
         self._training_lock = threading.Lock()
 
+        self._civil_leveling_once_running = False
+        self._civil_leveling_status = "Sẵn sàng"
+        self._civil_leveling_city_statuses: dict[int, str] = {}
+        self._civil_leveling_lock = threading.Lock()
+
         self._nien_thu_ann: Optional[dict] = None
         self._last_roster_err: Optional[str] = None
 
@@ -735,6 +753,7 @@ class AccountSession:
             "binhman": "binhman",
             "goidan": "goidan",
             "nienthu": "nienthu",
+            "civil_leveling": "civil_leveling",
         }
         self.append_log(ch_map.get(task_id, "global"), msg)
 
@@ -743,6 +762,14 @@ class AccountSession:
             self._handle_captcha(f"Nhiệm vụ '{task_id}' tạm dừng do server yêu cầu Captcha.")
         elif task_id in ("thaophat", "binhman") and "Captcha" in status:
             self._handle_captcha(status)
+        if task_id == "civil_leveling":
+            if status == TaskStatus.PAUSED_CAPTCHA:
+                self._civil_leveling_status = "Tạm dừng (Captcha)"
+            elif status == TaskStatus.STOPPED:
+                self._civil_leveling_status = "Đã dừng"
+            elif status == TaskStatus.RUNNING:
+                self._civil_leveling_status = "Đang chạy định kỳ..."
+            self._emit("aux_updated", self.get_aux_status())
         self._emit("status_changed", self.get_status_snapshot())
 
     def _set_boost_left(self, seconds: int) -> None:
@@ -1045,6 +1072,10 @@ class AccountSession:
             "training_running": self._training_running,
             "training_status": self._training_status,
             "training": self._serialize_training_status(),
+            "civil_leveling_running": self._civil_leveling_once_running or self.engine.is_running("civil_leveling"),
+            "civil_leveling_loop_running": self.engine.is_running("civil_leveling"),
+            "civil_leveling_status": self._civil_leveling_status,
+            "civil_leveling_city_statuses": dict(self._civil_leveling_city_statuses),
             "nien_thu_announcement": self._nien_thu_ann,
             "goidan_caller": self.get_goidan_caller_status(),
             "goidan_map_index": self.get_goidan_map_index_status(),
@@ -1066,6 +1097,10 @@ class AccountSession:
             "battle": {"running": self._battle_running, "status": "Đang chạy..." if self._battle_running else "Đã dừng"},
             "morale": {"running": self._morale_running, "status": self._morale_status},
             "ditrai": {"running": self._ditrai_running, "status": self._ditrai_status},
+            "civil_leveling": {
+                "running": self.engine.is_running("civil_leveling"),
+                "status": self.engine.get_status("civil_leveling"),
+            },
         }
 
     def get_running_task_names(self) -> list[str]:
@@ -1085,6 +1120,7 @@ class AccountSession:
             "crafting": "🛡️ Rèn",
             "transfer_loop": "🚚 CQG",
             "army_transfer": "🐎 CQG-QĐ",
+            "civil_leveling": "📜 LV",
         }
         active = [lbl for tid, lbl in label_map.items() if states.get(tid, {}).get("running")]
         eff_status = "captcha" if self.captcha_required else ("connected" if self.status != "error" else "error")
@@ -3322,6 +3358,92 @@ class AccountSession:
     def stop_tactician_action(self) -> None:
         self._tac_stop.set()
 
+    def _has_enabled_civil_leveling_city(self) -> bool:
+        cl = self.profile.civil_leveling
+        valid_city_ids = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+        for cid_str, cfg in (cl.cities or {}).items():
+            if not (cfg.mayor_enabled or cfg.advisor_enabled):
+                continue
+            try:
+                cid = int(cfg.city_id or cid_str)
+            except (TypeError, ValueError):
+                continue
+            if cid > 0 and (valid_city_ids is None or cid in valid_city_ids):
+                return True
+        return False
+
+    def _on_civil_leveling_cycle_done(self, summary: CivilLevelingSummary, latest_roster: Roster) -> None:
+        self._civil_leveling_city_statuses.update(summary.city_statuses)
+        self._civil_leveling_status = (
+            f"Kiểm tra {summary.checked_cities} thành: đổi {summary.swapped}, "
+            f"bổ nhiệm {summary.appointed} ({time.strftime('%H:%M:%S')})"
+        )
+        if latest_roster and latest_roster.bases:
+            self.roster = latest_roster
+            if summary.swapped > 0 or summary.appointed > 0:
+                self._emit("roster_updated", serialize_roster(latest_roster))
+        self._emit("aux_updated", self.get_aux_status())
+
+    def start_civil_leveling(self) -> None:
+        self._ensure_roster_loaded()
+        if not self._has_enabled_civil_leveling_city():
+            raise ValueError("Vui lòng bật ít nhất 1 Thành (Thái thú hoặc Quân sư) để Luyện Văn.")
+        cl = self.profile.civil_leveling
+        interval_sec = max(60.0, parse_interval_minutes(cl.interval, 10.0) * 60.0)
+        task = CivilLevelingTask(
+            gateway=self.gateway,
+            get_profile=lambda: self.profile.civil_leveling,
+            on_log=lambda m: self.append_log("civil_leveling", m),
+            on_cycle_done=self._on_civil_leveling_cycle_done,
+            lock=self._civil_leveling_lock,
+        )
+        self._civil_leveling_status = "Đang khởi động..."
+        self.engine.start("civil_leveling", task, interval=interval_sec, jitter=2.0)
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_civil_leveling(self) -> None:
+        self.engine.stop("civil_leveling")
+        self._civil_leveling_status = "Đang dừng..."
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def run_civil_leveling_once(self) -> None:
+        if self._civil_leveling_once_running:
+            raise RuntimeError("Đang kiểm tra Luyện Văn.")
+        self._ensure_roster_loaded()
+        if not self._has_enabled_civil_leveling_city():
+            raise ValueError("Vui lòng bật ít nhất 1 Thành (Thái thú hoặc Quân sư) để Luyện Văn.")
+        self._civil_leveling_once_running = True
+        self._civil_leveling_status = "Đang kiểm tra & đổi Văn quan..."
+        self._emit("aux_updated", self.get_aux_status())
+
+        def _worker():
+            try:
+                cl = self.profile.civil_leveling
+                tl = parse_target_level(cl.target_level)
+                with self._civil_leveling_lock:
+                    summary, latest_roster = run_civil_leveling_cycle(
+                        self.gateway,
+                        city_configs=cl.cities,
+                        target_level=tl,
+                        roster=None,
+                        on_log=lambda m: self.append_log("civil_leveling", m),
+                    )
+                self._on_civil_leveling_cycle_done(summary, latest_roster)
+            except CaptchaRequired:
+                self._civil_leveling_status = "Tạm dừng (Captcha)"
+                self.append_log("civil_leveling", "⚠️ Luyện Văn gặp Captcha (mã 110).")
+                self._handle_captcha("Luyện Văn gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._civil_leveling_status = f"❌ Lỗi: {exc}"
+                self.append_log("civil_leveling", f"❌ Lỗi Luyện Văn: {exc}")
+            finally:
+                self._civil_leveling_once_running = False
+                self._emit("aux_updated", self.get_aux_status())
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def fetch_equip_inventory(self) -> dict:
         inv = fetch_equipment_inventory(self.gateway)
         data = {
@@ -3876,6 +3998,7 @@ class AccountSession:
             "crafting": self.start_crafting,
             "transfer_loop": self.start_transfer_loop,
             "army_transfer": self.start_army_transfer,
+            "civil_leveling": self.start_civil_leveling,
         }
         for name in task_names:
             fn = actions.get(name)
