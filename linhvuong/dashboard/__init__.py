@@ -237,6 +237,7 @@ class Dashboard(
         self._bld_runner = None
         self._res_runner = None
         self._city_building_plans: dict[int, list[dict]] = {}
+        self._bld_tree_loop_meta: dict[str, dict] = {}
         self._selected_building_cities: set[int] = set()
         self._selected_resource_cities: set[int] = set()
         self._research_city_id: Optional[int] = None

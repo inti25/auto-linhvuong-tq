@@ -744,7 +744,7 @@ function makeEl(tag, id = "", className = "") {
           "btn-logi-xfer","btn-logi-comfort","btn-logi-daily","btn-dt-start","btn-dt-stop","btn-clr-int-log",
           "aux-boost-lbl","aux-explore-lbl","dt-status-lbl","chest-progress-fill","chest-progress-lbl",
           "dt-camp","chest-type","chest-city","chest-times","logi-from","logi-to","logi-type",
-          "btn-nc-clear","dt-origin-lbl","bld-tgt-lvl","btn-bld-up-lvl","btn-bld-down-lvl",
+          "btn-nc-clear","dt-origin-lbl","bld-tgt-lvl","btn-bld-up-lvl","btn-bld-down-lvl","btn-bld-loop",
           "btn-bld-mv-up","btn-bld-mv-down","aux-tribute","aux-tribute-gid","btn-tribute-now",
           "btn-apply-rsrc","btn-xfer-add","btn-xfer-del","xfer-int","btn-tgl-xfer","xfer-status-lbl",
           "btn-logi-load-stock","army-xfer-from","army-xfer-to","btn-army-xfer-load-stock",
@@ -2629,5 +2629,92 @@ def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch)
 
     wm.graceful_shutdown()
     clear_world_map_index_registry()
+
+
+def test_runtime_continuous_building_loop_persistence_and_web_ui(tmp_path, monkeypatch):
+    from pathlib import Path
+    from linhvuong.profile import CityBuildingConfig, ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    sess = wm.login_account(server_id=53, username="loopuser", password="pw")
+    sess.profile.building.cities["1001"] = CityBuildingConfig(
+        name="Lạc Dương",
+        enabled=True,
+        plans=[
+            {
+                "pid": 3,
+                "gid": 3,
+                "name": "Nhà Dân",
+                "cur_lvl": 12,
+                "target_level": 20,
+                "enabled": True,
+                "loop_enabled": True,
+                "loop_min": 10,
+                "loop_max": 20,
+                "loop_direction": "up",
+            },
+            {
+                "pid": 4,
+                "gid": 3,
+                "name": "Nhà Dân",
+                "cur_lvl": 14,
+                "target_level": 25,
+                "enabled": True,
+            },
+        ],
+    )
+    sess.save_profile()
+
+    captured = {}
+
+    def fake_start(name, tasks, **_kwargs):
+        captured["name"] = name
+        captured["tasks"] = tasks
+
+    monkeypatch.setattr(sess.engine, "start", fake_start)
+    sess.start_building()
+    assert captured["name"] == "building"
+    task = captured["tasks"][0]
+    p3 = next(p for p in task.plans if p.pid == 3)
+    assert p3.loop_enabled is True
+    assert p3.loop_min == 10
+    assert p3.loop_max == 20
+    assert p3.loop_direction == "up"
+    assert task.on_loop_direction_change is not None
+
+    # Callback đổi chiều phải lưu xuống ProfileStore trên đĩa
+    events = []
+    wm.subscribe(lambda _key, ev_type, _payload: events.append(ev_type))
+    task.on_loop_direction_change(1001, 3, "down")
+    disk_prof = ProfileStore.load(sess.profile_path)
+    disk_p3 = next(p for p in disk_prof.building.cities["1001"].plans if p["pid"] == 3)
+    assert disk_p3["loop_direction"] == "down"
+    assert "profile_updated" in events
+
+    # Đồng bộ thêm ô mới (pid 5 cùng gid 3): kế thừa target_level từ ô thường (25), giữ nguyên loop của pid 3
+    synced = sess._sync_city_buildings_from_raw(
+        1001,
+        [
+            {"pid": 3, "gid": 3, "level": 19},
+            {"pid": 4, "gid": 3, "level": 14},
+            {"pid": 5, "gid": 3, "level": 1},
+        ],
+        from_auto_cycle=True,
+    )
+    s_p3 = next(p for p in synced if p["pid"] == 3)
+    s_p5 = next(p for p in synced if p["pid"] == 5)
+    assert s_p3["loop_enabled"] is True
+    assert s_p3["loop_direction"] == "down"
+    assert s_p5["enabled"] is True
+    assert s_p5["target_level"] == 25
+    assert not s_p5.get("loop_enabled", False)
+
+    wm.graceful_shutdown()
+
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("btn-bld-loop", "openBuildingLoopModal", "bld-loop-edit", "loop_direction", "row-loop"):
+        assert token in app_js
+
 
 

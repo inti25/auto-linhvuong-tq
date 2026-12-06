@@ -4128,6 +4128,110 @@ def test_add_points_dialog_filters_and_locks_inputs_on_add_all():
         dash.destroy()
 
 
+def test_dashboard_continuous_building_loop_ui_and_protections():
+    """Kiểm tra Xây Liên Tục trên Desktop UI: bật/tắt theo ô, cấm theo nhóm, bảo vệ nhóm/tất cả, đồng bộ chiều."""
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        dash._loaded(r)
+        dash._current_bld_city_id = 15230
+
+        plans = [
+            {"pid": 11, "gid": 3, "name": "民房 - Nhà Dân", "cur_lvl": 8, "target_level": 20, "enabled": True},
+            {"pid": 12, "gid": 3, "name": "民房 - Nhà Dân", "cur_lvl": 10, "target_level": 20, "enabled": True},
+            {"pid": 20, "gid": 4, "name": "仓库 - Kho", "cur_lvl": 12, "target_level": 20, "enabled": False},
+        ]
+        dash._render_bld_tree_from_plans(plans)
+
+        # 1. Cấm bật trên dòng Nhóm & kiểm tra validate 1 <= min < max <= 40
+        ok_grp, _ = dash._apply_continuous_build_to_item("group_3", True, 5, 15)
+        assert ok_grp is False
+        ok_zero, _ = dash._apply_continuous_build_to_item("11", True, 0, 15)
+        assert ok_zero is False
+        ok_ge, _ = dash._apply_continuous_build_to_item("11", True, 15, 15)
+        assert ok_ge is False
+
+        # 2. Bật Xây Liên Tục cho ô 11 (min=5, max=15, cur_lvl=8 -> up)
+        ok_11, err_11 = dash._apply_continuous_build_to_item("11", True, 5, 15)
+        assert ok_11 is True, err_11
+        vals_11 = dash.bld_tree.item("11", "values")
+        assert vals_11[0] == "☑"
+        assert str(vals_11[4]) == "5⇄15 ↑"
+        assert "loop" in dash.bld_tree.item("11", "tags")
+
+        # Dòng Nhóm thu gọn hiển thị 🔁 và tag loop
+        grp_vals = dash.bld_tree.item("group_3", "values")
+        assert "🔁" in str(grp_vals[4])
+        assert "loop" in dash.bld_tree.item("group_3", "tags")
+
+        # 3. Nâng/Hạ ở cấp Nhóm (group_3 -> 25) phải bảo vệ ô 11
+        dash.bld_target_lvl_var.set("25")
+        dash.bld_tree.selection_set("group_3")
+        dash._set_bld_target_lvl()
+        assert int(dash.bld_tree.item("12", "values")[4]) == 25
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↑"
+
+        # 4. Đặt cấp tất cả (30) phải bảo vệ ô 11
+        dash.bld_target_lvl_var.set("30")
+        dash._set_bld_target_lvl_all()
+        assert int(dash.bld_tree.item("12", "values")[4]) == 30
+        assert int(dash.bld_tree.item("20", "values")[4]) == 30
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↑"
+
+        # 5. Callback đổi chiều cập nhật UI + cache
+        dash._on_bld_loop_direction_change(15230, 11, "down")
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↓"
+
+        # 6. Round-trip profile giữ nguyên thông số Xây Liên Tục
+        collected = dash._collect_building_profile_dict()
+        p11_saved = next(p for p in collected["cities"]["15230"]["plans"] if p["pid"] == 11)
+        assert p11_saved["loop_enabled"] is True
+        assert p11_saved["loop_min"] == 5
+        assert p11_saved["loop_max"] == 15
+        assert p11_saved["loop_direction"] == "down"
+
+        # 7. Đồng bộ công trình mới cùng loại (pid 13): kế thừa Cấp MT từ ô thường (30), không kế thừa loop
+        dash._sync_city_buildings_data(
+            15230,
+            [
+                {"pid": 11, "gid": 3, "level": 14},
+                {"pid": 12, "gid": 3, "level": 10},
+                {"pid": 13, "gid": 3, "level": 1},
+                {"pid": 20, "gid": 4, "level": 12},
+            ],
+            from_auto_cycle=True,
+        )
+        p13 = next(p for p in dash._city_building_plans[15230] if p["pid"] == 13)
+        assert p13["enabled"] is True
+        assert p13["target_level"] == 30
+        assert not p13.get("loop_enabled", False)
+
+        # 8. Chỉnh trực tiếp ô 11 bằng nút Nâng (target 18) -> tắt Xây Liên Tục
+        dash.bld_target_lvl_var.set("18")
+        dash.bld_tree.selection_set("11")
+        dash._set_bld_target_lvl()
+        assert int(dash.bld_tree.item("11", "values")[4]) == 18
+        assert dash._is_bld_item_loop_enabled("11") is False
+
+        # 9. _toggle_building truyền BuildingPlan có loop_enabled và callback on_loop_direction_change
+        assert dash._apply_continuous_build_to_item("20", True, 5, 18)[0] is True
+        dash._selected_building_cities = {15230}
+        with patch("linhvuong.dashboard.BuildingTask") as mock_bld_task, \
+             patch("linhvuong.dashboard.BuildingAutoRunner"):
+            dash._toggle_building()
+            assert mock_bld_task.called
+            kw = mock_bld_task.call_args.kwargs
+            loop_plans = [p for p in kw["plans"] if p.pid == 20]
+            assert len(loop_plans) == 1
+            assert loop_plans[0].loop_enabled is True
+            assert loop_plans[0].loop_min == 5
+            assert loop_plans[0].loop_max == 18
+            assert callable(kw.get("on_loop_direction_change"))
+    finally:
+        dash.destroy()
+
+
+
 
 
 

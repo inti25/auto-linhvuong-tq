@@ -513,17 +513,86 @@ def parse_boost_remaining_time(resp: dict, city_id: int = 0) -> int:
     return parse_remaining_seconds(plus_finish)
 
 
+MIN_LOOP_LEVEL = 1
+MAX_LOOP_LEVEL = 40
+
+
+def validate_loop_bounds(min_lvl: Any, max_lvl: Any) -> tuple[bool, str]:
+    """Kiểm tra cặp mốc Xây Liên Tục hợp lệ (số nguyên, 1 <= min < max <= 40)."""
+    if isinstance(min_lvl, bool) or isinstance(max_lvl, bool):
+        return False, "Cấp min và max phải là số nguyên!"
+    try:
+        lo = int(min_lvl)
+        hi = int(max_lvl)
+    except (ValueError, TypeError):
+        return False, "Cấp min và max phải là số nguyên!"
+    if lo < MIN_LOOP_LEVEL:
+        return False, f"Cấp min phải >= {MIN_LOOP_LEVEL} (không dùng cấp 0 để tránh dỡ mất công trình)!"
+    if hi > MAX_LOOP_LEVEL:
+        return False, f"Cấp max không được vượt quá {MAX_LOOP_LEVEL}!"
+    if lo >= hi:
+        return False, "Cấp min phải nhỏ hơn cấp max!"
+    return True, ""
+
+
+def compute_initial_loop_direction(cur_lvl: int, min_lvl: int, max_lvl: int) -> str:
+    """Xác định chiều khởi tạo khi bật Xây Liên Tục: >= max hạ xuống min, còn lại ưu tiên nâng lên max."""
+    try:
+        cur = int(cur_lvl)
+        hi = int(max_lvl)
+    except (ValueError, TypeError):
+        return "up"
+    return "down" if cur >= hi else "up"
+
+
 @dataclass
 class BuildingPlan:
     pid: int  # Vị trí ô đất trong thành (1..32)
     gid: int  # Loại công trình (1: Thái Phủ, 8: Đại Học, 21: Ruộng...)
-    target_level: int  # Cấp độ mục tiêu cần đạt (0..33, 0 nghĩa là dỡ bỏ hoàn toàn)
+    target_level: int  # Cấp độ mục tiêu cần đạt (0..40, 0 nghĩa là dỡ bỏ hoàn toàn)
     name: str = ""
     enabled: bool = True
+    loop_enabled: bool = False
+    loop_min: int = 0
+    loop_max: int = 0
+    loop_direction: str = "up"
 
     def __post_init__(self):
         if not self.name:
             self.name = BUILDING_NAMES.get(self.gid, f"Công trình {self.gid}")
+        if self.loop_direction not in ("up", "down"):
+            self.loop_direction = "up"
+        if self.loop_enabled:
+            try:
+                lo = int(self.loop_min)
+                hi = int(self.loop_max)
+            except (ValueError, TypeError):
+                self.loop_enabled = False
+                self.loop_min = 0
+                self.loop_max = 0
+                return
+            ok, _ = validate_loop_bounds(lo, hi)
+            if ok:
+                self.loop_min = lo
+                self.loop_max = hi
+            else:
+                self.loop_enabled = False
+                self.loop_min = 0
+                self.loop_max = 0
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "BuildingPlan":
+        return cls(
+            pid=int(data["pid"]),
+            gid=int(data["gid"]),
+            target_level=int(data.get("target_level", 20)),
+            name=str(data.get("name", "")),
+            enabled=bool(data.get("enabled", True)),
+            loop_enabled=bool(data.get("loop_enabled", False)),
+            loop_min=int(data.get("loop_min", 0) or 0) if not isinstance(data.get("loop_min"), bool) else 0,
+            loop_max=int(data.get("loop_max", 0) or 0) if not isinstance(data.get("loop_max"), bool) else 0,
+            loop_direction=str(data.get("loop_direction", "up") or "up"),
+        )
 
 
 class BuildingTask:
@@ -549,6 +618,7 @@ class BuildingTask:
         city_name: str = "",
         on_sync_data: Optional[Callable[[int, dict[int, dict]], None]] = None,
         on_city_missing: Optional[Callable[[int], None]] = None,
+        on_loop_direction_change: Optional[Callable[[int, int, str], None]] = None,
     ):
         self.gateway = gateway
         self.city_id = city_id
@@ -571,6 +641,7 @@ class BuildingTask:
         self.notify = notify
         self.on_sync_data = on_sync_data
         self.on_city_missing = on_city_missing
+        self.on_loop_direction_change = on_loop_direction_change
         self.skipped_pids: set[int] = set()
         self.deferred_pids: set[int] = set()
         self.comfort_interval: float = 300.0
@@ -898,32 +969,82 @@ class BuildingTask:
 
         return total_speedups
 
+    def _notify_loop_direction(self, pid: int, new_direction: str) -> None:
+        if self.on_loop_direction_change:
+            try:
+                self.on_loop_direction_change(self.city_id, pid, new_direction)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _effective_target(plan: BuildingPlan) -> int:
+        if plan.loop_enabled:
+            return plan.loop_max if plan.loop_direction == "up" else plan.loop_min
+        return plan.target_level
+
+    def _resolve_loop_directions(self, real_buildings: dict[int, dict]) -> None:
+        """Đảo chiều Xây Liên Tục khi công trình đã chạm mốc min hoặc max trên máy chủ."""
+        for plan in self.plans:
+            if not getattr(plan, "enabled", True) or not plan.loop_enabled:
+                continue
+            if plan.pid not in real_buildings:
+                continue
+            cur_lvl = int(real_buildings[plan.pid].get("level", 0))
+            bname = plan.name or BUILDING_NAMES.get(plan.gid, f"Công trình {plan.gid}")
+            if plan.loop_direction == "up" and cur_lvl >= plan.loop_max:
+                plan.loop_direction = "down"
+                self._log(
+                    f"🔁 Slot {plan.pid} ({bname}) đã đạt cấp tối đa {cur_lvl}/{plan.loop_max}, "
+                    f"chuyển sang hạ cấp xuống {plan.loop_min}."
+                )
+                self._notify_loop_direction(plan.pid, "down")
+            elif plan.loop_direction == "down" and cur_lvl <= plan.loop_min:
+                plan.loop_direction = "up"
+                self._log(
+                    f"🔁 Slot {plan.pid} ({bname}) đã chạm cấp tối thiểu {cur_lvl}/{plan.loop_min}, "
+                    f"chuyển sang nâng cấp lên {plan.loop_max}."
+                )
+                self._notify_loop_direction(plan.pid, "up")
+
     def _order_plans_by_type_even(
         self, plans_list: list[BuildingPlan], real_buildings: dict[int, dict]
     ) -> list[BuildingPlan]:
-        """Sắp xếp danh sách thi công bảo toàn thứ tự Loại công trình, trong đó các ô cùng loại được nâng đồng đều."""
+        """Sắp xếp danh sách thi công bảo toàn thứ tự Loại công trình, ưu tiên ô thường trước ô Xây Liên Tục."""
         groups: dict[int, list[BuildingPlan]] = {}
         for p in plans_list:
             groups.setdefault(p.gid, []).append(p)
 
         ordered = []
-        for gid, group_plans in groups.items():
-            upgrades = []
-            downgrades = []
-            completed = []
+        for _gid, group_plans in groups.items():
+            normal_upgrades = []
+            normal_downgrades = []
+            normal_completed = []
+            loop_upgrades = []
+            loop_downgrades = []
             for p in group_plans:
                 cur = real_buildings.get(p.pid, {"gid": p.gid, "level": 0})
                 cur_lvl = cur.get("level", 0)
-                if cur_lvl < p.target_level:
-                    upgrades.append(p)
-                elif cur_lvl > p.target_level:
-                    downgrades.append(p)
+                target_lvl = self._effective_target(p)
+                if p.loop_enabled:
+                    if cur_lvl < target_lvl:
+                        loop_upgrades.append(p)
+                    elif cur_lvl > target_lvl:
+                        loop_downgrades.append(p)
+                    else:
+                        loop_upgrades.append(p)
                 else:
-                    completed.append(p)
+                    if cur_lvl < target_lvl:
+                        normal_upgrades.append(p)
+                    elif cur_lvl > target_lvl:
+                        normal_downgrades.append(p)
+                    else:
+                        normal_completed.append(p)
             # Cùng loại: nâng các ô cấp thấp hơn lên trước để đồng đều
-            upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
-            downgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0), reverse=True)
-            ordered.extend(upgrades + downgrades + completed)
+            normal_upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
+            normal_downgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0), reverse=True)
+            loop_upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
+            loop_downgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0), reverse=True)
+            ordered.extend(normal_upgrades + normal_downgrades + loop_upgrades + loop_downgrades + normal_completed)
         return ordered
 
     def _open_one_resource_box(self) -> bool:
@@ -1070,6 +1191,7 @@ class BuildingTask:
                 self.on_sync_data(self.city_id, {k: dict(v) for k, v in real_buildings.items()})
             except Exception:
                 pass
+        self._resolve_loop_directions(real_buildings)
 
         # Trích xuất danh sách pid đang được nâng cấp dở
         busy_pids = set()
@@ -1097,18 +1219,23 @@ class BuildingTask:
         deferred_plans = [p for p in self.plans if p.pid in self.deferred_pids]
 
         if self.even_upgrade:
-            # Cân bằng cấp độ toàn thành phố (toàn cục)
+            # Cân bằng cấp độ toàn thành phố (toàn cục), ưu tiên ô thường trước ô Xây Liên Tục
             def sort_even(plans_list):
-                upgrades = []
-                downgrades = []
+                normal_upgrades = []
+                normal_downgrades = []
+                loop_upgrades = []
+                loop_downgrades = []
                 for p in plans_list:
                     cur = real_buildings.get(p.pid, {"gid": p.gid, "level": 0})
-                    if cur["level"] < p.target_level:
-                        upgrades.append(p)
+                    target_lvl = self._effective_target(p)
+                    is_up = cur["level"] < target_lvl
+                    if p.loop_enabled:
+                        (loop_upgrades if is_up else loop_downgrades).append(p)
                     else:
-                        downgrades.append(p)
-                upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
-                return upgrades + downgrades
+                        (normal_upgrades if is_up else normal_downgrades).append(p)
+                normal_upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
+                loop_upgrades.sort(key=lambda p: real_buildings.get(p.pid, {}).get("level", 0))
+                return normal_upgrades + normal_downgrades + loop_upgrades + loop_downgrades
 
             normal_plans = sort_even(normal_plans)
             deferred_plans = sort_even(deferred_plans)
@@ -1127,9 +1254,12 @@ class BuildingTask:
             for plan in ordered_plans:
                 if not getattr(plan, "enabled", True):
                     continue
+                if plan.loop_enabled and plan.pid not in real_buildings:
+                    continue
                 cur = real_buildings.get(plan.pid, {"gid": plan.gid, "level": 0})
                 cur_lvl = cur["level"]
-                if cur_lvl == plan.target_level:
+                target_lvl = self._effective_target(plan)
+                if cur_lvl == target_lvl:
                     self.deferred_pids.discard(plan.pid)
                     continue
 
@@ -1145,7 +1275,7 @@ class BuildingTask:
                     continue
 
                 has_eligible_candidate = True
-                action_type = 1 if cur_lvl < plan.target_level else 2
+                action_type = 1 if cur_lvl < target_lvl else 2
                 bname = plan.name or BUILDING_NAMES.get(plan.gid, f"Công trình {plan.gid}")
                 action_verb = "nâng cấp" if action_type == 1 else "hạ cấp"
                 next_lvl = cur_lvl + 1 if action_type == 1 else cur_lvl - 1
@@ -1170,7 +1300,11 @@ class BuildingTask:
                     if plan.pid in self.deferred_pids:
                         self._log(f"🎉 Slot {plan.pid} ({bname}) đã được gỡ hoãn và {action_verb} thành công!")
                         self.deferred_pids.discard(plan.pid)
-                    self._log(f"{icon} Đang {action_verb} slot {plan.pid} ({bname}) từ cấp {cur_lvl} {'lên' if action_type == 1 else 'xuống'} {next_lvl}")
+                    loop_tag = f" [Xây liên tục {plan.loop_min}⇄{plan.loop_max}]" if plan.loop_enabled else ""
+                    self._log(
+                        f"{icon} Đang {action_verb} slot {plan.pid} ({bname}) từ cấp {cur_lvl} "
+                        f"{'lên' if action_type == 1 else 'xuống'} {next_lvl}{loop_tag}"
+                    )
                     if self.auto_speedup:
                         self._c77_cache = None
                         self.process_speedup()
@@ -1195,8 +1329,16 @@ class BuildingTask:
                         last_error = "prerequisites_not_met"
                     continue
                 elif ret == 36:
-                    self._log(f"⚠️ Không thể hạ cấp slot {plan.pid} ({bname}) (đã đến cấp tối thiểu)")
-                    self.skipped_pids.add(plan.pid)
+                    if plan.loop_enabled and action_type == 2:
+                        plan.loop_direction = "up"
+                        self._notify_loop_direction(plan.pid, "up")
+                        self._log(
+                            f"🔁 Không thể hạ cấp slot {plan.pid} ({bname}) (đã đến cấp tối thiểu), "
+                            f"tự động chuyển sang nâng cấp lên {plan.loop_max}."
+                        )
+                    else:
+                        self._log(f"⚠️ Không thể hạ cấp slot {plan.pid} ({bname}) (đã đến cấp tối thiểu)")
+                        self.skipped_pids.add(plan.pid)
                     if not last_error:
                         last_error = "cannot_downgrade_min_level"
                     continue

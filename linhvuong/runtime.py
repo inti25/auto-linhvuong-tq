@@ -1280,7 +1280,13 @@ class AccountSession:
                     lvl = int(r_info.get("level", 0))
                     same_gid = [p for p in cached_plans if int(p.get("gid", 0)) == gid]
                     if same_gid and all(p.get("enabled", True) for p in same_gid):
-                        group_tgt = int(same_gid[0].get("target_level", max(lvl + 1, 20)))
+                        non_loop_same = [p for p in same_gid if not p.get("loop_enabled")]
+                        ref_plan = non_loop_same[0] if non_loop_same else None
+                        group_tgt = (
+                            int(ref_plan.get("target_level", max(lvl + 1, 20)))
+                            if ref_plan is not None
+                            else max(lvl + 1, 20)
+                        )
                         new_plans.append({
                             "pid": pid,
                             "gid": gid,
@@ -1426,13 +1432,7 @@ class AccountSession:
             cdata = b_prof.cities.get(str(cid))
             plan_dicts = cdata.plans if cdata else b_prof.plans
             plans = [
-                BuildingPlan(
-                    pid=int(p["pid"]),
-                    gid=int(p["gid"]),
-                    target_level=int(p["target_level"]),
-                    name=p.get("name", ""),
-                    enabled=bool(p.get("enabled", True)),
-                )
+                BuildingPlan.from_dict(p)
                 for p in (plan_dicts or [])
                 if p.get("enabled", True)
             ]
@@ -1463,6 +1463,7 @@ class AccountSession:
                         target_cid, rdata, from_auto_cycle=True
                     ),
                     on_city_missing=self._trigger_roster_resync_async,
+                    on_loop_direction_change=self._on_building_loop_direction_change,
                 )
             )
         if not tasks:
@@ -1471,6 +1472,24 @@ class AccountSession:
         interval = max(3.0, _safe_float(b_prof.interval, 20.0))
         self.engine.start("building", tasks, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
+
+    def _on_building_loop_direction_change(self, city_id: int, pid: int, new_direction: str) -> None:
+        direction = "down" if new_direction == "down" else "up"
+        changed = False
+        with self._lock:
+            cdata = self.profile.building.cities.get(str(city_id))
+            plans = cdata.plans if cdata else self.profile.building.plans
+            for entry in plans:
+                try:
+                    if int(entry.get("pid", 0)) == int(pid) and entry.get("loop_enabled"):
+                        if entry.get("loop_direction") != direction:
+                            entry["loop_direction"] = direction
+                            changed = True
+                except (ValueError, TypeError):
+                    continue
+            if changed:
+                self.save_profile()
+                self._emit("profile_updated", self.profile.to_dict())
 
     def stop_building(self) -> None:
         self.engine.stop("building")

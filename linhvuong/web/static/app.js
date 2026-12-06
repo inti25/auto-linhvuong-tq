@@ -1005,40 +1005,51 @@
       groupedMap[gid].push(p);
     }
 
+    const renderBldTargetCell = (p) => {
+      if (p.loop_enabled) {
+        const arrow = p.loop_direction === "down" ? "↓" : "↑";
+        return `<button class="btn-sm bld-loop-edit" data-pid="${p.pid}" title="Chỉnh sửa hoặc tắt Xây Liên Tục">🔁 ${p.loop_min}⇄${p.loop_max} ${arrow}</button>`;
+      }
+      return `<input type="number" class="bld-tgt" data-pid="${p.pid}" value="${p.target_level ?? 20}" min="0" max="40" style="width:58px;"/>`;
+    };
+
     let bldRowsHtml = "";
     for (const gid of groupedOrder) {
       const plots = groupedMap[gid];
       if (plots.length === 1) {
         const p = plots[0];
-        const done = Number(p.cur_lvl || 0) >= Number(p.target_level || 20);
-        bldRowsHtml += `<tr class="${done ? "row-done" : ""} ${state.selectedBldPid === p.pid ? "selected" : ""}" data-pid="${p.pid}" data-gid="${gid}">
+        const isLoop = Boolean(p.loop_enabled);
+        const done = !isLoop && Number(p.cur_lvl || 0) >= Number(p.target_level || 20);
+        bldRowsHtml += `<tr class="${isLoop ? "row-loop" : (done ? "row-done" : "")} ${state.selectedBldPid === p.pid ? "selected" : ""}" data-pid="${p.pid}" data-gid="${gid}">
           <td><input type="checkbox" class="bld-chk" data-pid="${p.pid}" ${p.enabled ? "checked" : ""}/></td>
           <td>${esc(p.name)}</td>
           <td>${p.pid}</td>
           <td>${p.cur_lvl ?? 0}</td>
-          <td><input type="number" class="bld-tgt" data-pid="${p.pid}" value="${p.target_level ?? 20}" min="0" max="35" style="width:58px;"/></td>
+          <td>${renderBldTargetCell(p)}</td>
         </tr>`;
       } else {
         const allEn = plots.every((x) => x.enabled);
         const lvls = plots.map((x) => Number(x.cur_lvl || 0));
-        const maxTgt = Math.max(...plots.map((x) => Number(x.target_level || 20)));
+        const hasLoop = plots.some((x) => Boolean(x.loop_enabled));
+        const maxTgt = Math.max(...plots.map((x) => (x.loop_enabled ? Number(x.loop_max || 20) : Number(x.target_level || 20))));
         const isOpen = state.expandedBldGroups.has(gid);
-        bldRowsHtml += `<tr class="row-clickable" style="background:${state.selectedBldGid === gid ? "rgba(108,123,255,.28)" : "#1c2136"};" data-group="${gid}">
+        bldRowsHtml += `<tr class="row-clickable ${hasLoop ? "row-loop" : ""}" style="background:${state.selectedBldGid === gid ? "rgba(108,123,255,.28)" : "#1c2136"};" data-group="${gid}">
           <td><input type="checkbox" class="bld-grp-chk" data-gid="${gid}" ${allEn ? "checked" : ""}/></td>
           <td><button class="btn-sm bld-grp-exp" data-gid="${gid}">${isOpen ? "▾" : "▸"}</button> <strong>${esc(plots[0].name)} (${plots.length} ô)</strong></td>
           <td>Nhóm</td>
           <td>${Math.min(...lvls)}-${Math.max(...lvls)}</td>
-          <td><input type="number" class="bld-grp-tgt" data-gid="${gid}" value="${maxTgt}" min="0" max="35" style="width:58px;"/></td>
+          <td><input type="number" class="bld-grp-tgt" data-gid="${gid}" value="${maxTgt}" min="0" max="40" style="width:58px;"/>${hasLoop ? ' <span class="badge" title="Có ô đang Xây Liên Tục">🔁</span>' : ""}</td>
         </tr>`;
         if (isOpen) {
           for (const p of plots) {
-            const done = Number(p.cur_lvl || 0) >= Number(p.target_level || 20);
-            bldRowsHtml += `<tr class="${done ? "row-done" : ""} ${state.selectedBldPid === p.pid ? "selected" : ""}" data-pid="${p.pid}">
+            const isLoop = Boolean(p.loop_enabled);
+            const done = !isLoop && Number(p.cur_lvl || 0) >= Number(p.target_level || 20);
+            bldRowsHtml += `<tr class="${isLoop ? "row-loop" : (done ? "row-done" : "")} ${state.selectedBldPid === p.pid ? "selected" : ""}" data-pid="${p.pid}">
               <td><input type="checkbox" class="bld-chk" data-pid="${p.pid}" ${p.enabled ? "checked" : ""}/></td>
               <td style="padding-left:26px;">↳ Ô ${p.pid}</td>
               <td>${p.pid}</td>
               <td>${p.cur_lvl ?? 0}</td>
-              <td><input type="number" class="bld-tgt" data-pid="${p.pid}" value="${p.target_level ?? 20}" min="0" max="35" style="width:58px;"/></td>
+              <td>${renderBldTargetCell(p)}</td>
             </tr>`;
           }
         }
@@ -1185,6 +1196,7 @@
               <label>Cấp mục tiêu <input id="bld-tgt-lvl" type="number" value="20" min="0" max="40" style="width:58px;"/></label>
               <button id="btn-bld-up-lvl" class="btn-success btn-sm">Nâng</button>
               <button id="btn-bld-down-lvl" class="btn-danger btn-sm">Hạ</button>
+              <button id="btn-bld-loop" class="btn-primary btn-sm">🔁 Xây liên tục</button>
               <button id="btn-bld-mv-up" class="btn-sm" title="Đưa lên ưu tiên cao hơn">↑</button>
               <button id="btn-bld-mv-down" class="btn-sm" title="Đưa xuống ưu tiên thấp hơn">↓</button>
               <span style="color:var(--muted);font-size:11px;">(bấm chọn dòng hoặc nhóm; 0 = dỡ bỏ)</span>
@@ -1471,8 +1483,13 @@
       inp.onchange = () => {
         const pid = Number(inp.dataset.pid);
         const p = plans.find((x) => Number(x.pid) === pid);
-        if (p) { p.target_level = Number(inp.value); p.enabled = true; }
+        if (p) {
+          p.target_level = Number(inp.value);
+          p.enabled = true;
+          p.loop_enabled = false;
+        }
         scheduleProfileSave({ building: { cities: bld.cities } });
+        renderActiveTab();
       };
     });
     root.querySelectorAll(".bld-grp-chk").forEach((chk) => {
@@ -1487,14 +1504,19 @@
       inp.onchange = () => {
         const gid = Number(inp.dataset.gid);
         const v = Number(inp.value);
-        plans.forEach((p) => { if (Number(p.gid) === gid) { p.target_level = v; p.enabled = true; } });
+        plans.forEach((p) => {
+          if (Number(p.gid) === gid && !p.loop_enabled) {
+            p.target_level = v;
+            p.enabled = true;
+          }
+        });
         scheduleProfileSave({ building: { cities: bld.cities } });
         renderActiveTab();
       };
     });
     root.querySelectorAll("tr[data-pid]").forEach((tr) => {
       tr.onclick = (e) => {
-        if (e.target.tagName === "INPUT") return;
+        if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
         state.selectedBldPid = Number(tr.dataset.pid);
         state.selectedBldGid = null;
         renderActiveTab();
@@ -1509,6 +1531,77 @@
       };
     });
 
+    function openBuildingLoopModal(plan) {
+      const curLvl = Number(plan.cur_lvl || 0);
+      const isLoop = Boolean(plan.loop_enabled);
+      const defMin = isLoop ? Number(plan.loop_min || 1) : Math.max(1, Math.min(curLvl >= 1 ? curLvl : 1, 39));
+      const defMax = isLoop ? Number(plan.loop_max || 20) : Math.max(defMin + 1, Math.min(40, Number(plan.target_level || 20)));
+      openModal(
+        "🔁 Xây Liên Tục (Min – Max)",
+        `<div style="margin-bottom:8px;"><strong>${esc(plan.name || "")}</strong> — Ô (PID): <code>${plan.pid}</code> — Cấp HT: <strong>${curLvl}</strong></div>
+         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Phạm vi hợp lệ: <code>1 ≤ Cấp Min &lt; Cấp Max ≤ 40</code>. Khi đạt Max sẽ tự hạ xuống Min, chạm Min sẽ nâng lên Max lặp vô tận.</div>
+         <div class="form-row">
+           <label>Cấp Min <input id="bld-loop-min" type="number" min="1" max="39" value="${defMin}" style="width:76px;"/></label>
+           <label>Cấp Max <input id="bld-loop-max" type="number" min="2" max="40" value="${defMax}" style="width:76px;"/></label>
+         </div>`,
+        `<button id="btn-loop-save" class="btn-success btn-sm">✅ Bật / Lưu</button>
+         ${isLoop ? '<button id="btn-loop-off" class="btn-danger btn-sm">⏹️ Tắt lặp</button>' : ""}
+         <button id="btn-loop-cancel" class="btn-sm">Hủy</button>`
+      );
+      $("btn-loop-cancel").onclick = closeModal;
+      if ($("btn-loop-off")) {
+        $("btn-loop-off").onclick = () => {
+          plan.loop_enabled = false;
+          scheduleProfileSave({ building: { cities: bld.cities } });
+          closeModal();
+          renderActiveTab();
+          showToast("Xây Liên Tục", `Đã tắt Xây Liên Tục cho Ô ${plan.pid}.`, "ok");
+        };
+      }
+      $("btn-loop-save").onclick = () => {
+        const lo = Number($("bld-loop-min").value);
+        const hi = Number($("bld-loop-max").value);
+        if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi > 40 || lo >= hi) {
+          return showToast("Lỗi", "Cấp min/max phải là số nguyên và thỏa mãn 1 ≤ min < max ≤ 40!", "error");
+        }
+        let direction = "up";
+        if (curLvl >= hi) direction = "down";
+        else if (curLvl <= lo) direction = "up";
+        else if (isLoop && (plan.loop_direction === "up" || plan.loop_direction === "down")) direction = plan.loop_direction;
+        plan.loop_enabled = true;
+        plan.loop_min = lo;
+        plan.loop_max = hi;
+        plan.loop_direction = direction;
+        plan.enabled = true;
+        scheduleProfileSave({ building: { cities: bld.cities } });
+        closeModal();
+        renderActiveTab();
+        showToast("Xây Liên Tục", `Đã bật ${lo}⇄${hi} (${direction === "down" ? "↓" : "↑"}) cho Ô ${plan.pid}.`, "ok");
+      };
+    }
+
+    root.querySelectorAll(".bld-loop-edit").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const pid = Number(btn.dataset.pid);
+        state.selectedBldPid = pid;
+        state.selectedBldGid = null;
+        const p = plans.find((x) => Number(x.pid) === pid);
+        if (p) openBuildingLoopModal(p);
+      };
+    });
+    $("btn-bld-loop").onclick = () => {
+      if (state.selectedBldGid != null) {
+        return showToast("Cảnh báo", "Không thể bật Xây Liên Tục cho cả nhóm công trình! Hãy mở rộng nhóm và chọn 1 ô cụ thể.", "warn");
+      }
+      if (state.selectedBldPid == null) {
+        return showToast("Cảnh báo", "Vui lòng chọn 1 ô công trình cụ thể trong bảng!", "warn");
+      }
+      const p = plans.find((x) => Number(x.pid) === state.selectedBldPid);
+      if (!p) return showToast("Cảnh báo", "Không tìm thấy ô công trình đã chọn!", "warn");
+      openBuildingLoopModal(p);
+    };
+
     // Thanh Cấp mục tiêu: Nâng / Hạ / ↑ / ↓ (chuẩn Desktop)
     const selectedBldPlans = () => {
       if (state.selectedBldGid != null) return plans.filter((p) => Number(p.gid) === state.selectedBldGid);
@@ -1520,7 +1613,13 @@
       if (!Number.isInteger(lvl) || lvl < 0 || lvl > 40) return showToast("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 40 (0: dỡ bỏ)!", "error");
       const sel = selectedBldPlans();
       if (!sel.length) return showToast("Cảnh báo", "Vui lòng chọn 1 công trình hoặc nhóm trong bảng!", "warn");
-      sel.forEach((p) => { p.target_level = lvl; p.enabled = true; });
+      const isGroup = state.selectedBldGid != null;
+      sel.forEach((p) => {
+        if (isGroup && p.loop_enabled) return;
+        p.target_level = lvl;
+        p.enabled = true;
+        if (!isGroup) p.loop_enabled = false;
+      });
       scheduleProfileSave({ building: { cities: bld.cities } });
       renderActiveTab();
     };
@@ -1552,16 +1651,26 @@
     $("btn-bld-none-chk").onclick = () => { plans.forEach((p) => (p.enabled = false)); scheduleProfileSave({ building: { cities: bld.cities } }); renderActiveTab(); };
     $("btn-bld-set-all").onclick = () => {
       const v = Number($("bld-batch-lvl").value || 20);
-      plans.forEach((p) => { p.target_level = v; p.enabled = true; });
+      plans.forEach((p) => {
+        if (p.loop_enabled) return;
+        p.target_level = v;
+        p.enabled = true;
+      });
       scheduleProfileSave({ building: { cities: bld.cities } });
       renderActiveTab();
     };
     $("btn-bld-demolish").onclick = () => {
       if (state.selectedBldPid == null && state.selectedBldGid == null) return showToast("Chọn công trình", "Nhấp vào 1 ô hoặc nhóm công trình trước khi đặt cấp 0.", "warn");
-      const sel = state.selectedBldGid != null
+      const isGroup = state.selectedBldGid != null;
+      const sel = isGroup
         ? plans.filter((x) => Number(x.gid) === state.selectedBldGid)
         : plans.filter((x) => Number(x.pid) === state.selectedBldPid);
-      sel.forEach((p) => { p.target_level = 0; p.enabled = true; });
+      sel.forEach((p) => {
+        if (isGroup && p.loop_enabled) return;
+        p.target_level = 0;
+        p.enabled = true;
+        if (!isGroup) p.loop_enabled = false;
+      });
       scheduleProfileSave({ building: { cities: bld.cities } });
       renderActiveTab();
     };

@@ -245,6 +245,10 @@ _Avoid_: Giảm cấp, downgrade
 Quy trình hạ cấp công trình liên tục về cấp 0 để xóa bỏ hoàn toàn công trình khỏi ô đất (`pid`), giải phóng vị trí cho việc tái quy hoạch kiến trúc mới.
 _Avoid_: Đập nhà, phá hủy, demolish
 
+**Xây Liên Tục**:
+Chế độ thi công tuần hoàn vô tận cho từng ô công trình cụ thể trong **Hàng Đợi Xây Dựng** với cặp mốc **Cấp Min – Max** (`1 ≤ min < max ≤ 40`): khi đạt `max` tự động đảo chiều **Hạ Cấp Công Trình** xuống `min`, và khi chạm `min` tự động đảo chiều nâng cấp lên `max`.
+_Avoid_: Lặp xây, build loop, dao động cấp, xây hạ xoay vòng
+
 **Hoãn Kiểm Tra Công Trình**:
 Cơ chế tự động đưa các công trình gặp mã lỗi 261 (bị chặn) hoặc 245 (chưa đủ điều kiện tiên quyết) xuống cuối hàng đợi duyệt trong các vòng lặp tiếp theo, ưu tiên thi công các công trình khác trước và tự động giải phóng khỏi danh sách hoãn ngay khi thi công thành công.
 _Avoid_: Bỏ qua vĩnh viễn, skip queue, lặp lại lỗi đầu vòng

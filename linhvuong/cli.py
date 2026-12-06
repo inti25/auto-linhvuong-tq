@@ -70,38 +70,17 @@ def load_build_task(
         if target_cid_str and target_cid_str in b_prof.cities:
             cdata = b_prof.cities[target_cid_str]
             for p in cdata.plans:
-                plans.append(
-                    BuildingPlan(
-                        pid=int(p["pid"]),
-                        gid=int(p["gid"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
-                    )
-                )
+                plans.append(BuildingPlan.from_dict(p))
         elif b_prof.cities:
             for cid_str, cdata in b_prof.cities.items():
                 if cdata.enabled and cdata.plans:
                     city_id = int(cid_str)
                     for p in cdata.plans:
-                        plans.append(
-                            BuildingPlan(
-                                pid=int(p["pid"]),
-                                gid=int(p["gid"]),
-                                target_level=int(p["target_level"]),
-                                name=p.get("name", ""),
-                            )
-                        )
+                        plans.append(BuildingPlan.from_dict(p))
                     break
         elif b_prof.plans:
             for p in b_prof.plans:
-                plans.append(
-                    BuildingPlan(
-                        pid=int(p["pid"]),
-                        gid=int(p["gid"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
-                    )
-                )
+                plans.append(BuildingPlan.from_dict(p))
 
     if not plans:
         if not plan_path:
@@ -118,26 +97,12 @@ def load_build_task(
             if target_cid_str and target_cid_str in cities:
                 cdata = cities[target_cid_str]
                 for p in cdata.get("plans", []):
-                    plans.append(
-                        BuildingPlan(
-                            pid=int(p["pid"]),
-                            gid=int(p["gid"]),
-                            target_level=int(p["target_level"]),
-                            name=p.get("name", ""),
-                        )
-                    )
+                    plans.append(BuildingPlan.from_dict(p))
             elif cities:
                 first_cid, cdata = next(iter(cities.items()))
                 city_id = int(first_cid)
                 for p in cdata.get("plans", []):
-                    plans.append(
-                        BuildingPlan(
-                            pid=int(p["pid"]),
-                            gid=int(p["gid"]),
-                            target_level=int(p["target_level"]),
-                            name=p.get("name", ""),
-                        )
-                    )
+                    plans.append(BuildingPlan.from_dict(p))
 
     return BuildingTask(
         gateway=gateway,
