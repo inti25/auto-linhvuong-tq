@@ -3,7 +3,7 @@
 from .binh_man import MAN_TARGET_OPTIONS, MODE_CAMP, MODE_CITY, BinhMan
 from .building import BuildingPlan, BuildingTask
 from .di_trai import DiTrai
-from .goi_dan import GoiDan, GoiMan
+from .goi_dan import DestTileRotator, GoiDan, GoiMan
 from .logistics import ArmyTransferOrder, LogisticsTask
 from .nien_thu import NienThuTask
 from .research import ResearchTask, TechPlan
@@ -25,6 +25,7 @@ __all__ = [
     "BuildingPlan",
     "BuildingTask",
     "DiTrai",
+    "DestTileRotator",
     "GoiDan",
     "GoiMan",
     "ArmyTransferOrder",

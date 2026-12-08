@@ -16,7 +16,7 @@ from ..scan import Scanner
 from ..security import CredentialVault, VaultError, resolve_or_create_vault_key
 from ..tasks.base import CaptchaRequired, TaskContext
 from ..tasks.binh_man import MAN_TARGET_OPTIONS
-from ..tasks.goi_dan import VONG_LINH, GoiDan
+from ..tasks.goi_dan import VONG_LINH, DestTileRotator, GoiDan
 from ..tasks.morale import MoraleTrainer as _DefaultMoraleTrainer
 from ..tasks.thao_phat import ERROR_MESSAGES, TargetArmy
 from ..battle import ATTACK_ACTION_COMBO_OPTIONS
@@ -698,6 +698,10 @@ class GoiDanMixin:
             for b in (self.roster.bases if self.roster else [])
             if b.id != city.id and (getattr(b, "pos_x", 0), getattr(b, "pos_y", 0)) != (0, 0)
         ]
+        dest_rotator = getattr(self, "_goidan_dest_rotator", None)
+        if dest_rotator is None:
+            dest_rotator = DestTileRotator()
+            self._goidan_dest_rotator = dest_rotator
 
         return GoiDan(
             ctx=ctx,
@@ -731,6 +735,7 @@ class GoiDanMixin:
             world_map_index=map_index,
             extra_origins=extra_origins,
             on_map_index_progress=lambda st: self.after(0, self._refresh_gd_map_index_label, st),
+            dest_rotator=dest_rotator,
         )
 
     def _manual_adjust_gd_troops(self):

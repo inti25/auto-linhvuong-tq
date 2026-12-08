@@ -18,6 +18,8 @@ Reverse engineered chính xác từ ZMan.exe:
 
 from contextlib import nullcontext
 import math
+import random
+import threading
 import time
 from typing import Any, Callable, Optional
 
@@ -45,6 +47,136 @@ VONG_LINH = 301
 VONG_LINH_TALISMAN_ID = 268
 NEAR_CITY_RADIUS = 6
 VONG_LINH_NEAR_RADIUS = 10
+
+
+class DestTileRotator:
+    """Quản lý luân phiên ngẫu nhiên không lặp theo chu kỳ cho ô đích khi kéo Man Thường."""
+
+    def __init__(self, rng: Optional[random.Random] = None):
+        self._rng = rng if rng is not None else random.Random()
+        self._lock = threading.Lock()
+        self._used_by_key: dict[tuple[int, int, int], set[int]] = {}
+        self._last_by_key: dict[tuple[int, int, int], int] = {}
+
+    @staticmethod
+    def _make_key(city_id: int, origin: tuple[int, int]) -> tuple[int, int, int]:
+        return (int(city_id or 0), int(origin[0]), int(origin[1]))
+
+    @staticmethod
+    def _chebyshev_ring(mid: int, origin: tuple[int, int]) -> int:
+        tx, ty = coords_from_mid(mid)
+        return max(abs(tx - origin[0]), abs(ty - origin[1]))
+
+    @classmethod
+    def split_rings(
+        cls, origin: tuple[int, int], empty_mids: list[int]
+    ) -> tuple[list[int], list[int], list[int]]:
+        """Tách danh sách ô trống thành vòng 1 (sát vách), vòng 2 và các vòng ngoài (khử trùng lặp)."""
+        ring1: list[int] = []
+        ring2: list[int] = []
+        outer: list[int] = []
+        seen: set[int] = set()
+        for raw_mid in empty_mids:
+            mid = int(raw_mid)
+            if mid in seen:
+                continue
+            seen.add(mid)
+            ring = cls._chebyshev_ring(mid, origin)
+            if ring <= 0:
+                continue
+            if ring == 1:
+                ring1.append(mid)
+            elif ring == 2:
+                ring2.append(mid)
+            else:
+                outer.append(mid)
+        return ring1, ring2, outer
+
+    @classmethod
+    def primary_pool(
+        cls, origin: tuple[int, int], empty_mids: list[int]
+    ) -> tuple[list[int], list[int]]:
+        """Chọn tập ưu tiên sát Thành (>= 2 ô vòng 1 thì giữ vòng 1; ít hơn thì gộp vòng 2)."""
+        ring1, ring2, outer = cls.split_rings(origin, empty_mids)
+        if len(ring1) >= 2:
+            return ring1, ring2 + outer
+        if len(ring1) + len(ring2) >= 2:
+            return ring1 + ring2, outer
+        return ring1 + ring2 + outer, []
+
+    def _shuffle(self, items: list[int]) -> list[int]:
+        out = list(items)
+        self._rng.shuffle(out)
+        return out
+
+    def _order_group(
+        self, group: list[int], used: set[int], last_mid: Optional[int]
+    ) -> list[int]:
+        if len(group) <= 1:
+            return list(group)
+
+        fresh = [m for m in group if m not in used]
+        if fresh:
+            ordered_fresh = self._shuffle(fresh)
+            if last_mid is not None and len(ordered_fresh) > 1 and ordered_fresh[0] == last_mid:
+                ordered_fresh.append(ordered_fresh.pop(0))
+            already_used = [m for m in group if m in used]
+            ordered_used = self._shuffle([m for m in already_used if m != last_mid])
+            if last_mid is not None and last_mid in already_used:
+                ordered_used.append(last_mid)
+            return ordered_fresh + ordered_used
+
+        non_last = self._shuffle([m for m in group if m != last_mid])
+        if last_mid is not None and last_mid in group:
+            return non_last + [last_mid]
+        return non_last
+
+    def order_candidates(
+        self, city_id: int, origin: tuple[int, int], empty_mids: list[int]
+    ) -> tuple[list[int], list[int]]:
+        """Sắp xếp các ô ứng viên theo chu kỳ luân phiên mà không thay đổi trạng thái đã dùng."""
+        primary, fallback = self.primary_pool(origin, empty_mids)
+        key = self._make_key(city_id, origin)
+        with self._lock:
+            used = set(self._used_by_key.get(key, ()))
+            last_mid = self._last_by_key.get(key)
+
+        ordered_primary = self._order_group(primary, used, last_mid)
+        ordered_fallback: list[int] = []
+        if fallback:
+            by_ring: dict[int, list[int]] = {}
+            for mid in fallback:
+                r = self._chebyshev_ring(mid, origin)
+                by_ring.setdefault(r, []).append(mid)
+            for r in sorted(by_ring):
+                ordered_fallback.extend(self._order_group(by_ring[r], used, last_mid))
+        return ordered_primary + ordered_fallback, primary
+
+    def mark_used(
+        self,
+        city_id: int,
+        origin: tuple[int, int],
+        mid: int,
+        cycle_pool: Optional[list[int]] = None,
+    ) -> None:
+        """Ghi nhận ô đã dùng sau khi kéo thành công; tự mở chu kỳ mới khi hết tập ứng viên."""
+        key = self._make_key(city_id, origin)
+        chosen = int(mid)
+        with self._lock:
+            used = self._used_by_key.setdefault(key, set())
+            if chosen in used or (cycle_pool and set(cycle_pool).issubset(used)):
+                used.clear()
+            used.add(chosen)
+            self._last_by_key[key] = chosen
+
+    def note_recent(self, city_id: int, origin: tuple[int, int], mid: int) -> None:
+        """Ghi nhận ô gần nhất (ví dụ khi đánh Man có sẵn sát Thành) để tránh kéo trùng lượt sau."""
+        key = self._make_key(city_id, origin)
+        chosen = int(mid)
+        with self._lock:
+            used = self._used_by_key.setdefault(key, set())
+            used.add(chosen)
+            self._last_by_key[key] = chosen
 
 
 class GoiDan:
@@ -85,6 +217,7 @@ class GoiDan:
         world_map_index: Optional[WorldMapIndex] = None,
         extra_origins: Optional[list[tuple[int, int]]] = None,
         on_map_index_progress: Optional[Callable[[dict], None]] = None,
+        dest_rotator: Optional[DestTileRotator] = None,
     ):
         self.ctx = ctx
         self.generals = generals
@@ -124,6 +257,7 @@ class GoiDan:
         self.world_map_index = world_map_index
         self.extra_origins = list(extra_origins) if extra_origins else []
         self.on_map_index_progress = on_map_index_progress
+        self.dest_rotator = dest_rotator if dest_rotator is not None else DestTileRotator()
         self._helper_origins: Optional[list[tuple[int, int]]] = None
 
         # Tự động suy ra mode từ target_type nếu mode chưa được chỉ định
@@ -471,6 +605,7 @@ class GoiDan:
             self.ctx.notify(f"🔍 Đang tìm Man cấp {curr_type} trên bản đồ để kéo về gần thành...")
 
         empty_mids: Optional[list[int]] = None
+        occupied_in_turn: set[int] = set()
         last_ret: Optional[int] = None
         max_attempts = 8 if self.scan_full_map else 3
         for _ in range(max_attempts):
@@ -500,7 +635,8 @@ class GoiDan:
             try:
                 if empty_mids is None:
                     empty_mids = self._find_empty_mids_near_origin()
-                if not empty_mids:
+                available_mids = [m for m in empty_mids if m not in occupied_in_turn]
+                if not available_mids:
                     self._release_lock(source_target.target_id)
                     if self.ctx.notify:
                         self.ctx.notify(
@@ -518,9 +654,13 @@ class GoiDan:
                     self._emit_caller_alert("login_failed", msg)
                     return None, "caller_login_failed"
 
+                ordered_mids, primary_pool = self.dest_rotator.order_candidates(
+                    self.city_id, self.origin, available_mids
+                )
                 resp_call: dict = {}
                 ret_call = RET_OK
-                for dest_mid in empty_mids[:5]:
+                chosen_mid: Optional[int] = None
+                for dest_mid in ordered_mids:
                     call_payload = self._get_pull_man_payload(source_target.target_id, dest_mid)
                     resp_call = caller_gw.call("OPT.ashx", 69, call_payload) or {}
                     ret_call = resp_call.get("ret", RET_OK)
@@ -533,8 +673,11 @@ class GoiDan:
                             self._emit_caller_alert("captcha", msg)
                             return None, "caller_captcha"
                         raise CaptchaRequired()
-                    if ret_call != 39:
-                        break
+                    if ret_call == 39:
+                        occupied_in_turn.add(dest_mid)
+                        continue
+                    chosen_mid = dest_mid
+                    break
             except BaseException:
                 self._release_lock(source_target.target_id)
                 raise
@@ -572,7 +715,7 @@ class GoiDan:
                 if idx_obj is not None:
                     idx_obj.remove_pooled_target(source_target.target_id)
 
-            return self._finish_call_and_locate(
+            target, err = self._finish_call_and_locate(
                 idx,
                 curr_type,
                 total_types,
@@ -581,6 +724,21 @@ class GoiDan:
                 source_target=source_target,
                 caller_label=caller_label if is_helper else "",
             )
+            if target is not None:
+                self.dest_rotator.mark_used(
+                    self.city_id,
+                    self.origin,
+                    mid_from_coords(target.x, target.y),
+                    cycle_pool=primary_pool,
+                )
+            elif chosen_mid is not None and "new_target_mid" not in resp_call:
+                self.dest_rotator.mark_used(
+                    self.city_id,
+                    self.origin,
+                    chosen_mid,
+                    cycle_pool=primary_pool,
+                )
+            return target, err
 
         return None, f"call_failed:{last_ret}" if last_ret is not None else "no_target"
 
@@ -913,7 +1071,14 @@ class GoiDan:
         # 2. Chỉ đánh trực tiếp nếu đã có mục tiêu nằm sát thành; nếu ở xa phải gọi/kéo về trước
         target = self._find_existing_near_target()
         if target is not None:
-            return self._attack_and_recover(target)
+            result = self._attack_and_recover(target)
+            if result == "attacked" and not self._is_vong_linh(target.man_type):
+                self.dest_rotator.note_recent(
+                    self.city_id,
+                    self.origin,
+                    mid_from_coords(target.x, target.y),
+                )
+            return result
 
         # 3. Không có mục tiêu sẵn có -> Kích hoạt gọi/kéo mới
         target, err = self.call_target()

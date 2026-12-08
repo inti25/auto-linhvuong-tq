@@ -535,6 +535,10 @@ _Avoid_: Target cache lẻ, danh sách quái tạm
 Tính năng tự động kiểm tra định kỳ cấp độ của **Thái thú** và **Quân sư** tại các **Thành** được chọn; khi đương nhiệm đạt hoặc vượt **Cấp Mục Tiêu** (hoặc ô chức vụ đang trống), tự động bổ nhiệm **Văn quan** nhàn rỗi cùng Thành có cấp thấp hơn **Cấp Mục Tiêu** (ưu tiên cấp Cao → Thấp).
 _Avoid_: Đào Tạo Tướng (dành cho Điểm Tướng Đài & Tụ Hiền Lâu), train văn
 
+**Luân Phiên Ô Gọi Man**:
+Cơ chế trong **Gọi Man** chọn ngẫu nhiên không lặp theo chu kỳ một ô trống khác nhau sát **Thành** cho mỗi lượt kéo **Man Thường**, ưu tiên các ô liền kề sát vách trước khi mở rộng khi thiếu ô trống.
+_Avoid_: Kéo 1 ô cố định, random mù, xoay vòng cố định
+
 
 ## Danh Mục Công Trình (Nhà)
 

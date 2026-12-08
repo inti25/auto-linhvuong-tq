@@ -1969,6 +1969,538 @@ def test_goidan_profile_scan_full_map_defaults_true_and_roundtrips():
     assert p_off.scan_full_map is False
 
 
+def _ring_mids(ox: int, oy: int, ring: int) -> list[int]:
+    mids = []
+    for dx in range(-ring, ring + 1):
+        for dy in range(-ring, ring + 1):
+            if max(abs(dx), abs(dy)) == ring:
+                mids.append(mid_from_coords(ox + dx, oy + dy))
+    return mids
+
+
+def test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator
+
+    origin = (50, 50)
+    ring1 = _ring_mids(*origin, 1)
+    ring2 = _ring_mids(*origin, 2)
+    assert len(ring1) == 8
+    assert len(ring2) == 16
+
+    rotator = DestTileRotator(rng=random.Random(42))
+    picks = []
+    for _ in range(20):
+        ordered, pool = rotator.order_candidates(123, origin, ring1 + ring2)
+        chosen = ordered[0]
+        rotator.mark_used(123, origin, chosen, cycle_pool=pool)
+        picks.append(chosen)
+
+    assert all(p in ring1 for p in picks)
+    assert len(set(picks[:8])) == 8
+    assert len(set(picks[8:16])) == 8
+    for i in range(1, len(picks)):
+        assert picks[i] != picks[i - 1]
+
+
+def test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator
+
+    origin = (50, 50)
+    ring1 = _ring_mids(*origin, 1)[:3]
+    ring2 = _ring_mids(*origin, 2)[:8]
+
+    rotator = DestTileRotator(rng=random.Random(7))
+    picks = []
+    for _ in range(9):
+        ordered, pool = rotator.order_candidates(123, origin, ring1 + ring2)
+        chosen = ordered[0]
+        rotator.mark_used(123, origin, chosen, cycle_pool=pool)
+        picks.append(chosen)
+
+    assert all(p in ring1 for p in picks)
+    assert len(set(picks[0:3])) == 3
+    assert len(set(picks[3:6])) == 3
+    assert len(set(picks[6:9])) == 3
+    for i in range(1, len(picks)):
+        assert picks[i] != picks[i - 1]
+
+
+def test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator
+
+    origin = (50, 50)
+    ring1 = _ring_mids(*origin, 1)[:1]
+    ring2 = _ring_mids(*origin, 2)[:3]
+    combined = ring1 + ring2
+
+    rotator = DestTileRotator(rng=random.Random(9))
+    picks = []
+    for _ in range(8):
+        ordered, pool = rotator.order_candidates(123, origin, combined)
+        chosen = ordered[0]
+        rotator.mark_used(123, origin, chosen, cycle_pool=pool)
+        picks.append(chosen)
+
+    assert len(set(picks[0:4])) == 4
+    assert len(set(picks[4:8])) == 4
+    for i in range(1, len(picks)):
+        assert picks[i] != picks[i - 1]
+
+
+def test_dest_rotator_isolates_history_per_city_id():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator
+
+    origin = (10, 10)
+    ring1 = _ring_mids(*origin, 1)[:2]
+    rotator = DestTileRotator(rng=random.Random(11))
+
+    ordered_c1, pool_c1 = rotator.order_candidates(1, origin, ring1)
+    first_c1 = ordered_c1[0]
+    rotator.mark_used(1, origin, first_c1, cycle_pool=pool_c1)
+
+    ordered_c2, pool_c2 = rotator.order_candidates(2, origin, ring1)
+    assert set(ordered_c2) == set(ring1)
+    rotator.mark_used(2, origin, ring1[0], cycle_pool=pool_c2)
+    ordered_c2_next, _ = rotator.order_candidates(2, origin, ring1)
+    assert ordered_c2_next[0] == ring1[1]
+
+    ordered_c1_next, _ = rotator.order_candidates(1, origin, ring1)
+    assert ordered_c1_next[0] != first_c1
+
+
+def test_goi_man_rotates_destination_tiles_across_turns_and_shared_rotator():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    ring1 = _ring_mids(*origin, 1)
+    distant_mid = mid_from_coords(34, 20)
+
+    def _reset_map_for_turn(tid: int):
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [],
+        }
+        server.map_views[distant_mid] = {"npc_tent": [man(34, 20, tid, 1)]}
+
+    def _on_opt69():
+        call_data = server.calls[-1][1]
+        dest_mid = int(call_data["param2"])
+        tid = int(call_data["param1"])
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        server.map_views[distant_mid] = {"npc_tent": []}
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    server = FakeServer(
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": _on_opt69,
+            "OPT.ashx?id=53": {"ret": 0},
+        }
+    )
+    ctx, _ = ctx_for(server)
+    rotator = DestTileRotator(rng=random.Random(123))
+
+    pulled_mids = []
+    # 3 lượt trên cùng 1 instance GoiMan
+    task_main = GoiMan(
+        ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+        sleep_fn=lambda _: None, dest_rotator=rotator,
+    )
+    for idx in range(3):
+        _reset_map_for_turn(9000 + idx)
+        assert task_main.run_once() == "called_and_attacked"
+        pulled_mids.append(int([d for k, d in server.calls if k == "OPT.ashx?id=69"][-1]["param2"]))
+
+    # 5 lượt tiếp theo trên các instance GoiMan mới dùng chung rotator (mô phỏng Chạy 1 lượt / Dừng-Chạy lại)
+    for idx in range(3, 8):
+        _reset_map_for_turn(9000 + idx)
+        sub_task = GoiMan(
+            ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+            sleep_fn=lambda _: None, dest_rotator=rotator,
+        )
+        assert sub_task.run_once() == "called_and_attacked"
+        pulled_mids.append(int([d for k, d in server.calls if k == "OPT.ashx?id=69"][-1]["param2"]))
+
+    assert len(set(pulled_mids)) == 8
+    assert set(pulled_mids) == set(ring1)
+
+
+def test_goi_man_ret39_tries_beyond_five_tiles_and_does_not_mark_occupied_tiles_used():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    ring1 = _ring_mids(*origin, 1)
+    distant_mid = mid_from_coords(34, 20)
+
+    turn_state = {"attempt_in_turn1": 0, "turn": 1}
+
+    def _on_opt69():
+        call_data = server.calls[-1][1]
+        dest_mid = int(call_data["param2"])
+        tid = int(call_data["param1"])
+        if turn_state["turn"] == 1:
+            turn_state["attempt_in_turn1"] += 1
+            if turn_state["attempt_in_turn1"] <= 6:
+                return {"ret": 39}
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        server.map_views[distant_mid] = {"npc_tent": []}
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    server = FakeServer(
+        map_views={
+            origin_mid: {"infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1], "npc_tent": []},
+            distant_mid: {"npc_tent": [man(34, 20, 5101, 1)]},
+        },
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": _on_opt69,
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx, _ = ctx_for(server)
+    rotator = DestTileRotator(rng=random.Random(0))
+    task = GoiMan(
+        ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+        sleep_fn=lambda _: None, dest_rotator=rotator,
+    )
+
+    assert task.run_once() == "called_and_attacked"
+    calls_turn1 = [int(d["param2"]) for k, d in server.calls if k == "OPT.ashx?id=69"]
+    assert len(calls_turn1) == 7
+    assert len(set(calls_turn1)) == 7
+    first_success_mid = calls_turn1[-1]
+
+    # 7 lượt sau phải đi hết 7 ô còn lại (kể cả 6 ô từng bị ret=39 ở lượt 1) trước khi quay lại ô đầu tiên
+    turn_state["turn"] = 2
+    subsequent_success = []
+    for idx in range(7):
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [],
+        }
+        server.map_views[distant_mid] = {"npc_tent": [man(34, 20, 5200 + idx, 1)]}
+        assert task.run_once() == "called_and_attacked"
+        subsequent_success.append(int([d for k, d in server.calls if k == "OPT.ashx?id=69"][-1]["param2"]))
+
+    assert first_success_mid not in subsequent_success
+    assert set([first_success_mid] + subsequent_success) == set(ring1)
+
+
+def test_goi_man_ret39_all_ring1_falls_back_to_ring2():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    ring1 = _ring_mids(*origin, 1)[:2]
+    ring2 = _ring_mids(*origin, 2)[:2]
+    distant_mid = mid_from_coords(34, 20)
+
+    def _on_opt69():
+        call_data = server.calls[-1][1]
+        dest_mid = int(call_data["param2"])
+        tid = int(call_data["param1"])
+        if dest_mid in ring1:
+            return {"ret": 39}
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1 + ring2],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        server.map_views[distant_mid] = {"npc_tent": []}
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    server = FakeServer(
+        map_views={
+            origin_mid: {"infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1 + ring2], "npc_tent": []},
+            distant_mid: {"npc_tent": [man(34, 20, 6101, 1)]},
+        },
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": _on_opt69,
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx, _ = ctx_for(server)
+    task = GoiMan(
+        ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+        sleep_fn=lambda _: None, dest_rotator=DestTileRotator(rng=random.Random(3)),
+    )
+
+    assert task.run_once() == "called_and_attacked"
+    calls_69 = [int(d["param2"]) for k, d in server.calls if k == "OPT.ashx?id=69"]
+    assert len(calls_69) == 3
+    assert set(calls_69[:2]) == set(ring1)
+    assert calls_69[2] in ring2
+
+
+def test_goi_man_ret209_source_error_does_not_consume_dest_tile():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    ring1 = _ring_mids(*origin, 1)[:2]
+    far1 = mid_from_coords(34, 20)
+    far2 = mid_from_coords(41, 20)
+
+    def _on_opt69():
+        call_data = server.calls[-1][1]
+        tid = int(call_data["param1"])
+        dest_mid = int(call_data["param2"])
+        if tid == 1001:
+            return {"ret": 209}
+        server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    server = FakeServer(
+        map_views={
+            origin_mid: {"infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1], "npc_tent": []},
+            far1: {"npc_tent": [man(34, 20, 1001, 1)]},
+            far2: {"npc_tent": [man(41, 20, 1002, 1)]},
+        },
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": _on_opt69,
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx, _ = ctx_for(server)
+    rotator = DestTileRotator(rng=random.Random(5))
+    task = GoiMan(
+        ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+        sleep_fn=lambda _: None, dest_rotator=rotator,
+    )
+
+    assert task.run_once() == "called_and_attacked"
+    calls_69 = [d for k, d in server.calls if k == "OPT.ashx?id=69"]
+    assert len(calls_69) == 2
+    assert calls_69[0]["param1"] == "1001"
+    assert calls_69[1]["param1"] == "1002"
+    first_ok_mid = int(calls_69[1]["param2"])
+
+    # Lượt 2 phải chọn ô còn lại (vì lỗi 209 ở lần thử đầu không tiêu hao ô nào)
+    server.map_views[origin_mid] = {
+        "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+        "npc_tent": [],
+    }
+    server.map_views[far1] = {"npc_tent": []}
+    server.map_views[far2] = {"npc_tent": [man(41, 20, 1003, 1)]}
+    assert task.run_once() == "called_and_attacked"
+    second_ok_mid = int([d for k, d in server.calls if k == "OPT.ashx?id=69"][-1]["param2"])
+    assert second_ok_mid != first_ok_mid
+    assert {first_ok_mid, second_ok_mid} == set(ring1)
+
+
+def test_goi_man_existing_near_target_avoids_same_tile_on_next_pull():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    tile_a = mid_from_coords(21, 20)
+    tile_b = mid_from_coords(20, 21)
+    tx_a, ty_a = 21, 20
+    distant_mid = mid_from_coords(34, 20)
+
+    def _on_opt69():
+        call_data = server.calls[-1][1]
+        tid = int(call_data["param1"])
+        dest_mid = int(call_data["param2"])
+        server.map_views[origin_mid] = {
+            "infos": [[tile_a, 1, 0, 0, 0, 0], [tile_b, 1, 0, 0, 0, 0]],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        server.map_views[distant_mid] = {"npc_tent": []}
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    server = FakeServer(
+        map_views={
+            origin_mid: {
+                "infos": [[tile_a, 1, 0, 0, 0, 0], [tile_b, 1, 0, 0, 0, 0]],
+                "npc_tent": [man(tx_a, ty_a, 4444, 1)],
+            },
+            distant_mid: {"npc_tent": [man(34, 20, 4445, 1)]},
+        },
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=69": _on_opt69,
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx, _ = ctx_for(server)
+    task = GoiMan(
+        ctx, generals=[10], origin=origin, radius=5, target_type=1, city_id=123,
+        sleep_fn=lambda _: None, dest_rotator=DestTileRotator(rng=random.Random(1)),
+    )
+
+    # Lượt 1: đánh trực tiếp Man có sẵn tại tile_a (không gọi OPT.ashx?id=69)
+    assert task.run_once() == "attacked"
+    assert [d for k, d in server.calls if k == "OPT.ashx?id=69"] == []
+
+    # Lượt 2: cả tile_a và tile_b đều trống -> kéo Man mới phải chọn tile_b != tile_a
+    server.map_views[origin_mid] = {
+        "infos": [[tile_a, 1, 0, 0, 0, 0], [tile_b, 1, 0, 0, 0, 0]],
+        "npc_tent": [],
+    }
+    assert task.run_once() == "called_and_attacked"
+    calls_69 = [d for k, d in server.calls if k == "OPT.ashx?id=69"]
+    assert len(calls_69) == 1
+    assert calls_69[0]["param2"] == str(tile_b)
+
+
+def test_goi_man_helper_caller_also_rotates_destination_tiles():
+    import random
+    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+
+    origin = (20, 20)
+    origin_mid = mid_from_coords(*origin)
+    ring1 = _ring_mids(*origin, 1)
+    distant_mid = mid_from_coords(34, 20)
+
+    def _helper_opt69():
+        call_data = helper_server.calls[-1][1]
+        tid = int(call_data["param1"])
+        dest_mid = int(call_data["param2"])
+        main_server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [[tid, 1, dest_mid]],
+        }
+        main_server.map_views[distant_mid] = {"npc_tent": []}
+        return {"ret": 0, "new_target_id": tid, "new_target_mid": dest_mid, "new_target_type": 1}
+
+    main_server = FakeServer(
+        handlers={"City.ashx?id=50": {"ret": 0}, "OPT.ashx?id=53": {"ret": 0}},
+    )
+    helper_server = FakeServer(handlers={"OPT.ashx?id=69": _helper_opt69})
+    ctx, _ = ctx_for(main_server)
+    helper_gw = GatewayClient(53, helper_server, sleep=lambda _: None)
+
+    task = GoiMan(
+        ctx,
+        generals=[10],
+        origin=origin,
+        radius=5,
+        target_types=[1],
+        city_id=123,
+        caller_gateway=helper_gw,
+        caller_username="acc_phu",
+        sleep_fn=lambda _: None,
+        dest_rotator=DestTileRotator(rng=random.Random(99)),
+    )
+
+    for idx in range(3):
+        main_server.map_views[origin_mid] = {
+            "infos": [[mid, 1, 0, 0, 0, 0] for mid in ring1],
+            "npc_tent": [],
+        }
+        main_server.map_views[distant_mid] = {"npc_tent": [man(34, 20, 7100 + idx, 1)]}
+        assert task.run_once() == "called_and_attacked"
+
+    helper_dests = [int(d["param2"]) for k, d in helper_server.calls if k == "OPT.ashx?id=69"]
+    assert len(helper_dests) == 3
+    assert len(set(helper_dests)) == 3
+    assert set(helper_dests).issubset(set(ring1))
+
+
+def test_runtime_and_dashboard_share_goidan_dest_rotator_across_task_creations(tmp_path):
+    from unittest.mock import MagicMock
+    import requests
+    from linhvuong.dashboard.goidan import GoiDanMixin
+    from linhvuong.roster import City, Roster
+    from linhvuong.runtime import AccountSession
+
+    city = City(id=1001, name="ThanhChinh", type="Thành", pos_x=50, pos_y=50, level=10)
+    roster = Roster(cities=[city])
+
+    sess = AccountSession("rotator_user @ S53", requests.Session(), 53, "rotator_user", data_dir=tmp_path)
+    sess.roster = roster
+    sess.profile.goi_dan.city_id = 1001
+    sess.profile.goi_dan.generals = [10]
+
+    rt_task1 = sess._create_goidan_task()
+    rt_task2 = sess._create_goidan_task()
+    assert rt_task1.dest_rotator is sess._goidan_dest_rotator
+    assert rt_task2.dest_rotator is sess._goidan_dest_rotator
+
+    class _DummyVar:
+        def __init__(self, val):
+            self._val = val
+
+        def get(self):
+            return self._val
+
+    class _DummyCombo:
+        def current(self):
+            return 0
+
+        def get(self):
+            return ""
+
+    class _DummyTree:
+        def get_children(self):
+            return ["10"]
+
+        def item(self, _iid, _opt):
+            return ["☑"]
+
+    class _DummyDropdown:
+        def get_selected(self):
+            return [1]
+
+    class _DummyHolder(GoiDanMixin):
+        def __init__(self):
+            self.gateway = MagicMock(server_id=53)
+            self.roster = roster
+            self.shared_target_locks = TargetLocks()
+            self.gd_city_combo = _DummyCombo()
+            self.gd_gen_tree = _DummyTree()
+            self.gd_target_dropdown = _DummyDropdown()
+            self.gd_radius_var = _DummyVar("5")
+            self.gd_recover_var = _DummyVar(True)
+            self.gd_target_inf_var = _DummyVar("0")
+            self.gd_target_cav_var = _DummyVar("0")
+            self.gd_target_arc_var = _DummyVar("0")
+            self.gd_min_morale_var = _DummyVar("95")
+            self.gd_scan_full_map_var = _DummyVar(False)
+
+        def after(self, *_a, **_kw):
+            return None
+
+        def _build_gd_caller_provider(self, *_a, **_kw):
+            return None, ""
+
+        def _build_combat_config(self, **_kw):
+            return None
+
+        def _resolve_gd_server_id(self):
+            return 53
+
+    holder = _DummyHolder()
+    ui_task1 = holder._create_goidan_task()
+    ui_task2 = holder._create_goidan_task()
+    assert ui_task1 is not None and ui_task2 is not None
+    assert ui_task1.dest_rotator is holder._goidan_dest_rotator
+    assert ui_task2.dest_rotator is holder._goidan_dest_rotator
+
+
+
 
 
 

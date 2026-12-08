@@ -127,7 +127,7 @@ from .tasks.building import (
 )
 from .tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
 from .tasks.di_trai import DiTrai
-from .tasks.goi_dan import VONG_LINH, GoiDan
+from .tasks.goi_dan import VONG_LINH, DestTileRotator, GoiDan
 from .helper_caller import HelperCallerLoginError, HelperCallerSession, canonical_account_key
 from .tasks.logistics import (
     TRANSFER_WEAPONS_DATA,
@@ -429,6 +429,7 @@ class AccountSession:
         self._event_cb = event_cb
         self._workspace = workspace
         self._goidan_caller_passwords: dict[str, str] = {}
+        self._goidan_dest_rotator = DestTileRotator()
         self._lock = threading.RLock()
 
         try:
@@ -2714,6 +2715,7 @@ class AccountSession:
             world_map_index=map_index,
             extra_origins=extra_origins,
             on_map_index_progress=lambda _st: self._emit("aux_updated", self.get_aux_status()),
+            dest_rotator=self._goidan_dest_rotator,
         )
 
     def start_goidan(self) -> None:

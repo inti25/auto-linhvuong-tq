@@ -52,6 +52,7 @@ from ..roster import Army, City, General, Roster, fetch_roster
 from ..tasks.base import CaptchaRequired
 from ..tasks.building import BuildingPlan, BuildingTask
 from ..tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
+from ..tasks.goi_dan import DestTileRotator
 from ..tasks.logistics import ArmyTransferOrder, LogisticsTask
 from ..tasks.morale import MoraleTrainer
 from ..tasks.thao_phat import ThaoPhatAutoRunner, ThaoPhatExecutor
@@ -228,6 +229,7 @@ class Dashboard(
         self._tp_running = False
         self._tp_runner = None
         self._gd_runner = None
+        self._goidan_dest_rotator = DestTileRotator()
         self._bm_runner = None
         self._ditrai_runner = None
         self._ditrai_stop_event = threading.Event()
