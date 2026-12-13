@@ -1010,4 +1010,39 @@ def test_battle_1047_woguo_escort_jialao_flag_16_not_identified_as_boss():
     assert BattleTroop.from_raw(_raw_troop("织田大名", 32, pos=19, soldiers=2000)).is_boss is True
 
 
+def test_change_formation_skips_when_common_12_fails_never_caches_zero():
+    mock_gw = MagicMock()
+    mock_gw.base_url = "http://sg53.dipan.com"
+    mock_gw._headers.return_value = {}
+    calls = []
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        calls.append(url)
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"ret": 1}
+        return resp
+
+    mock_gw.session.post.side_effect = post_side_effect
+    ctrl = BattleController(mock_gw)
+    our = BattleTroop(
+        position=1,
+        player_name="p",
+        user_id=1,
+        general_name="TP1",
+        general_id=99056,
+        city_id=21936,
+        formation_id=1,
+        morale=100,
+        soldiers=5000,
+        initial_soldiers=5000,
+        flag=1,
+    )
+    ok = ctrl._change_formation_preserving_plan(our, formation_id=2, battle_id=1002)
+    assert ok is False
+    assert len([u for u in calls if "Common.ashx?id=12" in u]) == 3
+    assert not any("OPT.ashx?id=57" in u for u in calls)
+    assert 99056 not in ctrl._general_plan_cache
+
+
 

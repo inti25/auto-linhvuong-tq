@@ -117,6 +117,7 @@ def test_goi_dan_invalidates_stale_map_cache_after_calling_npc():
     server = _FakeSession(
         map_views={mid: {"npc_tent": []}},
         handlers={
+            "Common.ashx?id=32": {"ret": 0, "list": [[123, "Thanh", 0, 0, [[10, "Gen10", "", 2, 0, 0, 4, 100, 100, 100]]]]},
             "City.ashx?id=50": {"ret": 0},
             "OPT.ashx?id=69": lambda d: server.map_views.update(
                 {mid: {"npc_tent": [[888, VONG_LINH, mid]]}}

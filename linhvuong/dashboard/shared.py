@@ -33,6 +33,32 @@ def resolve_dashboard_symbol(name: str, default: Any) -> Any:
     return default
 
 
+def format_army_cells(
+    roster: Any, general_id: int, base_id: Optional[int] = None
+) -> tuple[Any, Any, Any, Any]:
+    """Định dạng 4 cột (Bộ, Kỵ, Cung, Tổng) cho bảng tướng UI; không hiển thị 0 khi lỗi đọc."""
+    disp_fn = getattr(roster, "display_army_of", None)
+    if callable(disp_fn):
+        army, reliable = disp_fn(general_id, base_id)
+    else:
+        army = roster.army_of(general_id)
+        reliable = (
+            getattr(roster, "has_reliable_armies", lambda _b: True)(base_id)
+            if base_id is not None
+            else True
+        )
+    if army is None:
+        return ("-", "-", "-", "-") if not reliable else (0, 0, 0, 0)
+    if not reliable:
+        return (
+            f"{army.infantry}?",
+            f"{army.cavalry}?",
+            f"{army.archers}?",
+            f"{army.total}?",
+        )
+    return (army.infantry, army.cavalry, army.archers, army.total)
+
+
 def sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
     """Đồng bộ attack_action_mode từ giá trị đang chọn trên combobox Chiêu tấn công."""
     mode_str, _ = parse_attack_action_combo(combo.get())

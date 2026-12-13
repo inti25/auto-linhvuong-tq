@@ -29,6 +29,7 @@ from .shared import (
     MultiSelectDropdown,
     _LegacyComboAdapter,
     apply_action_mode_widgets,
+    format_army_cells,
     resolve_dashboard_symbol,
     sync_action_mode_from_combo,
 )
@@ -433,11 +434,7 @@ class GoiDanMixin:
         for g in self.roster.generals_of(city.id):
             if g.role != "vo":
                 continue
-            army = self.roster.army_of(g.id)
-            inf = army.infantry if army else 0
-            cav = army.cavalry if army else 0
-            arc = army.archers if army else 0
-            total = army.total if army else 0
+            inf, cav, arc, total = format_army_cells(self.roster, g.id, city.id)
             if pending is not None:
                 checked = "☑" if g.id in pending else "☐"
             else:
@@ -846,7 +843,10 @@ class GoiDanMixin:
 
                         if total_needed > 0:
                             avail = prov.check_recruits(city_id)
-                            if avail is not None and avail < total_needed:
+                            if avail is None:
+                                self.after(0, self._append_gd_log, "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.")
+                                return
+                            if avail < total_needed:
                                 missing = total_needed - avail
                                 self.after(0, self._append_gd_log, f"📦 [Tân binh] Kho có {avail}/{total_needed}, tự động chiêu mộ thêm {missing} tân binh...")
                                 b_succ, b_ret = prov.buy_recruits(
@@ -897,6 +897,9 @@ class GoiDanMixin:
                                 include_civil=False,
                                 include_cities=False,
                             )
+                            if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
+                                self.after(0, self._append_gd_log, "⚠️ Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                                return
                             city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                         trainer = morale_trainer_cls(self.gateway)
 

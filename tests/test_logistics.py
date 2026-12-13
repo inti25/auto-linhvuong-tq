@@ -394,5 +394,45 @@ def test_army_weapon_transfer_rolls_back_load_when_dispatch_fails():
     assert gen_state["cav"][1::2] == [406, 0, 0]
 
 
+def test_logistics_and_incoming_duration_fail_safely_without_returning_zero():
+    import pytest
+    import threading
+
+    server = FakeServer(
+        handlers={
+            "Common.ashx?id=16": {"ret": 1},
+            "Common.ashx?id=40": {"ret": 1},
+        }
+    )
+    gw = GatewayClient(57, server, sleep=lambda s: None)
+    logs = []
+    task = LogisticsTask(
+        gw,
+        transfer_orders=[ArmyTransferOrder(from_city_id=101, to_city_id=102, army_id=406, amount=100)],
+        auto_comfort=False,
+        auto_daily_reward=False,
+        notify=logs.append,
+    )
+    with pytest.raises(RuntimeError):
+        task.get_city_weapon_stocks(101)
+    assert len([k for k, _ in server.calls if k == "Common.ashx?id=16"]) == 3
+
+    server.calls.clear()
+    out = task.run_once()
+    assert out == "transferred:0"
+    assert any("Common.ashx?id=16" in m for m in logs)
+    assert not any(k == "OPT.ashx?id=52" for k, _ in server.calls)
+
+    army_task = ArmyWeaponTransferTask(gw, notify=logs.append)
+    roster = Roster(
+        cities=[City(101, "K1"), City(102, "K2")],
+        _generals={102: [General(id=514144, name="TN06", role="vo", level=10, morale=100, stamina=100, stamina_max=100)]},
+    )
+    assert army_task.run(101, 102, 406, [514144], roster, loop=False) == "stopped_error:0"
+
+    assert army_task.get_incoming_move_duration(102, [514144]) == -1
+    assert army_task._wait_arrival(102, [514144], threading.Event()) is False
+
+
 
 

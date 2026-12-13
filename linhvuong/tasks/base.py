@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from ..coords import mid_from_coords
-from ..gateway import GatewayClient
+from ..gateway import GatewayClient, call_read_api
 from ..locks import LockReason, TargetLocks
 from ..scan import Scanner, Target
 
@@ -32,14 +32,20 @@ class TaskContext:
     notify: Callable[[str], None] = print
 
 
-def inspect_general_statuses(gateway: GatewayClient, generals: list[int]) -> dict[int, int]:
-    """Đọc trạng thái thực tế của danh sách võ tướng từ Common.ashx?id=32."""
+def inspect_general_statuses(gateway: GatewayClient, generals: list[int]) -> Optional[dict[int, int]]:
+    """Đọc trạng thái thực tế của danh sách võ tướng từ Common.ashx?id=32. Trả None nếu lỗi."""
     if not generals:
         return {}
     wanted = {int(g) for g in generals}
-    resp = gateway.call("Common.ashx", 32, {"type": "2", "_": ""}) or {}
-    if not resp or "list" not in resp:
-        return {}
+    resp = call_read_api(
+        gateway,
+        "Common.ashx",
+        32,
+        {"type": "2", "_": ""},
+        validator=lambda r: isinstance(r.get("list"), list),
+    )
+    if resp is None:
+        return None
 
     statuses: dict[int, int] = {}
     for entry in resp.get("list", []):

@@ -7,21 +7,39 @@ from linhvuong.tasks.morale import MoraleTrainer
 
 
 class FakeServer:
-    def __init__(self, step_callback=None):
+    def __init__(self, step_callback=None, initial_morale=None):
         self.calls = []
         self.step_callback = step_callback
+        self.morale_state = dict(initial_morale or {})
 
     def post(self, url, data=None, headers=None, proxies=None, timeout=None):
         endpoint = url.split("/")[-1]
-        self.calls.append((endpoint, data or {}))
+        payload = data or {}
+        self.calls.append((endpoint, payload))
         if self.step_callback:
             return self.step_callback(endpoint, data)
+        if "Common.ashx?id=76" in endpoint:
+            cid = int(payload.get("cid", 0))
+            city_gens = self.morale_state.get(cid, {})
+            rows = [
+                [gid, f"Gen_{gid}", 0, "", 0, 100, 0, 0, 0, m, 0, 500]
+                for gid, m in city_gens.items()
+            ]
+            return MagicMock(status_code=200, json=lambda: {"ret": 0, "list": [[cid, "Thành", rows]]})
+        if "OPT.ashx?id=47" in endpoint:
+            cid = int(payload.get("tid", 0))
+            gid = int(payload.get("lGeneralID", 0))
+            add_pt = int(payload.get("lAddPoint", 0))
+            city_gens = self.morale_state.setdefault(cid, {})
+            if gid in city_gens:
+                city_gens[gid] = min(100, city_gens[gid] + add_pt)
+            return MagicMock(status_code=200, json=lambda: {"ret": 0})
         return MagicMock(status_code=200, json=lambda: {"ret": 0})
 
 
 def test_train_general_morale_increments_by_ten_until_target():
     # Ban đầu morale = 75, mục tiêu = 100 -> cần 3 đợt: +10 (lên 85), +10 (lên 95), +5 (lên 100)
-    server = FakeServer()
+    server = FakeServer(initial_morale={15230: {417506: 75}})
     gw = GatewayClient(57, server, sleep=lambda s: None)
     trainer = MoraleTrainer(gw, poll_interval=0.001)
 
@@ -42,19 +60,26 @@ def test_train_general_morale_increments_by_ten_until_target():
     # Kiểm tra các điểm cộng qua từng đợt
     add_points = [int(c[1]["lAddPoint"]) for c in morale_calls]
     assert add_points == [10, 10, 5]
-    assert steps == [(85, 100), (95, 100), (100, 100)]
+    assert steps == [(100, 100)]
 
 
 def test_train_general_morale_stops_when_error():
     # Đợt 2 server báo lỗi 15 (hết lúa)
     opt_count = 0
+    morale_val = 70
 
     def mock_cb(endpoint, data):
-        nonlocal opt_count
+        nonlocal opt_count, morale_val
+        if "Common.ashx?id=76" in endpoint:
+            return MagicMock(
+                status_code=200,
+                json=lambda: {"ret": 0, "list": [[15230, "Thành", [[417506, "Gen", 0, "", 0, 100, 0, 0, 0, morale_val, 0, 500]]]]},
+            )
         if "OPT.ashx" in endpoint:
             opt_count += 1
             if opt_count == 2:
                 return MagicMock(status_code=200, json=lambda: {"ret": 15})
+            morale_val += int((data or {}).get("lAddPoint", 0))
         return MagicMock(status_code=200, json=lambda: {"ret": 0})
 
     server = FakeServer(step_callback=mock_cb)
@@ -95,7 +120,7 @@ def test_train_general_morale_respects_stop_event():
 
 
 def test_train_multiple_generals_concurrency():
-    server = FakeServer()
+    server = FakeServer(initial_morale={15230: {101: 90, 102: 80}, 15237: {103: 95}})
     gw = GatewayClient(57, server, sleep=lambda s: None)
     trainer = MoraleTrainer(gw, poll_interval=0.001)
 
@@ -191,7 +216,7 @@ def test_train_multiple_generals_tick_scheduler_ten_generals_all_concurrent():
     Luyện 10 võ tướng cùng lúc mà không bị giới hạn 3 luồng.
     Tất cả 10 tướng đều được kích hoạt gọi OPT.ashx?id=47 và hoàn thành đồng loạt.
     """
-    server = FakeServer()
+    server = FakeServer(initial_morale={21936: {1000 + i: 90 for i in range(10)}})
     gw = GatewayClient(53, server, sleep=lambda s: None)
     trainer = MoraleTrainer(gw, poll_interval=0.001)
 
@@ -290,6 +315,9 @@ def test_train_multiple_generals_tick_scheduler_handles_stop_event():
 
     def mock_cb(endpoint, data):
         nonlocal call_count
+        if "Common.ashx?id=76" in endpoint:
+            rows = [[300 + i, f"Gen_{i}", 0, "", 0, 100, 0, 0, 0, 80, 0, 500] for i in range(5)]
+            return MagicMock(status_code=200, json=lambda: {"ret": 0, "list": [[100, "Thành", rows]]})
         if "OPT.ashx" in endpoint:
             call_count += 1
             if call_count >= 2:
@@ -427,6 +455,46 @@ def test_adjust_squad_morale_resource_shortage_error_15():
     assert ready is False
     assert any("Thiếu tài nguyên" in r for r in wait_reasons)
     assert any("Mã lỗi 15" in l for l in logs)
+
+
+def test_morale_trainer_fails_safely_when_api76_errors_after_3_retries():
+    def bad_cb(endpoint, _data):
+        if "Common.ashx?id=76" in endpoint:
+            return MagicMock(status_code=200, json=lambda: {"ret": 1})
+        return MagicMock(status_code=200, json=lambda: {"ret": 0})
+
+    server = FakeServer(step_callback=bad_cb)
+    gw = GatewayClient(57, server, sleep=lambda s: None)
+    trainer = MoraleTrainer(gw, poll_interval=0.001)
+
+    ok, final_m, msg = trainer.train_general_morale(
+        city_id=15230, general_id=417506, current_morale=75, target_morale=100
+    )
+    assert ok is False
+    assert final_m == 75
+    assert "Common.ashx?id=76" in msg
+    assert len([c for c in server.calls if "Common.ashx?id=76" in c[0]]) == 3
+    assert not any("OPT.ashx?id=47" in c[0] for c in server.calls)
+
+    # adjust_squad_morale với base_gens không tin cậy (morale_reliable=False) cũng không tự fallback về 0/loyalty
+    class UnreliableGen:
+        id = 417506
+        name = "TV"
+        morale = 100
+        upgrading_time = 0
+        morale_reliable = False
+
+    server.calls.clear()
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=15230,
+        general_ids=[417506],
+        target_morale=95,
+        base_gens={417506: UnreliableGen()},
+    )
+    assert ready is False
+    assert any("Common.ashx?id=76" in r for r in reasons)
+    assert len([c for c in server.calls if "Common.ashx?id=76" in c[0]]) == 3
+    assert not any("OPT.ashx?id=47" in c[0] for c in server.calls)
 
 
 

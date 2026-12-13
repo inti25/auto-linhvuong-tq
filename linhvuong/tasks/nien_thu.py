@@ -314,25 +314,33 @@ class NienThuTask:
         if not self.general_ids:
             return None
         statuses = inspect_general_statuses(self.ctx.gateway, self.general_ids)
+        if statuses is None:
+            return None
         for gid in self.general_ids:
-            if statuses.get(gid, 0) == 0:
+            if statuses.get(int(gid)) == 0:
                 return gid
         return None
 
-    def _prepare_general_before_attack(self, general_id: int) -> None:
+    def _prepare_general_before_attack(self, general_id: int) -> bool:
         if self.city_id == 0:
-            return
+            return True
         need_troops = bool(self.target_army and self.target_army.total > 0)
         if not (need_troops or self.auto_morale):
-            return
+            return True
         roster = fetch_roster(
             self.ctx.gateway,
             only_base_ids=[self.city_id],
             include_civil=False,
         )
+        if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
+            self._notify(
+                "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế và xuất quân Niên Thú."
+            )
+            return False
+        troops_added = False
         if need_troops and self.target_army is not None:
             provisioner = ArmyProvisioner(self.ctx.gateway, sleep_fn=self.sleep_fn)
-            provisioner.adjust_troops(
+            adj_res = provisioner.adjust_troops(
                 base_id=self.city_id,
                 general_id=general_id,
                 current_army=roster.army_of(general_id),
@@ -340,16 +348,21 @@ class NienThuTask:
                 auto_recruit=self.auto_recruit,
                 on_log=self._notify,
             )
+            troops_added = any(succ and diff > 0 for _, diff, succ, _ in (adj_res or []))
         if self.auto_morale:
             gen = next((g for g in roster.generals_of(self.city_id) if g.id == general_id), None)
-            if gen and gen.morale < self.min_morale:
-                trainer = MoraleTrainer(self.ctx, sleep_fn=self.sleep_fn)
-                trainer.ensure_morale(
+            if gen is not None and (troops_added or not getattr(gen, "morale_reliable", True) or gen.morale < self.min_morale):
+                trainer = MoraleTrainer(self.ctx.gateway, sleep_fn=self.sleep_fn)
+                ok_morale, _, msg_morale = trainer.train_general_morale(
                     city_id=self.city_id,
                     general_id=general_id,
                     current_morale=gen.morale,
-                    min_morale=self.min_morale,
+                    target_morale=self.min_morale,
                 )
+                if not ok_morale:
+                    self._notify(f"⚠️ Luyện sĩ khí Niên Thú không hoàn tất: {msg_morale}")
+                    return False
+        return True
 
     def _apply_speedup(self, target: NienThuTarget, expected_state: int) -> int:
         used = 0
@@ -419,7 +432,8 @@ class NienThuTask:
             self._notify("⏳ Tướng đánh Niên Thú đang bận, chờ lượt sau...")
             return "generals_busy"
 
-        self._prepare_general_before_attack(chosen_gid)
+        if not self._prepare_general_before_attack(chosen_gid):
+            return "waiting_troops"
 
         ok, ret = attack_nien_thu(self.ctx.gateway, target.state_id, target.npc_id, chosen_gid)
         if not ok:

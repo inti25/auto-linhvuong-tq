@@ -367,3 +367,53 @@ def test_fetch_roster_marks_unreliable_armies_when_c76_fails():
     assert r_none.army_of(104488) is None
 
 
+def test_fetch_roster_retries_c76_3_times_and_preserves_stale_display_army():
+    from linhvuong.roster import Army, preserve_stale_armies
+
+    c76_calls = [0]
+
+    class _RetrySession:
+        def __init__(self, succeed_on_third: bool):
+            self.succeed_on_third = succeed_on_third
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            key = url.split("/GateWay/")[1]
+            if key == "Common.ashx?id=29":
+                return Resp({"ret": 0, "city": [[22040, "ThienCo5"]]})
+            if key == "City.ashx?id=7":
+                return Resp({"ret": 0, "infos": []})
+            if key == "Common.ashx?id=32":
+                if (data or {}).get("type") == "2":
+                    return Resp({
+                        "ret": 0,
+                        "list": [[22040, "ThienCo5", 10, 10, [[104488, "TC5_10", "", 2, 0, 0, 10, 100, 1750, 1750, 0]]]],
+                    })
+                return Resp({"ret": 0, "list": []})
+            if key == "Common.ashx?id=76":
+                c76_calls[0] += 1
+                if self.succeed_on_third and c76_calls[0] >= 3:
+                    return Resp({"ret": 0, "list": [[22040, "ThienCo5", [[104488, "TC5_10", 0, "", 0, 500, 0, 0, 0, 92, 0, 501]]]]})
+                return Resp({"ret": 0})  # thiếu "list" -> lỗi cấu trúc
+            return Resp({"ret": 0})
+
+    gw_ok = GatewayClient(53, _RetrySession(succeed_on_third=True), sleep=lambda s: None)
+    r_ok = fetch_roster(gw_ok, only_base_ids=[22040], include_civil=False, include_cities=False)
+    assert c76_calls[0] == 3
+    assert r_ok.has_reliable_armies(22040) is True
+    assert r_ok.army_of(104488) == Army(500, 0, 0)
+    assert r_ok.generals_of(22040)[0].morale_reliable is True
+
+    c76_calls[0] = 0
+    gw_fail = GatewayClient(53, _RetrySession(succeed_on_third=False), sleep=lambda s: None)
+    r_fail = fetch_roster(gw_fail, only_base_ids=[22040], include_civil=False, include_cities=False)
+    assert c76_calls[0] == 3
+    assert r_fail.has_reliable_armies(22040) is False
+    assert r_fail.army_of(104488) is None
+    assert r_fail.generals_of(22040)[0].morale_reliable is False
+    assert r_fail.display_army_of(104488, 22040) == (None, False)
+
+    preserve_stale_armies(r_ok, r_fail)
+    assert r_fail.army_of(104488) is None  # luồng tự động vẫn coi là None
+    assert r_fail.display_army_of(104488, 22040) == (Army(500, 0, 0), False)
+
+

@@ -225,6 +225,10 @@ _Avoid_: biên chế thiếu rồi đi luôn, partial refill
 Cơ chế tự động cân bằng quân số hiện có theo từng binh chủng (Bộ binh, Kỵ binh, Cung binh) giữa các **Võ tướng xuất kích** đang rảnh rỗi trong cùng một **Căn Cứ** trước khi tiến hành **Biên Chế Quân Tự Động** và **Luyện Sĩ Khí**, sử dụng trực tiếp API điều động quân giữa hai tướng tại Binh trường (`OPT.ashx?id=39`) nhằm bảo toàn sĩ khí thay vì rút quân về kho.
 _Avoid_: chia đều lính, cân bằng quân, rebalance troops
 
+**Quân Số Không Xác Định**:
+Trạng thái khi số liệu binh lực, sĩ khí, tân binh, dân nhàn rỗi hoặc **Quân Giới** của một **Căn Cứ** hoặc **Võ tướng** không đọc được tin cậy từ máy chủ, tách biệt hoàn toàn với giá trị `0` hợp lệ để ngăn hệ thống suy diễn thành `0` khi tính thiếu hụt hay điều quân.
+_Avoid_: Coi lỗi là 0, fallback 0, dữ liệu rỗng là 0
+
 **Quy Hoạch Đa Căn Cứ**:
 Thiết lập hàng đợi công trình độc lập cho từng Thành và Doanh trại, cho phép bot giám sát và tự động nâng cấp đồng thời nhiều căn cứ cùng lúc.
 _Avoid_: Xây đa thành, multi-city queue

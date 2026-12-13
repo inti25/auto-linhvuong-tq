@@ -2810,4 +2810,101 @@ def test_runtime_and_web_civil_leveling_lifecycle_and_api(tmp_path, monkeypatch)
         assert token in app_js
 
 
+def test_runtime_reload_roster_preserves_stale_army_and_thaophat_provision_guards_errors(tmp_path, monkeypatch):
+    from pathlib import Path
+    import time
+    import linhvuong.runtime as rt_mod
+    from linhvuong.dashboard.shared import format_army_cells
+    from linhvuong.roster import Army
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "safeuser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("safeuser @ S53")
+
+        c1 = City(id=1001, name="Thanh1", type="Thành")
+        g1 = General(id=101, name="Vo1", role="vo", level=50, morale=95, stamina=500, stamina_max=500)
+        g2 = General(id=102, name="Vo2", role="vo", level=40, morale=90, stamina=400, stamina_max=400)
+        reliable_roster = Roster(
+            cities=[c1],
+            _generals={1001: [g1, g2]},
+            _armies={101: Army(2000, 0, 0), 102: Army(0, 0, 0)},
+        )
+        sess.roster = reliable_roster
+
+        # Khi reload_roster gặp lỗi Common.ashx?id=76 cho thành 1001 -> bảo lưu Army cũ kèm army_reliable=False
+        failed_76_roster = Roster(
+            cities=[c1],
+            _generals={1001: [g1, General(id=103, name="VoMoi", role="vo", level=10, morale=100, stamina=100, stamina_max=100)]},
+            _army_fetch_failed_bases={1001},
+        )
+        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: failed_76_roster)
+        ser = sess.reload_roster()
+        by_id = {g["id"]: g for g in ser["generals"]}
+        assert by_id[101]["army"] == {"infantry": 2000, "cavalry": 0, "archers": 0, "total": 2000}
+        assert by_id[101]["army_reliable"] is False
+        assert by_id[103]["army"] is None
+        assert by_id[103]["army_reliable"] is False
+        assert format_army_cells(sess.roster, 101, 1001) == ("2000?", "0?", "0?", "2000?")
+        assert format_army_cells(sess.roster, 103, 1001) == ("-", "-", "-", "-")
+
+        # adjust_thaophat_troops không được phép biên chế khi Common.ashx?id=76 lỗi
+        sess.profile = Profile()
+        sess.profile.thao_phat.city_id = 1001
+        sess.profile.thao_phat.generals = [101]
+        sess.profile.thao_phat.target_infantry = "5000"
+        opt_calls = []
+        monkeypatch.setattr(sess.gateway, "call", lambda ep, aid, d=None, **_kw: opt_calls.append((ep, aid)) or {"ret": 0})
+        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: failed_76_roster)
+        sess.adjust_thaophat_troops()
+        deadline = time.monotonic() + 2.0
+        while not any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat")) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat"))
+        assert not any(ep == "OPT.ashx" for ep, _ in opt_calls)
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "fmtArmyVal" in app_js
+    assert "army_reliable" in app_js
+
+
+def test_web_troop_count_inputs_accommodate_large_numbers():
+    import re
+    from pathlib import Path
+
+    static_dir = Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static"
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+
+    # Kiểm tra .input-troops trong styles.css đủ rộng cho quân số >10000 (5-7+ chữ số + spinner)
+    css_match = re.search(r"\.input-troops\s*\{([^}]*)\}", styles_css, re.S)
+    assert css_match, "Thiếu rule CSS .input-troops trong styles.css"
+    css_body = css_match.group(1)
+    width_m = re.search(r"(?<![a-z-])width\s*:\s*(\d+)px", css_body)
+    min_w_m = re.search(r"min-width\s*:\s*(\d+)px", css_body)
+    assert width_m and int(width_m.group(1)) >= 105
+    assert min_w_m and int(min_w_m.group(1)) >= 100
+
+    troop_input_ids = [
+        "tp-inf", "tp-cav", "tp-arc",
+        "bm-inf", "bm-cav", "bm-arc",
+        "gd-inf", "gd-cav", "gd-arc",
+        "nt-inf", "nt-cav", "nt-arc",
+    ]
+    for input_id in troop_input_ids:
+        m = re.search(rf'<input[^>]*id="{re.escape(input_id)}"[^>]*>', app_js)
+        assert m, f"Không tìm thấy input #{input_id} trong app.js"
+        tag = m.group(0)
+        assert "input-troops" in tag, f"#{input_id} phải dùng class input-troops: {tag}"
+        inline_w = re.search(r"width\s*:\s*(\d+)px", tag)
+        if inline_w:
+            assert int(inline_w.group(1)) >= 105, f"#{input_id} inline width quá hẹp: {tag}"
+
+
 

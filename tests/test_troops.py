@@ -81,6 +81,7 @@ def test_provisioner_adjust_troops_tops_up_deficit_only():
 def test_provisioner_adjust_troops_auto_recruits_when_ret_53():
     # Giả lập OPT.ashx?id=6 trả về 53 (thiếu tân binh), sau đó chiêu mộ (id=41) thành công và thử lại id=6 thành công
     responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 0]]},
         "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
         "OPT.ashx?id=41": {"ret": 0},
     }
@@ -1139,6 +1140,76 @@ def test_equipment_shortage_not_emitted_for_unequipped_slot_or_population_stop_a
     assert res_fb == [(1, 500, False, 42)]
     assert len(ev_fallback) == 1
     assert ev_fallback[0].items == ()
+
+
+def test_adjust_troops_and_balance_troops_never_treat_none_army_as_zero():
+    prov, server = make_provisioner()
+    res = prov.adjust_troops(
+        base_id=15230,
+        general_id=417506,
+        current_army=None,
+        target_army=TargetArmy(infantry=500, cavalry=200),
+        auto_recruit=True,
+    )
+    assert all(succ is False and code == -1 for _, _, succ, code in res)
+    assert server.calls == []
+
+    updated, changed = prov.balance_troops(
+        base_id=15230,
+        general_ids=[1, 2],
+        current_armies={1: Army(1000, 0, 0), 2: None},
+    )
+    assert changed is False
+    assert updated[1] == Army(1000, 0, 0)
+    assert 2 not in updated
+    assert server.calls == []
+
+
+def test_check_recruits_retries_3_times_and_aborts_recruit_when_all_fail():
+    # Thử lại tối đa 3 lần: 2 lần lỗi + lần 3 thành công -> vẫn chiêu mộ bình thường
+    prov_retry_ok, srv_ok = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 1},
+                {"ret": 0},  # thiếu "list"
+                {"ret": 0, "list": [[15230, "NB", 100]]},
+            ],
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
+            "OPT.ashx?id=41": {"ret": 0},
+        }
+    )
+    res_ok = prov_retry_ok.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+    c27_ok = [c for c in srv_ok.calls if c[0] == "Common.ashx?id=27"]
+    opt41_ok = [c for c in srv_ok.calls if c[0] == "OPT.ashx?id=41"]
+    assert len(c27_ok) == 3
+    assert opt41_ok[0][1]["lAmount"] == "400"
+
+    # Cả 3 lần đều lỗi -> tuyệt đối không giả định kho = 0 để mua 500 tân binh
+    prov_fail, srv_fail = make_provisioner(
+        {
+            "Common.ashx?id=27": [{"ret": 1}, {"ret": 1}, {"ret": 1}],
+            "OPT.ashx?id=6": {"ret": 53},
+        }
+    )
+    res_fail = prov_fail.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_fail == [(1, 500, False, -1)]
+    assert len([c for c in srv_fail.calls if c[0] == "Common.ashx?id=27"]) == 3
+    assert not any(c[0] == "OPT.ashx?id=41" for c in srv_fail.calls)
+
+
+def test_check_idle_population_error_does_not_mark_ret_34_or_waiting():
+    prov, srv = make_provisioner(
+        {
+            "OPT.ashx?id=41": {"ret": 34},
+            "OPT.ashx?id=4": {"ret": 55},
+            "City.ashx?id=6": [{"ret": 1}, {"ret": 0}, {"ret": 1}],
+        }
+    )
+    bought, ret = prov.buy_recruits_partial(15230, 500, auto_comfort=True)
+    assert (bought, ret) == (0, -1)
+    assert not prov._waiting_population.get(15230, False)
+    assert len([c for c in srv.calls if c[0] == "City.ashx?id=6"]) == 3
 
 
 

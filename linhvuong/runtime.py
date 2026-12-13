@@ -111,7 +111,7 @@ from .paths import (
 )
 from .profile import BaseBinhManConfig, CityCraftConfig, Profile, ProfileStore
 from .proxy import DEFAULT_FREE_PROXY_URL, ProxyPool
-from .roster import Roster, fetch_roster
+from .roster import Roster, fetch_roster, preserve_stale_armies
 from .scan import BasePeer, Scanner
 from .security import CredentialVault, VaultError, resolve_or_create_vault_key
 from .tasks.base import CaptchaRequired, TaskContext
@@ -265,7 +265,12 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
     gens_list = []
     for b in roster.bases:
         for g in roster.generals_of(b.id):
-            army = roster.army_of(g.id)
+            disp_fn = getattr(roster, "display_army_of", None)
+            if callable(disp_fn):
+                army, army_reliable = disp_fn(g.id, b.id)
+            else:
+                army = roster.army_of(g.id)
+                army_reliable = getattr(roster, "has_reliable_armies", lambda _b: True)(b.id)
             gens_list.append({
                 "id": g.id,
                 "name": g.name,
@@ -275,6 +280,7 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
                 "stamina": g.stamina,
                 "stamina_max": g.stamina_max,
                 "morale": g.morale,
+                "morale_reliable": bool(getattr(g, "morale_reliable", True)),
                 "loyalty": g.loyalty,
                 "status": g.status,
                 "status_text": g.status_text,
@@ -290,12 +296,17 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
                 "stat2": getattr(g, "stat2", 0),
                 "stat3": getattr(g, "stat3", 0),
                 "skill_point": getattr(g, "skill_point", 0),
-                "army": {
-                    "infantry": army.infantry if army else 0,
-                    "cavalry": army.cavalry if army else 0,
-                    "archers": army.archers if army else 0,
-                    "total": army.total if army else 0,
-                },
+                "army_reliable": bool(army_reliable),
+                "army": (
+                    {
+                        "infantry": army.infantry,
+                        "cavalry": army.cavalry,
+                        "archers": army.archers,
+                        "total": army.total,
+                    }
+                    if army is not None
+                    else None
+                ),
             })
     return {
         "cities": [b for b in bases_list if not b["is_camp"]],
@@ -1188,10 +1199,19 @@ class AccountSession:
         threading.Thread(target=_worker, daemon=True).start()
 
     def reload_roster(self) -> dict:
+        old_roster = self.roster
         roster = fetch_roster(self.gateway)
+        if not getattr(roster, "has_reliable_generals", lambda: True)():
+            raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+        if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
+            raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
+
+        # Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi Common.ashx?id=76 (chỉ dùng hiển thị)
+        preserve_stale_armies(old_roster, roster)
+
         self.roster = roster
         self._last_roster_err = None
-        if roster.bases:
+        if roster.bases and getattr(roster, "has_reliable_bases", lambda: True)():
             with self._lock:
                 sync_res = self.profile.sync_with_bases(roster.bases)
                 if sync_res.changed:
@@ -2410,26 +2430,48 @@ class AccountSession:
         def _worker():
             try:
                 self.append_log("thaophat", "⚔️ Bắt đầu biên chế quân đội Thảo Phạt...")
+                fresh = fetch_roster(
+                    self.gateway,
+                    only_base_ids=[cid],
+                    include_civil=False,
+                    include_cities=False,
+                )
+                if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
+                    self.append_log(
+                        "thaophat",
+                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                    )
+                    return
+                comfort_attempted: set[int] = set()
+                exhausted_cities: set[int] = set()
                 if tp.auto_recruit:
-                    fresh = fetch_roster(self.gateway)
                     needed = 0
                     for gid in tp.generals:
                         a = fresh.army_of(gid)
-                        needed += max(0, target_army.infantry - (a.infantry if a else 0))
-                        needed += max(0, target_army.cavalry - (a.cavalry if a else 0))
-                        needed += max(0, target_army.archers - (a.archers if a else 0))
-                    comfort_attempted: set[int] = set()
-                    exhausted_cities: set[int] = set()
+                        if a is None:
+                            self.append_log(
+                                "thaophat",
+                                f"⚠️ Không có dữ liệu quân số tin cậy cho tướng #{gid}, bỏ qua biên chế.",
+                            )
+                            return
+                        needed += max(0, target_army.infantry - a.infantry)
+                        needed += max(0, target_army.cavalry - a.cavalry)
+                        needed += max(0, target_army.archers - a.archers)
                     if needed > 0:
                         avail = self.tp_executor.check_recruits(cid)
-                        if avail is not None and avail < needed:
+                        if avail is None:
+                            self.append_log(
+                                "thaophat",
+                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                            )
+                            return
+                        if avail < needed:
                             self.tp_executor.buy_recruits(
                                 cid,
                                 needed - avail,
                                 comfort_attempted=comfort_attempted,
                                 on_log=lambda m: self.append_log("thaophat", m),
                             )
-                fresh = fetch_roster(self.gateway)
                 for gid in tp.generals:
                     self.tp_executor.adjust_troops(
                         cid, gid, fresh.army_of(gid), target_army,
@@ -2805,7 +2847,13 @@ class AccountSession:
                             needed += max(0, target_army.archers - (a.archers if a else 0))
                         if needed > 0:
                             avail = prov.check_recruits(cid)
-                            if avail is not None and avail < needed:
+                            if avail is None:
+                                self.append_log(
+                                    "goidan",
+                                    "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                                )
+                                return
+                            if avail < needed:
                                 prov.buy_recruits(
                                     cid,
                                     needed - avail,
@@ -3040,6 +3088,7 @@ class AccountSession:
                                     troops_added = True
                             if cfg.mode == 1 and cfg.parent_city_id and str(cfg.parent_city_id).isdigit():
                                 post_armies = current_armies
+                                can_move_parent = True
                                 if troops_added:
                                     post_roster = fetch_roster(
                                         self.gateway,
@@ -3047,16 +3096,24 @@ class AccountSession:
                                         include_civil=False,
                                         include_cities=False,
                                     )
-                                    post_armies = {gid: post_roster.army_of(gid) for gid in cfg.generals}
-                                prov.provision_camp_generals_with_parent_city(
-                                    camp_id=b.id, parent_city_id=int(cfg.parent_city_id),
-                                    general_ids=list(cfg.generals), target_army=target_army,
-                                    current_armies=post_armies,
-                                    min_morale=min_morale,
-                                    on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                                    apply_min_batch_guard=False,
-                                )
-                                moved_to_parent = True
+                                    if not getattr(post_roster, "has_reliable_armies", lambda _b: True)(b.id):
+                                        self.append_log(
+                                            "binhman",
+                                            f"⚠️ [{b.name}] Không đọc lại được quân số từ máy chủ (Common.ashx?id=76), bỏ qua điều về Thành mẹ.",
+                                        )
+                                        can_move_parent = False
+                                    else:
+                                        post_armies = {gid: post_roster.army_of(gid) for gid in cfg.generals}
+                                if can_move_parent:
+                                    prov.provision_camp_generals_with_parent_city(
+                                        camp_id=b.id, parent_city_id=int(cfg.parent_city_id),
+                                        general_ids=list(cfg.generals), target_army=target_army,
+                                        current_armies=post_armies,
+                                        min_morale=min_morale,
+                                        on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                                        apply_min_batch_guard=False,
+                                    )
+                                    moved_to_parent = True
                         if cfg.auto_morale:
                             MoraleTrainer(self.gateway).adjust_squad_morale(
                                 base_id=b.id, general_ids=list(cfg.generals), target_morale=min_morale,
@@ -3165,16 +3222,23 @@ class AccountSession:
         targets = []
         id_set = set(int(g) for g in general_ids)
         for base in self.roster.bases:
+            base_reliable = getattr(self.roster, "has_reliable_armies", lambda _b: True)(base.id)
             for g in self.roster.generals_of(base.id):
                 if g.id not in id_set:
                     continue
-                army = self.roster.army_of(g.id)
-                if not army or army.total <= 0:
+                disp_fn = getattr(self.roster, "display_army_of", None)
+                if callable(disp_fn):
+                    army, army_rel = disp_fn(g.id, base.id)
+                else:
+                    army = self.roster.army_of(g.id)
+                    army_rel = base_reliable
+                if (not army or army.total <= 0) and army_rel:
                     continue
                 targets.append({
                     "city_id": base.id,
                     "general_id": g.id,
                     "current_morale": g.morale,
+                    "morale_reliable": bool(getattr(g, "morale_reliable", True)) and bool(army_rel),
                     "name": g.name,
                     "city_name": base.name,
                     "army": army,

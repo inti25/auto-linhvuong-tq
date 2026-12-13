@@ -29,7 +29,8 @@ class FakeServer:
         self.calls.append((key, dict(data or {})))
         if key == "Map.ashx?id=6":
             return Resp(self.map_views.get(int(data["mid"]), {"npc_tent": []}))
-        handler = self.handlers.get(key, {"ret": 0})
+        default_payload = {"ret": 0, "list": []} if key == "Common.ashx?id=32" else {"ret": 0}
+        handler = self.handlers.get(key, default_payload)
         if callable(handler):
             return Resp(handler())
         if isinstance(handler, list):

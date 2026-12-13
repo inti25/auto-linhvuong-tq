@@ -1119,12 +1119,13 @@
     const armyGenRows = voGenerals.length
       ? voGenerals.map((g) => {
           const checked = selectedArmyGids.has(Number(g.id)) ? "checked" : "";
-          const troops = Number(g.army?.total ?? (Number(g.infantry || 0) + Number(g.cavalry || 0) + Number(g.bowman || 0)));
+          const armyReliable = g.army_reliable !== false;
+          const troopsText = g.army == null ? (armyReliable ? "0" : "?") : `${Number(g.army.total || 0).toLocaleString()}${armyReliable ? "" : "?"}`;
           return `<tr>
             <td><input type="checkbox" class="army-xfer-gen-chk" value="${g.id}" ${checked}/></td>
             <td>${esc(g.name)}</td>
             <td>${esc(baseNameOf(g.city_id))}</td>
-            <td>${troops.toLocaleString()}</td>
+            <td>${troopsText}</td>
             <td>${esc(g.status_text || (g.status === 0 ? "Rảnh" : "Bận"))}</td>
           </tr>`;
         }).join("")
@@ -1980,9 +1981,9 @@
         <div class="form-row">
           <label>Căn cứ <select id="tp-city">${bases.map((b) => `<option value="${b.id}" ${b.id === cid ? "selected" : ""}>${esc(b.display_name)}</option>`).join("")}</select></label>
           <label>Chiến dịch <select id="tp-mission">${missions.map((m) => `<option value="${m.idx}" ${Number(tp.mission_idx) === m.idx ? "selected" : ""}>${esc(m.name)} (ID: ${m.id})</option>`).join("")}</select></label>
-          <label>Bộ <input id="tp-inf" type="number" value="${esc(tp.target_infantry)}" style="width:70px;"/></label>
-          <label>Kỵ <input id="tp-cav" type="number" value="${esc(tp.target_cavalry)}" style="width:70px;"/></label>
-          <label>Cung <input id="tp-arc" type="number" value="${esc(tp.target_archers)}" style="width:70px;"/></label>
+          <label>Bộ <input id="tp-inf" class="input-troops" type="number" value="${esc(tp.target_infantry)}"/></label>
+          <label>Kỵ <input id="tp-cav" class="input-troops" type="number" value="${esc(tp.target_cavalry)}"/></label>
+          <label>Cung <input id="tp-arc" class="input-troops" type="number" value="${esc(tp.target_archers)}"/></label>
           <button id="btn-tp-prov" class="btn-sm">⚔️ Biên chế ngay</button>
           <button id="btn-tgl-tp" class="btn-success btn-sm">▶️ Bắt đầu Thảo Phạt</button>
         </div>
@@ -2114,9 +2115,9 @@
               <label>Chiêu tấn công <select id="bm-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(bcfg.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
             </div>
             <div class="form-row">
-              <label>Bộ <input id="bm-inf" type="number" value="${esc(bcfg.target_infantry)}" style="width:65px;"/></label>
-              <label>Kỵ <input id="bm-cav" type="number" value="${esc(bcfg.target_cavalry)}" style="width:65px;"/></label>
-              <label>Cung <input id="bm-arc" type="number" value="${esc(bcfg.target_archers)}" style="width:65px;"/></label>
+              <label>Bộ <input id="bm-inf" class="input-troops" type="number" value="${esc(bcfg.target_infantry)}"/></label>
+              <label>Kỵ <input id="bm-cav" class="input-troops" type="number" value="${esc(bcfg.target_cavalry)}"/></label>
+              <label>Cung <input id="bm-arc" class="input-troops" type="number" value="${esc(bcfg.target_archers)}"/></label>
               <label><input id="bm-rec" type="checkbox" ${bcfg.auto_recruit ? "checked" : ""}/> Biên chế quân tự động</label>
               <label><input id="bm-even-troops" type="checkbox" ${bcfg.even_troops ? "checked" : ""}/> San đều quân</label>
               <label><input id="bm-mor" type="checkbox" ${bcfg.auto_morale ? "checked" : ""}/> Luyện sĩ khí tự động ≥</label>
@@ -2238,9 +2239,9 @@
           <button id="btn-gd-once" class="btn-sm">⚡ Chạy 1 Lượt</button>
         </div>
         <div class="form-row">
-          <label>Bộ <input id="gd-inf" type="number" value="${esc(gd.target_infantry)}" style="width:68px;"/></label>
-          <label>Kỵ <input id="gd-cav" type="number" value="${esc(gd.target_cavalry)}" style="width:68px;"/></label>
-          <label>Cung <input id="gd-arc" type="number" value="${esc(gd.target_archers)}" style="width:68px;"/></label>
+          <label>Bộ <input id="gd-inf" class="input-troops" type="number" value="${esc(gd.target_infantry)}"/></label>
+          <label>Kỵ <input id="gd-cav" class="input-troops" type="number" value="${esc(gd.target_cavalry)}"/></label>
+          <label>Cung <input id="gd-arc" class="input-troops" type="number" value="${esc(gd.target_archers)}"/></label>
           <button id="btn-gd-prov" class="btn-sm">⚔️ Biên chế ngay</button>
           <label><input id="gd-rec" type="checkbox" ${gd.auto_recruit ? "checked" : ""}/> Bù lính</label>
           <label><input id="gd-even-troops" type="checkbox" ${gd.even_troops ? "checked" : ""}/> San đều quân</label>
@@ -2481,10 +2482,10 @@
           ${selGen ? `
             <div style="font-size:16px;font-weight:700;color:var(--accent);">${esc(selGen.name)} (${esc(roleLabel(selGen))} Lv.${selGen.level})</div>
             <div style="color:var(--muted);font-size:12px;margin:4px 0 12px;">Sĩ khí: ${selGen.morale}/100 | Thể lực: ${selGen.stamina}/${selGen.stamina_max} | Trung thành: ${selGen.loyalty} | Mưu sĩ: ${esc(selGen.tactician_name || "-")}</div>
-            <div class="bar-row"><span>Bộ binh</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(((selGen.army?.infantry || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${(selGen.army?.infantry || 0).toLocaleString()}</strong></div>
-            <div class="bar-row"><span>Kỵ binh</span><div class="bar-track"><div class="bar-fill cav" style="width:${Math.round(((selGen.army?.cavalry || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${(selGen.army?.cavalry || 0).toLocaleString()}</strong></div>
-            <div class="bar-row"><span>Cung binh</span><div class="bar-track"><div class="bar-fill arc" style="width:${Math.round(((selGen.army?.archers || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${(selGen.army?.archers || 0).toLocaleString()}</strong></div>
-            <div style="margin-top:10px;color:var(--accent);font-weight:700;">Tổng quân: ${(selGen.army?.total || 0).toLocaleString()}</div>
+            <div class="bar-row"><span>Bộ binh</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(((selGen.army?.infantry || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${fmtArmyVal(selGen, "infantry", true)}</strong></div>
+            <div class="bar-row"><span>Kỵ binh</span><div class="bar-track"><div class="bar-fill cav" style="width:${Math.round(((selGen.army?.cavalry || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${fmtArmyVal(selGen, "cavalry", true)}</strong></div>
+            <div class="bar-row"><span>Cung binh</span><div class="bar-track"><div class="bar-fill arc" style="width:${Math.round(((selGen.army?.archers || 0) / maxArm) * 100)}%"></div></div><strong style="text-align:right;">${fmtArmyVal(selGen, "archers", true)}</strong></div>
+            <div style="margin-top:10px;color:var(--accent);font-weight:700;">${selGen.army == null && selGen.army_reliable === false ? "Tổng quân: Không đọc được (lỗi máy chủ)" : `Tổng quân:${selGen.army_reliable === false ? " (cũ)" : ""} ${fmtArmyVal(selGen, "total", true)}`}</div>
           ` : '<div style="color:var(--muted);">Chọn một tướng để xem.</div>'}
         </div>
       </div>
@@ -2510,8 +2511,7 @@
             <table><thead><tr><th>Chọn</th><th>Tên tướng</th><th>Căn cứ</th><th>Sĩ khí</th><th>Quân số</th><th>Chi tiết</th><th>Trạng thái</th></tr></thead>
             <tbody>${moFilteredGens.map((g) => {
               const bname = bases.find((b) => b.id === g.city_id)?.name || g.city_id;
-              const a = g.army || {};
-              return `<tr><td><input type="checkbox" class="mo-chk" data-gid="${g.id}" ${state.selectedMoraleGens.has(g.id) ? "checked" : ""}/></td><td>${esc(g.name)}</td><td>${esc(bname)}</td><td>${g.morale}/100</td><td>${(a.total || 0).toLocaleString()}</td><td>B:${a.infantry || 0} K:${a.cavalry || 0} C:${a.archers || 0}</td><td>${esc(snap.aux?.morale_gen_status?.[g.id] || "Chờ")}</td></tr>`;
+              return `<tr><td><input type="checkbox" class="mo-chk" data-gid="${g.id}" ${state.selectedMoraleGens.has(g.id) ? "checked" : ""}/></td><td>${esc(g.name)}</td><td>${esc(bname)}</td><td>${g.morale}/100</td><td>${fmtArmyVal(g, "total", true)}</td><td>B:${fmtArmyVal(g, "infantry")} K:${fmtArmyVal(g, "cavalry")} C:${fmtArmyVal(g, "archers")}</td><td>${esc(snap.aux?.morale_gen_status?.[g.id] || "Chờ")}</td></tr>`;
             }).join("")}</tbody></table>
           </div>
         </div>
@@ -2756,9 +2756,9 @@
       <div class="card">
         <div class="form-row">
           <label>Thành/Trại <select id="nt-city">${bases.map((b) => `<option value="${b.id}" ${b.id === cid ? "selected" : ""}>${esc(b.display_name)}</option>`).join("")}</select></label>
-          <label>Bộ <input id="nt-inf" type="number" value="${esc(nt.target_infantry)}" style="width:68px;"/></label>
-          <label>Kỵ <input id="nt-cav" type="number" value="${esc(nt.target_cavalry)}" style="width:68px;"/></label>
-          <label>Cung <input id="nt-arc" type="number" value="${esc(nt.target_archers)}" style="width:68px;"/></label>
+          <label>Bộ <input id="nt-inf" class="input-troops" type="number" value="${esc(nt.target_infantry)}"/></label>
+          <label>Kỵ <input id="nt-cav" class="input-troops" type="number" value="${esc(nt.target_cavalry)}"/></label>
+          <label>Cung <input id="nt-arc" class="input-troops" type="number" value="${esc(nt.target_archers)}"/></label>
           <button id="btn-tgl-nt" class="btn-success btn-sm">▶️ Bắt đầu Niên Thú</button>
           <span id="nt-status-lbl" class="pill">${esc(ntStatusText())}</span>
         </div>
@@ -3285,13 +3285,21 @@
     updateEnhanceAuxDom(snap.aux);
   }
 
+  function fmtArmyVal(g, field, locale = false) {
+    const reliable = g.army_reliable !== false;
+    if (g.army == null) return reliable ? "-" : "?";
+    const val = Number(g.army[field] ?? 0);
+    const s = locale ? val.toLocaleString() : String(val);
+    return reliable ? s : `${s}?`;
+  }
+
   function renderGeneralSelectTable(gens, selectedIds, clsPrefix) {
     const sel = new Set((selectedIds || []).map(Number));
     return `<table><thead><tr><th>Chọn</th><th>Võ tướng</th><th>Cấp</th><th>Thể lực</th><th>Sĩ khí</th><th>Bộ</th><th>Kỵ</th><th>Cung</th><th>Tổng</th></tr></thead>
       <tbody>${gens.map((g) => `<tr>
         <td><input type="checkbox" class="${clsPrefix}-chk" data-gid="${g.id}" ${sel.has(g.id) ? "checked" : ""}/></td>
         <td>${esc(g.name)}</td><td>${g.level}</td><td>${g.stamina}/${g.stamina_max}</td><td>${g.morale}</td>
-        <td>${g.army?.infantry ?? 0}</td><td>${g.army?.cavalry ?? 0}</td><td>${g.army?.archers ?? 0}</td><td>${g.army?.total ?? 0}</td>
+        <td>${fmtArmyVal(g, "infantry")}</td><td>${fmtArmyVal(g, "cavalry")}</td><td>${fmtArmyVal(g, "archers")}</td><td>${fmtArmyVal(g, "total")}</td>
       </tr>`).join("")}</tbody></table>`;
   }
 

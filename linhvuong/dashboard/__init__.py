@@ -48,7 +48,7 @@ from ..notifications import (
     reset_equipment_shortage_alerts,
 )
 from ..profile import BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
-from ..roster import Army, City, General, Roster, fetch_roster
+from ..roster import Army, City, General, Roster, fetch_roster, preserve_stale_armies
 from ..tasks.base import CaptchaRequired
 from ..tasks.building import BuildingPlan, BuildingTask
 from ..tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
@@ -794,6 +794,10 @@ class Dashboard(
     def _fetch_roster_thread(self):
         try:
             roster = fetch_roster(self.gateway)
+            if not getattr(roster, "has_reliable_generals", lambda: True)():
+                raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+            if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
+                raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
             self.after(0, self._loaded, roster)
         except Exception as e:
             self.after(0, self._load_failed, str(e))
@@ -1027,8 +1031,13 @@ class Dashboard(
 
     def _apply_loaded_roster(self, roster: Roster) -> bool:
         had_loaded_profile_cities = bool(getattr(self, "_loaded_profile_city_names", None))
+        preserve_stale_armies(getattr(self, "roster", None), roster)
         self.roster = roster
-        sync_changed = self._sync_state_with_roster(roster) if hasattr(self, "_sync_state_with_roster") else False
+        sync_changed = (
+            self._sync_state_with_roster(roster)
+            if (hasattr(self, "_sync_state_with_roster") and getattr(roster, "has_reliable_bases", lambda: True)())
+            else False
+        )
         # Tab 1: Thành & Doanh trại
         self.city_tree.delete(*self.city_tree.get_children())
         for base in roster.bases:

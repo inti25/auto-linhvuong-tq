@@ -529,15 +529,16 @@ class BattleEngine:
         return res if isinstance(res, dict) else {"ret": -1}
 
     def get_general_military_info(self, general_id: int, city_id: int = 0) -> Optional[dict]:
-        """Lấy thông tin cấu hình tác chiến của võ tướng từ Common.ashx?id=12."""
-        data = self._post_gateway(
-            "Common.ashx",
-            12,
-            {"lGeneralID": str(general_id), "lCityID": str(city_id), "_": ""},
-            referer_path="/",
-        )
-        if data and data.get("ret") == 0:
-            return data
+        """Lấy thông tin cấu hình tác chiến của võ tướng từ Common.ashx?id=12 (tối đa 3 lần thử)."""
+        payload = {"lGeneralID": str(general_id), "lCityID": str(city_id), "_": ""}
+        for attempt in range(3):
+            data = self._post_gateway("Common.ashx", 12, payload, referer_path="/")
+            if isinstance(data, dict) and data.get("ret") == 0:
+                return data
+            if isinstance(data, dict) and data.get("ret") in (110, 73):
+                return None
+            if attempt < 2:
+                time.sleep(0.2)
         return None
 
     def change_formation(
@@ -588,29 +589,22 @@ class BattleEngine:
         plan = self._general_plan_cache.get(our.general_id)
         if plan is None:
             info = self.get_general_military_info(our.general_id, city_id=our.city_id or 0)
-            if info:
-                r_att = int(info.get("ratio_attack", 100) or 0)
-                r_pk = int(info.get("ratio_PK", 0) or 0)
-                r_stra = int(info.get("ratio_stratagem", 0) or 0)
-                w_loss = int(info.get("withdraw_loss", 0) or 0)
-                w_morale = int(info.get("withdraw_morale", 0) or 0)
-                if r_att + r_pk + r_stra != 100:
-                    r_att, r_pk, r_stra = 100, 0, 0
-                plan = {
-                    "ratio_attack": r_att,
-                    "ratio_pk": r_pk,
-                    "ratio_stra": r_stra,
-                    "withdraw_loss": w_loss,
-                    "withdraw_morale": w_morale,
-                }
-            else:
-                plan = {
-                    "ratio_attack": 100,
-                    "ratio_pk": 0,
-                    "ratio_stra": 0,
-                    "withdraw_loss": 0,
-                    "withdraw_morale": 0,
-                }
+            if not info:
+                return False
+            r_att = int(info.get("ratio_attack", 100) or 0)
+            r_pk = int(info.get("ratio_PK", 0) or 0)
+            r_stra = int(info.get("ratio_stratagem", 0) or 0)
+            w_loss = int(info.get("withdraw_loss", 0) or 0)
+            w_morale = int(info.get("withdraw_morale", 0) or 0)
+            if r_att + r_pk + r_stra != 100:
+                r_att, r_pk, r_stra = 100, 0, 0
+            plan = {
+                "ratio_attack": r_att,
+                "ratio_pk": r_pk,
+                "ratio_stra": r_stra,
+                "withdraw_loss": w_loss,
+                "withdraw_morale": w_morale,
+            }
             self._general_plan_cache[our.general_id] = plan
 
         return self.change_formation(

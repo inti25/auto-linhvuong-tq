@@ -24,6 +24,7 @@ from .shared import (
     FG,
     MultiSelectDropdown,
     apply_action_mode_widgets,
+    format_army_cells,
     resolve_dashboard_symbol,
     sync_action_mode_from_combo,
 )
@@ -942,11 +943,7 @@ class BinhManMixin:
             for g in self.roster.generals_of(base.id):
                 if g.role != "vo":
                     continue
-                army = self.roster.army_of(g.id)
-                inf = army.infantry if army else 0
-                cav = army.cavalry if army else 0
-                arc = army.archers if army else 0
-                total = army.total if army else 0
+                inf, cav, arc, total = format_army_cells(self.roster, g.id, base.id)
                 if pending is not None:
                     checked = "☑" if g.id in pending else "☐"
                 elif cfg.generals is not None:
@@ -1347,6 +1344,9 @@ class BinhManMixin:
                             include_civil=False,
                             include_cities=False,
                         )
+                        if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
+                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                            return
                         city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                     trainer = trainer_cls(self.gateway)
 
@@ -1427,6 +1427,9 @@ class BinhManMixin:
                         if troops_added
                         else fresh_roster
                     )
+                    if troops_added and not getattr(rechecked, "has_reliable_armies", lambda _b: True)(camp_id):
+                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc lại được quân số từ máy chủ (Common.ashx?id=76), bỏ qua điều về Thành mẹ.")
+                        return
                     rechecked_armies = (
                         {gid: rechecked.army_of(gid) for gid in sel_gens}
                         if troops_added
@@ -1470,6 +1473,9 @@ class BinhManMixin:
                             include_civil=False,
                             include_cities=False,
                         )
+                        if not getattr(camp_roster, "has_reliable_armies", lambda _b: True)(camp_id):
+                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                            return
                     camp_gens = {g.id: g for g in camp_roster.generals_of(camp_id) if g.role == "vo"}
                     trainer = trainer_cls(self.gateway)
 

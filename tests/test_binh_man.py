@@ -29,7 +29,8 @@ class FakeServer:
         self.calls.append((key, dict(data or {})))
         if key == "Map.ashx?id=6":
             return Resp(self.map_views.get(int(data["mid"]), {"npc_tent": []}))
-        handler = self.handlers.get(key, {"ret": 0})
+        default_payload = {"ret": 0, "list": []} if key == "Common.ashx?id=32" else {"ret": 0}
+        handler = self.handlers.get(key, default_payload)
         if callable(handler):
             return Resp(handler())
         if isinstance(handler, list):
@@ -235,6 +236,7 @@ def test_binh_man_mode_city_recovers_locally_in_city_without_transit():
     # Chế độ 2: Dưới ngưỡng an toàn, trị thương & mua lính tại chỗ, KHÔNG gọi OPT.ashx?id=50
     server = FakeServer(
         handlers={
+            "Common.ashx?id=76": {"ret": 0, "list": []},
             "OPT.ashx?id=31": {"ret": 0},
             "OPT.ashx?id=41": {"ret": 0},
             "OPT.ashx?id=6": {"ret": 0},
@@ -658,7 +660,7 @@ def test_binh_man_nearest_base_priority_in_multi_base():
         },
         handlers={
             "OPT.ashx?id=53": {"ret": 0},
-            "Common.ashx?id=32": {"generals": [{"id": 1, "status": 0}, {"id": 2, "status": 0}]},
+            "Common.ashx?id=32": {"ret": 0, "list": [[100, "A", 0, 0, [[1, "G1", "", 2, 0, 0]]], [200, "B", 8, 0, [[2, "G2", "", 2, 0, 0]]]]},
         },
     )
     ctx_a, alerts_a = ctx_for(server, locks=shared_locks)

@@ -10,7 +10,7 @@ Nguồn:
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
-from .gateway import GatewayClient
+from .gateway import GatewayClient, call_read_api
 
 
 @dataclass(frozen=True)
@@ -76,6 +76,7 @@ class General:
     stat2: int = 0
     stat3: int = 0
     skill_point: int = 0  # Điểm Tiềm Năng còn lại chưa phân bổ
+    morale_reliable: bool = True
 
     @property
     def is_idle(self) -> bool:
@@ -137,12 +138,24 @@ class Roster:
     camps: list[City] = field(default_factory=list)
     _generals: dict[int, list[General]] = field(default_factory=dict)
     _armies: dict[int, Army] = field(default_factory=dict)
+    _stale_armies: dict[int, Army] = field(default_factory=dict)
     _upgrading_time: dict[int, int] = field(default_factory=dict)
     _army_fetch_failed_bases: set[int] = field(default_factory=set)
+    _generals_fetch_failed: bool = False
+    _cities_fetch_failed: bool = False
+    _camps_fetch_failed: bool = False
 
     def has_reliable_armies(self, base_id: int) -> bool:
-        """Trả về True nếu dữ liệu quân số (Common.ashx?id=76) của căn cứ đã được đọc thành công."""
-        return int(base_id) not in self._army_fetch_failed_bases
+        """Trả về True nếu dữ liệu quân số (Common.ashx?id=76) và tướng của căn cứ đã đọc thành công."""
+        return (not self._generals_fetch_failed) and (int(base_id) not in self._army_fetch_failed_bases)
+
+    def has_reliable_bases(self) -> bool:
+        """Trả về True nếu danh sách Thành, Doanh trại và Tướng đều đọc thành công."""
+        return (
+            not self._cities_fetch_failed
+            and not self._camps_fetch_failed
+            and not self._generals_fetch_failed
+        )
 
     @property
     def bases(self) -> list[City]:
@@ -169,6 +182,16 @@ class Roster:
 
     def army_of(self, general_id: int) -> Optional[Army]:
         return self._armies.get(general_id)
+
+    def display_army_of(self, general_id: int, base_id: Optional[int] = None) -> tuple[Optional[Army], bool]:
+        """Trả về (Army|None, is_reliable) phục vụ hiển thị UI/Web mà không ghi nhận lỗi là 0."""
+        if general_id in self._armies:
+            return self._armies[general_id], True
+        if general_id in self._stale_armies:
+            return self._stale_armies[general_id], False
+        if base_id is not None and not self.has_reliable_armies(base_id):
+            return None, False
+        return None, True
 
     def upgrading_time_of(self, general_id: int) -> int:
         return self._upgrading_time.get(general_id, 0)
@@ -242,34 +265,52 @@ def fetch_roster(
 
     if include_cities:
         # 1. Lấy danh sách Thành chính từ Common.ashx?id=29
-        resp = gateway.call("Common.ashx", 29, {}) or {}
-        for c in resp.get("city", []):
-            cid = int(c[0])
-            cities_map[cid] = City(id=cid, name=str(c[1]), type="Thành")
-        roster.cities = list(cities_map.values())
+        resp = call_read_api(
+            gateway,
+            "Common.ashx",
+            29,
+            {},
+            validator=lambda r: isinstance(r.get("city"), list),
+        )
+        if resp is None:
+            roster._cities_fetch_failed = True
+        else:
+            for c in resp.get("city", []):
+                cid = int(c[0])
+                cities_map[cid] = City(id=cid, name=str(c[1]), type="Thành")
+            roster.cities = list(cities_map.values())
 
         # 2. Bổ sung Doanh trại và tọa độ từ City.ashx?id=7 nếu có
-        resp_c7 = gateway.call("City.ashx", 7, {"_": ""}) or {}
-        infos = resp_c7.get("infos") or resp_c7.get("citys", [])
-        if isinstance(infos, list):
-            for item in infos:
-                if isinstance(item, list) and len(item) > 7:
-                    cid = int(item[1])
-                    cname = str(item[2])
-                    cx = int(item[4])
-                    cy = int(item[5])
-                    clevel = int(item[7])
-                    ctype_val = int(item[8]) if len(item) > 8 else 1
-                    is_camp = ctype_val not in (1, 2, 3, 4)
-                    if is_camp:
-                        camps_map[cid] = City(
-                            id=cid, name=cname, type="Doanh trại", pos_x=cx, pos_y=cy, level=clevel
-                        )
-                    elif cid in cities_map:
-                        cities_map[cid] = City(
-                            id=cid, name=cname, type="Thành", pos_x=cx, pos_y=cy, level=clevel
-                        )
-            roster.cities = list(cities_map.values())
+        resp_c7 = call_read_api(
+            gateway,
+            "City.ashx",
+            7,
+            {"_": ""},
+            validator=lambda r: isinstance(r.get("infos") if "infos" in r else r.get("citys"), list),
+        )
+        if resp_c7 is None:
+            roster._camps_fetch_failed = True
+        else:
+            infos = resp_c7.get("infos") or resp_c7.get("citys", [])
+            if isinstance(infos, list):
+                for item in infos:
+                    if isinstance(item, list) and len(item) > 7:
+                        cid = int(item[1])
+                        cname = str(item[2])
+                        cx = int(item[4])
+                        cy = int(item[5])
+                        clevel = int(item[7])
+                        ctype_val = int(item[8]) if len(item) > 8 else 1
+                        is_camp = ctype_val not in (1, 2, 3, 4)
+                        if is_camp:
+                            camps_map[cid] = City(
+                                id=cid, name=cname, type="Doanh trại", pos_x=cx, pos_y=cy, level=clevel
+                            )
+                        elif cid in cities_map:
+                            cities_map[cid] = City(
+                                id=cid, name=cname, type="Thành", pos_x=cx, pos_y=cy, level=clevel
+                            )
+                roster.cities = list(cities_map.values())
 
     # 3. Quét danh sách Văn quan (type=1, tùy chọn) và Võ tướng (type=2) từ Common.ashx?id=32
     raw_generals_by_cid: dict[int, list[tuple[int, list]]] = {}
@@ -278,7 +319,16 @@ def fetch_roster(
     types_to_fetch = (1, 2) if include_civil else (2,)
 
     for type_ in types_to_fetch:
-        resp = gateway.call("Common.ashx", 32, {"type": str(type_)}) or {}
+        resp = call_read_api(
+            gateway,
+            "Common.ashx",
+            32,
+            {"type": str(type_)},
+            validator=lambda r: isinstance(r.get("list"), list),
+        )
+        if resp is None:
+            roster._generals_fetch_failed = True
+            continue
         for entry in resp.get("list", []):
             cid = int(entry[0])
             cname = str(entry[1])
@@ -318,16 +368,14 @@ def fetch_roster(
         bases_to_query = [b for b in all_bases if not martial_cids or b.id in martial_cids or b.is_camp]
 
     for base in bases_to_query:
-        resp = gateway.call("Common.ashx", 76, {"cid": str(base.id)})
-        if not isinstance(resp, dict):
-            roster._army_fetch_failed_bases.add(int(base.id))
-            continue
-        ret76 = resp.get("ret", 0)
-        if ret76 in (110, 73):
-            from .tasks.base import CaptchaRequired
-
-            raise CaptchaRequired()
-        if ret76 != 0:
+        resp = call_read_api(
+            gateway,
+            "Common.ashx",
+            76,
+            {"cid": str(base.id)},
+            validator=lambda r: isinstance(r.get("list"), list),
+        )
+        if resp is None:
             roster._army_fetch_failed_bases.add(int(base.id))
             continue
         for entry in resp.get("list", []):
@@ -351,12 +399,14 @@ def fetch_roster(
 
     # 5. Khởi tạo đối tượng General hoàn chỉnh
     for cid, glist in raw_generals_by_cid.items():
+        base_army_ok = (not roster._generals_fetch_failed) and (int(cid) not in roster._army_fetch_failed_bases)
         for type_, g in glist:
             gid = int(g[0])
             loyalty_val = int(g[7]) if len(g) > 7 else 100
             morale_val = morale_map.get(gid, loyalty_val)
+            morale_reliable = (type_ != 2) or (gid in morale_map) or base_army_ok
             # Nếu là võ tướng mà chưa có trong API 76 (và API 76 đọc thành công), khởi tạo Army(0, 0, 0)
-            if type_ == 2 and gid not in roster._armies and int(cid) not in roster._army_fetch_failed_bases:
+            if type_ == 2 and gid not in roster._armies and base_army_ok:
                 roster._armies[gid] = Army(0, 0, 0)
             tac_id, tac_name = tactician_map.get(gid, (0, ""))
 
@@ -379,9 +429,26 @@ def fetch_roster(
                     stat2=int(g[11]) if len(g) > 11 else 0,
                     stat3=int(g[12]) if len(g) > 12 else 0,
                     skill_point=int(g[14]) if len(g) > 14 else 0,
+                    morale_reliable=morale_reliable,
                 )
             )
 
     roster.cities = list(cities_map.values())
     roster.camps = list(camps_map.values())
     return roster
+
+
+def preserve_stale_armies(old_roster: Optional[Roster], new_roster: Roster) -> None:
+    """Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi Common.ashx?id=76 (chỉ dùng hiển thị UI/Web)."""
+    if old_roster is None:
+        return
+    failed_bases = getattr(new_roster, "_army_fetch_failed_bases", None)
+    if not failed_bases:
+        return
+    old_armies = getattr(old_roster, "_armies", {})
+    old_stale = getattr(old_roster, "_stale_armies", {})
+    for failed_bid in failed_bases:
+        for g in new_roster.generals_of(failed_bid):
+            prev_army = old_armies.get(g.id) or old_stale.get(g.id)
+            if prev_army is not None:
+                new_roster._stale_armies[g.id] = prev_army

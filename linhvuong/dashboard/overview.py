@@ -291,19 +291,31 @@ class OverviewMixin:
         if g.role == "vo":
             info_parts.append(f"Mưu sĩ: {g.tactician_name or 'Chưa có'}")
         self.info_var.set("  •  ".join(info_parts))
-        army = self.roster.army_of(g.id)
+        disp_fn = getattr(self.roster, "display_army_of", None)
+        if callable(disp_fn):
+            sel_base_id = None
+            base_sel = self.city_tree.selection() if hasattr(self, "city_tree") else ()
+            if base_sel:
+                try:
+                    sel_base_id = int(base_sel[0])
+                except (ValueError, TypeError):
+                    sel_base_id = None
+            army, army_reliable = disp_fn(g.id, sel_base_id)
+        else:
+            army = self.roster.army_of(g.id)
+            army_reliable = True
         if army is None:
-            self.total_var.set("Không có biên chế quân")
+            self.total_var.set("Không đọc được quân số (lỗi máy chủ)" if not army_reliable else "Không có biên chế quân")
             for bar, val in self.bars.values():
                 bar.configure(value=0)
-                val.set("-")
+                val.set("?" if not army_reliable else "-")
             return
         top = max(army.infantry, army.cavalry, army.archers, 1)
         for key, (bar, val) in self.bars.items():
             n = getattr(army, key)
             bar.configure(maximum=top, value=n)
-            val.set(str(n))
-        self.total_var.set(f"Tổng quân: {army.total}")
+            val.set(str(n) if army_reliable else f"{n}?")
+        self.total_var.set(f"Tổng quân: {army.total}" if army_reliable else f"Tổng quân (cũ): {army.total}?")
 
     # -------------------------------------------------------------------------
     # BAN THƯỞNG TOÀN BỘ VĂN QUAN & VÕ TƯỚNG

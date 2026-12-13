@@ -29,7 +29,7 @@ from ..armament import (
     find_general_base,
     set_general_armament,
 )
-from ..gateway import GatewayClient
+from ..gateway import GatewayClient, call_read_api
 from ..roster import Roster
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .crafting import WEAPONS_DATA
@@ -130,9 +130,17 @@ class LogisticsTask:
 
     def get_city_weapon_stocks(self, city_id: int) -> list[dict]:
         """Lấy danh sách Quân giới hiện có trong kho Thành qua Common.ashx?id=16."""
-        resp = self.gateway.call("Common.ashx", 16, {"tid": str(int(city_id)), "_": ""}) or {}
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        resp = call_read_api(
+            self.gateway,
+            "Common.ashx",
+            16,
+            {"tid": str(int(city_id)), "_": ""},
+            validator=lambda r: isinstance(r.get("list"), list),
+        )
+        if resp is None:
+            raise RuntimeError(
+                f"Không đọc được tồn kho quân giới từ máy chủ (Common.ashx?id=16) tại Thành {city_id}."
+            )
 
         items: list[dict] = []
         for item in resp.get("list", []):
@@ -218,9 +226,16 @@ class LogisticsTask:
 
     def comfort_city_if_needed(self, city_id: int) -> bool:
         """Kiểm tra và An Dân nếu sĩ khí thành tụt xuống dưới 90%."""
-        resp = self.gateway.call("City.ashx", 6, {"tid": str(city_id), "_": ""}) or {}
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        resp = call_read_api(
+            self.gateway,
+            "City.ashx",
+            6,
+            {"tid": str(city_id), "_": ""},
+            validator=lambda r: isinstance(r.get("data"), dict),
+        )
+        if resp is None:
+            self.notify(f"⚠️ Không đọc được trạng thái Thành {city_id} (City.ashx?id=6), bỏ qua An Dân.")
+            return False
 
         data = resp.get("data", {}) if isinstance(resp.get("data"), dict) else {}
         morale = _to_int(data.get("morale", 100), 100)
@@ -258,7 +273,11 @@ class LogisticsTask:
 
         transferred_count = 0
         for order in self.transfer_orders:
-            stock = self.get_garrison_troops(order.from_city_id)
+            try:
+                stock = self.get_garrison_troops(order.from_city_id)
+            except RuntimeError as exc:
+                self.notify(f"❌ {exc}")
+                break
             available = stock.get(order.army_id, 0)
             if available < order.amount:
                 wname = get_transfer_weapon_name(order.army_id)
@@ -344,10 +363,15 @@ class ArmyWeaponTransferTask:
         return ret == RET_OK, ret
 
     def get_incoming_move_duration(self, target_city_id: int, general_ids: list[int]) -> int:
-        """Lấy thời gian di chuyển còn lại (giây) từ Common.ashx?id=40 (`come`)."""
-        resp = self.gateway.call("Common.ashx", 40, {"tid": str(int(target_city_id)), "_": ""}) or {}
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        """Lấy thời gian di chuyển còn lại (giây) từ Common.ashx?id=40 (`come`). Trả -1 nếu lỗi."""
+        resp = call_read_api(
+            self.gateway,
+            "Common.ashx",
+            40,
+            {"tid": str(int(target_city_id)), "_": ""},
+        )
+        if resp is None:
+            return -1
 
         wanted = {int(g) for g in general_ids if g}
         max_duration = 0
@@ -397,7 +421,12 @@ class ArmyWeaponTransferTask:
             if stop_event.is_set():
                 return False
             rem = self.get_incoming_move_duration(target_city_id, general_ids)
-            if rem <= 0:
+            if rem < 0:
+                self.notify(
+                    f"⚠️ [Quân đội] Không đọc được trạng thái hành quân tới Thành {target_city_id} (Common.ashx?id=40), dừng chờ."
+                )
+                return False
+            if rem == 0:
                 return True
             wait_sec = rem + 2 if not notified_wait else min(rem + 1, 15)
             msg = f"⏳ [Quân đội] Đang hành quân {direction_label}Thành {target_city_id} ({wait_sec}s)..."
@@ -475,7 +504,11 @@ class ArmyWeaponTransferTask:
             if status_cb:
                 status_cb(f"Vòng #{round_no}: Kiểm tra kho & tướng...")
 
-            stock = logistics_helper.get_garrison_troops(from_city_id)
+            try:
+                stock = logistics_helper.get_garrison_troops(from_city_id)
+            except RuntimeError as exc:
+                self.notify(f"❌ [Quân đội] {exc}")
+                return f"stopped_error:{total_transferred}"
             available = stock.get(int(weapon_id), 0)
             if available <= 0:
                 self.notify(

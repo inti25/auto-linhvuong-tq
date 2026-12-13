@@ -174,9 +174,12 @@ class BinhMan:
                     if self.stamina_threshold > 0 and stamina_pct < self.stamina_threshold:
                         return True, roster
                     if self.army_threshold > 0 and self.target_army and self.target_army.total > 0:
+                        if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
+                            continue
                         army = roster.army_of(gid)
-                        army_tot = army.total if army else 0
-                        army_pct = (army_tot / self.target_army.total) * 100.0
+                        if army is None:
+                            continue
+                        army_pct = (army.total / self.target_army.total) * 100.0
                         if army_pct < self.army_threshold:
                             return True, roster
             except Exception:
@@ -194,7 +197,9 @@ class BinhMan:
     def check_generals_idle(self) -> bool:
         """Kiểm tra toàn bộ võ tướng có đang rảnh rỗi (status == 0) hay không."""
         statuses = inspect_general_statuses(self.ctx.gateway, self.generals)
-        return all(st == 0 for st in statuses.values())
+        if statuses is None:
+            return False
+        return all(statuses.get(int(gid), -1) == 0 for gid in self.generals)
 
     def _track_active_battle(self) -> Optional[BattleReport]:
         """Tự động dò chiến trường thế giới đang diễn ra (hoặc đang hành quân tới) và vào điều khiển."""
@@ -316,12 +321,18 @@ class BinhMan:
                         return "waiting_stamina"
 
         if self.army_threshold > 0 and self.target_army and self.target_army.total > 0:
+            if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
+                if self.ctx.notify:
+                    self.ctx.notify("⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), chờ chu kỳ sau...")
+                return "waiting_troops"
             for gid in self.generals:
                 g = gens.get(gid)
                 if not g:
                     continue
                 army = army_overrides[gid] if (army_overrides and gid in army_overrides) else roster.army_of(gid)
-                cur_total = (army.total if army else 0) + added_map.get(gid, 0)
+                if army is None:
+                    return "waiting_troops"
+                cur_total = army.total + added_map.get(gid, 0)
                 army_pct = (cur_total / self.target_army.total) * 100.0
                 if army_pct < self.army_threshold:
                     if self.ctx.notify:
@@ -439,12 +450,12 @@ class BinhMan:
             except Exception:
                 roster = None
 
-        if roster is not None and not getattr(roster, "has_reliable_armies", lambda _b: True)(cid):
-            if self.ctx.notify:
-                self.ctx.notify(
-                    "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
-                )
-            return
+            if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(cid):
+                if self.ctx.notify:
+                    self.ctx.notify(
+                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
+                    )
+                return
 
         for gid in self.generals:
             self.provisioner.heal_general(cid, gid)
@@ -533,6 +544,10 @@ class BinhMan:
         # 1. Kiểm tra tướng rảnh rỗi (Idle Check) trước khi thao tác biên chế/sĩ khí/thể lực
         if self.check_idle and (self.city_id or self.camp_id):
             statuses = inspect_general_statuses(self.ctx.gateway, self.generals)
+            if statuses is None:
+                if self.ctx.notify:
+                    self.ctx.notify("⚠️ Không đọc được trạng thái võ tướng (Common.ashx?id=32), chờ chu kỳ sau...")
+                return "generals_busy"
             if any(st != 0 for st in statuses.values()):
                 if any(st in WORLD_ACTIVE_STATUSES for st in statuses.values()):
                     report = self._track_active_battle()
@@ -583,7 +598,7 @@ class BinhMan:
                     )
 
                 if needs_army_prep:
-                    if roster is not None and not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
+                    if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
                         if self.ctx.notify:
                             self.ctx.notify(
                                 "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế chu kỳ này để tránh biên chế vượt định mức."
@@ -661,7 +676,9 @@ class BinhMan:
                             if gid not in base_gens:
                                 continue
                             army = current_armies.get(gid)
-                            cur_total = (army.total if army else 0) + added_troops.get(gid, 0)
+                            if army is None:
+                                continue
+                            cur_total = army.total + added_troops.get(gid, 0)
                             if (cur_total / self.target_army.total) * 100.0 < self.army_threshold:
                                 needs_camp_army_retreat = True
                                 break

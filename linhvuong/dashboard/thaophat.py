@@ -13,7 +13,7 @@ from ..tasks.thao_phat import (
     ThaoPhatAutoRunner,
     ThaoPhatExecutor,
 )
-from .shared import BG, CARD, FG, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
 
 
 class ThaoPhatMixin:
@@ -218,11 +218,7 @@ class ThaoPhatMixin:
         for g in self.roster.generals_of(base.id):
             if g.role != "vo":
                 continue
-            army = self.roster.army_of(g.id)
-            inf = army.infantry if army else 0
-            cav = army.cavalry if army else 0
-            arc = army.archers if army else 0
-            total = army.total if army else 0
+            inf, cav, arc, total = format_army_cells(self.roster, g.id, base.id)
             sym = "☑" if (apply_pending and g.id in pending_gens) else "☐"
             self.tp_gen_tree.insert(
                 "",
@@ -272,20 +268,43 @@ class ThaoPhatMixin:
             self.after(0, self._append_tp_log, f"   Mục tiêu: Bộ={inf}, Kỵ={cav}, Cung={arc} | Tự động chiêu mộ tân binh: {'Bật' if auto_recruit else 'Tắt'}")
             executor = getattr(self, "tp_executor", None) or ThaoPhatExecutor(self.gateway)
             try:
+                fresh_roster = fetch_roster_fn(
+                    self.gateway,
+                    only_base_ids=[city_id],
+                    include_civil=False,
+                    include_cities=False,
+                )
+                if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
+                    self.after(
+                        0,
+                        self._append_tp_log,
+                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                    )
+                    return
                 if auto_recruit:
-                    fresh_roster = fetch_roster_fn(self.gateway)
                     total_needed = 0
                     for gid in sel_gens:
                         cur_army = fresh_roster.army_of(gid)
-                        cur_inf = cur_army.infantry if cur_army else 0
-                        cur_cav = cur_army.cavalry if cur_army else 0
-                        cur_arc = cur_army.archers if cur_army else 0
-                        total_needed += max(0, target_army.infantry - cur_inf)
-                        total_needed += max(0, target_army.cavalry - cur_cav)
-                        total_needed += max(0, target_army.archers - cur_arc)
+                        if cur_army is None:
+                            self.after(
+                                0,
+                                self._append_tp_log,
+                                f"⚠️ Không có dữ liệu quân số tin cậy cho tướng #{gid}, bỏ qua biên chế.",
+                            )
+                            return
+                        total_needed += max(0, target_army.infantry - cur_army.infantry)
+                        total_needed += max(0, target_army.cavalry - cur_army.cavalry)
+                        total_needed += max(0, target_army.archers - cur_army.archers)
                     if total_needed > 0:
                         avail = executor.check_recruits(city_id)
-                        if avail is not None and avail < total_needed:
+                        if avail is None:
+                            self.after(
+                                0,
+                                self._append_tp_log,
+                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                            )
+                            return
+                        if avail < total_needed:
                             missing = total_needed - avail
                             self.after(0, self._append_tp_log, f"📦 [Tân binh] Kho có {avail}/{total_needed}, tự động chiêu mộ thêm {missing} tân binh...")
                             b_succ, b_ret = executor.buy_recruits(city_id, missing)
@@ -295,7 +314,6 @@ class ThaoPhatMixin:
                                 err_desc = ERROR_MESSAGES.get(b_ret, f"Mã lỗi: {b_ret}")
                                 self.after(0, self._append_tp_log, f"   [Chiêu mộ] ⚠️ Chiêu mộ thất bại ({err_desc})")
 
-                fresh_roster = fetch_roster_fn(self.gateway)
                 city_gens = {g.id: g for g in fresh_roster.generals_of(city_id)}
                 for gid in sel_gens:
                     g = city_gens.get(gid)

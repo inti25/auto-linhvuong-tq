@@ -466,3 +466,32 @@ def test_nien_thu_task_speeds_up_return_when_expedition_returning_and_avoids_ove
     assert res == "expedition_busy:returning"
     assert not any(ep == "OPT.ashx?id=162" for ep, _ in server.calls)
     assert any(ep == "OPT.ashx?id=167" for ep, _ in server.calls)
+
+
+def test_nien_thu_skips_attack_when_c76_fails():
+    from linhvuong.troops import TargetArmy
+
+    def handler(ep, data):
+        if ep == "Common.ashx?id=126":
+            return {"ret": 0, "list": [[3101, 712, 0, "年兽"]]} if data["lStatID"] == "5" else {"ret": 0, "list": []}
+        if ep == "Common.ashx?id=127":
+            return {"ret": 0, "infos": [0] * 14}
+        if ep == "Common.ashx?id=32":
+            return {"ret": 0, "list": [[21936, "T", 0, 0, [[102, "G2", "", 2, 0, 0, 10, 100, 100, 100]]]]}
+        if ep == "Common.ashx?id=76":
+            return {"ret": 1}
+        raise AssertionError(f"Unexpected {ep}")
+
+    ctx, server, logs = _make_ctx(handler)
+    task = NienThuTask(
+        ctx=ctx,
+        general_ids=[102],
+        city_id=21936,
+        target_army=TargetArmy(infantry=1000),
+        use_world_chat=False,
+        now_fn=lambda: datetime(2026, 11, 14, 9, 0, 1),
+        sleep_fn=lambda s: None,
+    )
+    assert task.run_step() == "waiting_troops"
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=162") for ep, _ in server.calls)
+    assert any("Common.ashx?id=76" in m for m in logs)

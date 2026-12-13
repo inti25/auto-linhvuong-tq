@@ -30,7 +30,7 @@ from ..tasks.logistics import (
     LogisticsTask as _DefaultLogisticsTask,
     get_transfer_weapon_name,
 )
-from .shared import BG, CARD, FG, MUTED, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, MUTED, format_army_cells, resolve_dashboard_symbol
 
 logger = logging.getLogger("linhvuong.dashboard")
 
@@ -1701,10 +1701,10 @@ class InternalAuxMixin:
                     continue
                 seen_gids.add(g.id)
                 chk = "☑" if g.id in self._army_xfer_selected_gids else "☐"
-                army = self.roster.army_of(g.id)
-                troops = army.total if army else 0
+                _, _, _, total_cell = format_army_cells(self.roster, g.id, b.id)
+                troops_text = f"{total_cell:,}" if isinstance(total_cell, int) else str(total_cell)
                 self.army_xfer_gen_tree.insert(
-                    "", "end", iid=str(g.id), text=g.name, values=(chk, b.name, f"{troops:,}")
+                    "", "end", iid=str(g.id), text=g.name, values=(chk, b.name, troops_text)
                 )
 
     def _on_army_xfer_gen_click(self, event):

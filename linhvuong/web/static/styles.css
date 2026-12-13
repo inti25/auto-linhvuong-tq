@@ -49,6 +49,11 @@ input, select, textarea {
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--accent); }
+input.input-troops {
+  width: 110px;
+  min-width: 100px;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Layout */
 .app-shell { display: flex; height: 100vh; overflow: hidden; }

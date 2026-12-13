@@ -9,7 +9,7 @@ from ..tasks.base import TaskContext
 from ..tasks.nien_thu import NienThuTask
 from ..tasks.thao_phat import TargetArmy
 from ..world_chat import NienThuAnnouncement, STATE_VI_NAMES
-from .shared import ACCENT, BG, CARD, FG, resolve_dashboard_symbol
+from .shared import ACCENT, BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
 
 
 class NienThuMixin:
@@ -172,11 +172,7 @@ class NienThuMixin:
         for g in self.roster.generals_of(base.id):
             if g.role != "vo":
                 continue
-            army = self.roster.army_of(g.id)
-            inf = army.infantry if army else 0
-            cav = army.cavalry if army else 0
-            arc = army.archers if army else 0
-            total = army.total if army else 0
+            inf, cav, arc, total = format_army_cells(self.roster, g.id, base.id)
             sym = "☑" if (apply_pending and g.id in pending_gens) else "☐"
             self.nt_gen_tree.insert(
                 "",

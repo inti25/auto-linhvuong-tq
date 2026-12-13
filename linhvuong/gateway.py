@@ -20,6 +20,47 @@ NON_IDEMPOTENT_APIS: frozenset[tuple[str, int]] = frozenset(
 )
 
 
+def _raise_if_captcha_response(resp: Any) -> None:
+    if isinstance(resp, dict) and resp.get("ret") in (110, 73):
+        from .tasks.base import CaptchaRequired
+
+        raise CaptchaRequired()
+
+
+def call_read_api(
+    gateway: Any,
+    endpoint: str,
+    api_id: int,
+    data: Any = None,
+    *,
+    validator: Optional[Callable[[dict], bool]] = None,
+    max_attempts: int = 3,
+    retry_delay: float = 0.3,
+    sleep_fn: Optional[Callable[[float], None]] = None,
+    referer: Optional[str] = None,
+) -> Optional[dict]:
+    """Gọi API đọc với tối đa `max_attempts` lượt (1 lần đầu + thử lại) khi lỗi hoặc thiếu cấu trúc.
+
+    - Nếu máy chủ trả về Captcha (ret 110 hoặc 73), ném CaptchaRequired ngay lập tức.
+    - Yêu cầu phản hồi là dict, có `ret == 0` và thỏa mãn `validator(resp)` nếu được cung cấp.
+    """
+    attempts = max(1, int(max_attempts))
+    sleeper = sleep_fn or getattr(gateway, "_sleep", None) or time.sleep
+    payload = {} if data is None else data
+    for attempt in range(1, attempts + 1):
+        if referer is not None:
+            resp = gateway.call(endpoint, api_id, payload, referer=referer)
+        else:
+            resp = gateway.call(endpoint, api_id, payload)
+        _raise_if_captcha_response(resp)
+        if isinstance(resp, dict) and resp.get("ret") == 0:
+            if validator is None or validator(resp):
+                return resp
+        if attempt < attempts and retry_delay > 0:
+            sleeper(retry_delay)
+    return None
+
+
 class GatewayClient:
     def __init__(
         self,
@@ -247,6 +288,30 @@ class GatewayClient:
             f"Thất bại hoàn toàn sau {self.max_retries} lần gọi {endpoint}?id={api_id} | Data: {data}"
         )
         return None
+
+    def call_read_checked(
+        self,
+        endpoint: str,
+        api_id: int,
+        data: Any = None,
+        *,
+        validator: Optional[Callable[[dict], bool]] = None,
+        max_attempts: int = 3,
+        retry_delay: float = 0.3,
+        referer: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Gọi API đọc và thử lại tối đa `max_attempts` lượt nếu lỗi mạng, `ret != 0` hoặc thiếu cấu trúc."""
+        return call_read_api(
+            self,
+            endpoint,
+            api_id,
+            data,
+            validator=validator,
+            max_attempts=max_attempts,
+            retry_delay=retry_delay,
+            sleep_fn=self._sleep,
+            referer=referer,
+        )
 
     def invalidate_map_cache(self, mid: Optional[int] = None) -> None:
         """Xóa cache Map.ashx?id=6 cho một mid hoặc toàn bộ bản đồ."""

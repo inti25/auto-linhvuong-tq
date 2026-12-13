@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from .armament import fetch_armament, parse_armament
-from .gateway import GatewayClient
+from .gateway import GatewayClient, call_read_api
 from .roster import Army
 
 logger = logging.getLogger("linhvuong.troops")
@@ -391,8 +391,15 @@ class ArmyProvisioner:
 
     def _fetch_city_stock_info(self, city_id: int) -> tuple[Optional[int], dict[str, int], str]:
         """Đọc số tân binh, tồn kho quân giới theo tên và tên Thành từ API Common.ashx?id=27."""
-        resp = self.gateway.call("Common.ashx", 27, {"_": ""}) or {}
-        if resp.get("ret") != 0:
+        resp = call_read_api(
+            self.gateway,
+            "Common.ashx",
+            27,
+            {"_": ""},
+            validator=lambda r: isinstance(r.get("list"), list),
+            sleep_fn=self.sleep_fn,
+        )
+        if resp is None:
             return None, {}, ""
         target_cid = int(city_id)
         for city_data in resp.get("list", []):
@@ -516,10 +523,12 @@ class ArmyProvisioner:
         stock_ok = recruits is not None
         tname = {1: "Bộ", 2: "Kỵ", 3: "Cung"}.get(soldier_type, "Quân")
 
-        resp12 = self.gateway.call(
+        resp12 = call_read_api(
+            self.gateway,
             "Common.ashx",
             12,
             {"lGeneralID": str(int(general_id)), "lCityID": str(int(cid)), "_": ""},
+            sleep_fn=self.sleep_fn,
         )
         has_equip_block = isinstance(resp12, dict) and any(
             k in resp12 for k in ("infantry_equip", "cavalry_equip", "bowman_equip")
@@ -527,6 +536,13 @@ class ArmyProvisioner:
         snap = parse_armament(resp12) if has_equip_block else None
 
         if snap is None:
+            if resp12 is None:
+                if on_log:
+                    city_label = f"{city_name} ({cid})" if city_name else f"Thành {cid}"
+                    on_log(
+                        f"   [Biên chế] ⚠️ Không đọc được cấu hình quân giới từ máy chủ (Common.ashx?id=12) tại {city_label}, dừng biên chế từng phần."
+                    )
+                return None
             event = EquipmentShortageEvent(
                 city_id=cid,
                 city_name=city_name,
@@ -618,12 +634,18 @@ class ArmyProvisioner:
             if ret_eq == 53 and auto_recruit:
                 was_waiting = bool(self._waiting_population.get(cid, False))
                 avail = self.check_recruits(cid)
-                if avail is not None and 0 <= avail < cap:
-                    known_avail = avail
-                    missing = cap - avail
-                else:
-                    known_avail = 0
-                    missing = cap
+                if avail is None:
+                    if on_log:
+                        on_log(
+                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), dừng chiêu mộ để tránh mua thừa."
+                        )
+                    hit_other_error = True
+                    break
+                if avail >= cap:
+                    hit_other_error = True
+                    break
+                known_avail = avail
+                missing = cap - avail
                 bought, buy_ret = self.buy_recruits_partial(
                     cid,
                     missing,
@@ -736,12 +758,22 @@ class ArmyProvisioner:
 
     def check_idle_population(self, city_id: int) -> Optional[int]:
         """Đọc số dân nhàn rỗi hiện có của Thành từ API City.ashx?id=6."""
-        resp = self.gateway.call("City.ashx", 6, {"tid": str(int(city_id)), "_": ""}) or {}
+        def _has_idle_pop_field(r: dict) -> bool:
+            d = r.get("data") if isinstance(r.get("data"), dict) and r.get("data") else r
+            if "m_lpopulation_idle_man" in d:
+                return True
+            pop_list = d.get("population")
+            return isinstance(pop_list, list) and len(pop_list) > 4
+
+        resp = call_read_api(
+            self.gateway,
+            "City.ashx",
+            6,
+            {"tid": str(int(city_id)), "_": ""},
+            validator=_has_idle_pop_field,
+            sleep_fn=self.sleep_fn,
+        )
         if not isinstance(resp, dict):
-            return None
-        ret = resp.get("ret", 0)
-        _raise_if_captcha(ret)
-        if ret != 0:
             return None
         data = (
             resp.get("data")
@@ -933,10 +965,14 @@ class ArmyProvisioner:
                 )
 
         # Fallback Biên Chế Từng Phần: chiêu mộ hết 100% dân nhàn rỗi đang có
-        self._waiting_population[cid] = True
         idle_pop = self.check_idle_population(cid)
         if idle_pop is None:
-            return 0, 34
+            if on_log:
+                on_log(
+                    "   [Quan Phủ] ⚠️ Không đọc được dân nhàn rỗi từ máy chủ (City.ashx?id=6), bỏ qua chiêu mộ từng phần."
+                )
+            return 0, -1
+        self._waiting_population[cid] = True
         return self._buy_partial_from_idle_pop(
             cid,
             amount,
@@ -1004,9 +1040,24 @@ class ArmyProvisioner:
             Tự động chiêu mộ tân binh (API id=41), gọi Tăng Nhân Khẩu (id=4, lType=4) nếu cần,
             và nếu dân vẫn chưa đủ thì Biên Chế Từng Phần hết tân binh/dân nhàn rỗi hiện có.
         """
-        current_inf = current_army.infantry if current_army else 0
-        current_cav = current_army.cavalry if current_army else 0
-        current_arc = current_army.archers if current_army else 0
+        if current_army is None:
+            if on_log:
+                on_log(
+                    f"   [Biên chế] ⚠️ Không có dữ liệu quân số tin cậy cho tướng #{general_id}, bỏ qua biên chế để tránh vượt định mức."
+                )
+            return [
+                (stype, amt, False, -1)
+                for stype, amt in (
+                    (1, target_army.infantry),
+                    (2, target_army.cavalry),
+                    (3, target_army.archers),
+                )
+                if amt > 0
+            ]
+
+        current_inf = current_army.infantry
+        current_cav = current_army.cavalry
+        current_arc = current_army.archers
 
         adjustments = [
             (1, target_army.infantry - current_inf),
@@ -1069,12 +1120,18 @@ class ArmyProvisioner:
                 tname = {1: "Bộ", 2: "Kỵ", 3: "Cung"}.get(soldier_type, "Quân")
                 was_waiting = bool(self._waiting_population.get(cid, False))
                 avail = self.check_recruits(cid)
-                if avail is not None and 0 <= avail < diff:
-                    known_avail = avail
-                    missing = diff - avail
-                else:
-                    known_avail = 0
-                    missing = diff
+                if avail is None:
+                    if on_log:
+                        on_log(
+                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ để tránh mua thừa."
+                        )
+                    results.append((soldier_type, diff, False, -1))
+                    continue
+                if avail >= diff:
+                    results.append((soldier_type, diff, False, 53))
+                    continue
+                known_avail = avail
+                missing = diff - avail
 
                 if on_log:
                     on_log(
@@ -1299,23 +1356,21 @@ class ArmyProvisioner:
         working: dict[int, Army] = {}
         for gid in unique_gids:
             army = current_armies.get(gid)
-            working[gid] = (
-                Army(int(army.infantry), int(army.cavalry), int(army.archers))
-                if army is not None
-                else Army(0, 0, 0)
-            )
+            if army is not None:
+                working[gid] = Army(int(army.infantry), int(army.cavalry), int(army.archers))
 
         if base_gens is not None:
             eligible = [
                 gid
                 for gid in unique_gids
-                if gid in base_gens
+                if gid in working
+                and gid in base_gens
                 and getattr(base_gens[gid], "role", "vo") == "vo"
                 and getattr(base_gens[gid], "status", 0) == 0
                 and getattr(base_gens[gid], "upgrading_time", 0) <= 0
             ]
         else:
-            eligible = list(unique_gids)
+            eligible = [gid for gid in unique_gids if gid in working]
 
         if len(eligible) < 2:
             return working, False
@@ -1535,7 +1590,7 @@ class ArmyProvisioner:
             if on_log:
                 on_log(f"🚚 Điều tướng {gid} từ Doanh trại {camp_id} về Thành mẹ {parent_city_id}...")
             # 1. Điều tướng về Thành mẹ
-            self.gateway.call(
+            resp_go = self.gateway.call(
                 "OPT.ashx",
                 50,
                 {
@@ -1544,7 +1599,14 @@ class ArmyProvisioner:
                     "lDestID": str(parent_city_id),
                     "_": "",
                 },
-            )
+            ) or {}
+            ret_go = resp_go.get("ret", -1)
+            _raise_if_captcha(ret_go)
+            if ret_go != 0:
+                if on_log:
+                    err_desc = ERROR_MESSAGES.get(ret_go, f"Mã lỗi: {ret_go}")
+                    on_log(f"⚠️ Điều tướng {gid} về Thành mẹ {parent_city_id} thất bại ({err_desc}), bỏ qua.")
+                continue
 
             # 2. Trị thương
             self.heal_general(parent_city_id, gid)
@@ -1552,22 +1614,26 @@ class ArmyProvisioner:
             # 3. Bổ sung quân số
             cur_army = current_armies.get(gid)
             if target_army.total > 0:
-                self.adjust_troops(
-                    base_id=parent_city_id,
-                    general_id=gid,
-                    current_army=cur_army,
-                    target_army=target_army,
-                    auto_recruit=True,
-                    on_log=on_log,
-                    comfort_attempted=comfort_attempted,
-                    exhausted_cities=exhausted_cities,
-                    apply_min_batch_guard=apply_min_batch_guard,
-                )
+                if cur_army is None:
+                    if on_log:
+                        on_log(f"⚠️ Không có quân số tin cậy cho tướng {gid}, bỏ qua bổ sung tại Thành mẹ.")
+                else:
+                    self.adjust_troops(
+                        base_id=parent_city_id,
+                        general_id=gid,
+                        current_army=cur_army,
+                        target_army=target_army,
+                        auto_recruit=True,
+                        on_log=on_log,
+                        comfort_attempted=comfort_attempted,
+                        exhausted_cities=exhausted_cities,
+                        apply_min_batch_guard=apply_min_batch_guard,
+                    )
 
             # 4. Tái phái tướng ra Trại (sĩ khí sẽ luyện tại Doanh trại theo ADR-0032)
             if on_log:
                 on_log(f"⛺ Phái tướng {gid} từ Thành mẹ {parent_city_id} trở lại Doanh trại {camp_id}...")
-            self.gateway.call(
+            resp_back = self.gateway.call(
                 "OPT.ashx",
                 50,
                 {
@@ -1576,7 +1642,12 @@ class ArmyProvisioner:
                     "lDestID": str(camp_id),
                     "_": "",
                 },
-            )
+            ) or {}
+            ret_back = resp_back.get("ret", -1)
+            _raise_if_captcha(ret_back)
+            if ret_back != 0 and on_log:
+                err_desc = ERROR_MESSAGES.get(ret_back, f"Mã lỗi: {ret_back}")
+                on_log(f"⚠️ Phái tướng {gid} trở lại Doanh trại {camp_id} thất bại ({err_desc}).")
 
         return True
 

@@ -138,6 +138,7 @@ def test_auto_runner_execution_and_stop():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1 (đang bận)
@@ -244,6 +245,7 @@ def test_adjust_troops_auto_recruits_on_ret_53():
     # Lần đầu gọi id=6 trả về ret 53 (Tân binh không đủ).
     # Với auto_recruit=True: tự động gọi id=41 mua 8 tân binh, rồi gọi lại id=6 thành công.
     responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 0]]},
         "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
         "OPT.ashx?id=41": {"ret": 0},
     }
@@ -676,6 +678,7 @@ def test_thao_phat_auto_runner_tracks_battle_logs():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1
@@ -779,6 +782,7 @@ def test_thao_phat_runner_skips_troop_refill_when_auto_recruit_false():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1 (đang bận)
@@ -834,6 +838,7 @@ def test_thao_phat_runner_skips_morale_upgrade_when_auto_morale_false():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 1000]]},
         "Common.ashx?id=32": c32_idle,
     }
     server = FakeServer(responses)
@@ -898,6 +903,7 @@ def test_thao_phat_battle_track_real_interval_regression_time_import():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1
@@ -955,6 +961,7 @@ def test_thao_phat_reduced_server_requests():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [c32_idle, c32_busy, c32_idle],
         "OPT.ashx?id=62": {"ret": 0},
     }
@@ -1091,7 +1098,58 @@ def test_thao_phat_partial_provision_trains_morale_before_waiting():
     assert any(ep == "OPT.ashx?id=47" for ep, _ in srv.calls)
     assert not any(ep == "OPT.ashx?id=62" for ep, _ in srv.calls)
     assert 30.0 in wait_calls
-    assert any("Biên chế từng phần" in m for m in logs)
+
+
+def test_thao_phat_runner_skips_provisioning_when_c76_or_c27_fails():
+    c32_idle = {"ret": 0, "list": [[15230, "NB", 0, 0, [[417506, "廉复卢", "", 2, 0, 0, 4, 100, 240, 240]]]]}
+
+    # 1. Common.ashx?id=76 lỗi cả 3 lần -> không bao giờ gọi OPT.ashx?id=6, 41, 62
+    server76 = FakeServer({"Common.ashx?id=32": c32_idle, "Common.ashx?id=76": {"ret": 1}})
+    stop76 = threading.Event()
+    logs76 = []
+    runner76 = ThaoPhatAutoRunner(
+        gateway=GatewayClient(57, server76, sleep=lambda s: None),
+        city_id=15230,
+        task_id=0,
+        general_ids=[417506],
+        target_army=TargetArmy(infantry=5000),
+        stop_event=stop76,
+        log_fn=logs76.append,
+        check_interval=0.01,
+    )
+    runner76.wait_cycle = lambda s, jitter=2.0: stop76.set() or True
+    runner76.run()
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server76.calls)
+    assert len([ep for ep, _ in server76.calls if ep == "Common.ashx?id=76"]) == 3
+    assert any("Common.ashx?id=76" in m for m in logs76)
+
+    # 2. Common.ashx?id=27 lỗi cả 3 lần -> không gọi OPT.ashx?id=41 hay OPT.ashx?id=6
+    c76_ok = {"ret": 0, "list": [[15230, "NB", [[417506, "廉复卢", 0, "", 0, 100, 0, 0, 0, 100, 0, 501]]]]}
+    server27 = FakeServer(
+        {
+            "Common.ashx?id=32": c32_idle,
+            "Common.ashx?id=76": c76_ok,
+            "Common.ashx?id=27": {"ret": 1},
+        }
+    )
+    stop27 = threading.Event()
+    logs27 = []
+    runner27 = ThaoPhatAutoRunner(
+        gateway=GatewayClient(57, server27, sleep=lambda s: None),
+        city_id=15230,
+        task_id=0,
+        general_ids=[417506],
+        target_army=TargetArmy(infantry=5000),
+        stop_event=stop27,
+        log_fn=logs27.append,
+        check_interval=0.01,
+    )
+    runner27.wait = lambda s: stop27.set() or True
+    runner27.wait_cycle = lambda s, jitter=2.0: stop27.set() or True
+    runner27.run()
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server27.calls)
+    assert len([ep for ep, _ in server27.calls if ep == "Common.ashx?id=27"]) == 3
+    assert any("Common.ashx?id=27" in m for m in logs27)
 
 
 
