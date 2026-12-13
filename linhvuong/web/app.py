@@ -31,6 +31,7 @@ from ..paths import logs_dir
 from ..proxy import DEFAULT_FREE_PROXY_URL
 from ..runtime import AUTO_START_TASK_LABELS, LOG_CHANNELS, AccountSession, WorkspaceManager
 from ..security import SESSION_COOKIE_NAME, VaultError, WebAdminAuth
+from ..tasks.army_upgrade import ARMY_UPGRADE_ORDER, ARMY_UPGRADE_PAIRS
 from ..tasks.base import CaptchaRequired
 from ..tasks.binh_man import MAN_TARGET_OPTIONS
 from ..tasks.building import BUILDING_NAMES, CHEST_MAPPING, chest_needs_city_switch
@@ -294,6 +295,10 @@ def create_app(
             {"id": wid, "name": wname, "category": wcat}
             for wid, (wname, wcat) in sorted(TRANSFER_WEAPONS_DATA.items())
         ]
+        army_upgrade_weapons = [
+            dict(ARMY_UPGRADE_PAIRS[wid])
+            for wid in ARMY_UPGRADE_ORDER
+        ]
         missions = [
             {"idx": idx, "id": mid, "name": m["name"], "travel_time": m.get("travel_time", 300)}
             for idx, (mid, m) in enumerate(THAOPHAT_MISSIONS.items())
@@ -306,6 +311,7 @@ def create_app(
             "chests": chests,
             "weapons": weapons,
             "transfer_weapons": transfer_weapons,
+            "army_upgrade_weapons": army_upgrade_weapons,
             "attack_action_options": list(ATTACK_ACTION_COMBO_OPTIONS),
             "formations": [{"id": k, "name": v} for k, v in sorted(FORMATION_NAMES.items())],
             "stratagems": [{"id": k, "name": v} for k, v in sorted(STRATAGEMS.items())],
@@ -486,6 +492,7 @@ def create_app(
             "nienthu": sess.start_nienthu,
             "resource_monitor": sess.start_resource_monitor,
             "crafting": sess.start_crafting,
+            "army_upgrade": sess.start_army_upgrade,
             "transfer_loop": sess.start_transfer_loop,
             "army_transfer": sess.start_army_transfer,
             "civil_leveling": sess.start_civil_leveling,
@@ -511,6 +518,7 @@ def create_app(
             "nienthu": sess.stop_nienthu,
             "resource_monitor": sess.stop_resource_monitor,
             "crafting": sess.stop_crafting,
+            "army_upgrade": sess.stop_army_upgrade,
             "transfer_loop": sess.stop_transfer_loop,
             "army_transfer": sess.stop_army_transfer,
             "civil_leveling": sess.stop_civil_leveling,
@@ -606,6 +614,37 @@ def create_app(
             sess.craft_now(int(body["city_id"]))
             return {"ok": True}
         except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/accounts/{account_key}/tasks/army_upgrade/status", dependencies=[Depends(require_admin)])
+    def army_upgrade_status(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        try:
+            return {"ok": True, "state": sess.fetch_army_upgrade_status()}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/accounts/{account_key}/tasks/army_upgrade/stocks", dependencies=[Depends(require_admin)])
+    def army_upgrade_stocks(account_key: str, city_id: int) -> dict:
+        sess = _get_session(account_key)
+        try:
+            return {"ok": True, **sess.fetch_army_upgrade_city_stocks(int(city_id))}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/tasks/army_upgrade/now", dependencies=[Depends(require_admin)])
+    def army_upgrade_now(account_key: str, body: dict = Body(...)) -> dict:
+        sess = _get_session(account_key)
+        try:
+            sess.run_army_upgrade_once(
+                city_id=int(body["city_id"]),
+                weapon_id=int(body["weapon_id"]),
+                batch_mode=str(body.get("batch_mode", "max_8h")),
+                amount=body.get("amount", 1000),
+                reserve=body.get("reserve", 0),
+            )
+            return {"ok": True}
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/accounts/{account_key}/tasks/civil_leveling/once", dependencies=[Depends(require_admin)])

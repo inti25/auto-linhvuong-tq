@@ -272,6 +272,7 @@ class ProfileSyncMixin:
             "notifications": self.notification_config.to_dict() if hasattr(self, "notification_config") else {},
             "nien_thu": self._collect_nien_thu_profile_dict(),
             "crafting": self._collect_crafting_profile_dict(),
+            "army_upgrade": self._collect_army_upgrade_profile_dict() if hasattr(self, "_collect_army_upgrade_profile_dict") else {"items": []},
             "training": self._collect_training_profile_dict(),
             "civil_leveling": self._collect_civil_leveling_profile_dict(),
         }
@@ -330,6 +331,11 @@ class ProfileSyncMixin:
         if craft_raw and isinstance(craft_raw, dict):
             if self._apply_crafting_profile_dict(craft_raw):
                 loaded_sections.append("Chế Tạo Quân Giới")
+
+        # 9b. Nâng Cấp Quân Giới (ADR-0055)
+        if "army_upgrade" in data and isinstance(data["army_upgrade"], dict):
+            if hasattr(self, "_apply_army_upgrade_profile_dict") and self._apply_army_upgrade_profile_dict(data["army_upgrade"]):
+                loaded_sections.append("Nâng Cấp Quân Giới")
 
         # 10. Thông Báo Đa Kênh (ADR-0036)
         if "notifications" in data and isinstance(data["notifications"], dict):
@@ -462,6 +468,13 @@ class ProfileSyncMixin:
             stale_craft = [cid for cid in self.craft_configs if cid not in valid_city_ids]
             for cid in stale_craft:
                 self.craft_configs.pop(cid, None)
+                changed = True
+
+        # 4a. Nâng Cấp Quân Giới (chỉ Thành)
+        if hasattr(self, "au_items") and isinstance(self.au_items, list):
+            kept_au = [it for it in self.au_items if int(getattr(it, "city_id", 0) or 0) in valid_city_ids]
+            if len(kept_au) != len(self.au_items):
+                self.au_items = kept_au
                 changed = True
 
         # 4b. Luyện Văn (chỉ Thành)

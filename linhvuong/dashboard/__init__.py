@@ -47,7 +47,7 @@ from ..notifications import (
     format_duration_hms,
     reset_equipment_shortage_alerts,
 )
-from ..profile import BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
+from ..profile import ArmyUpgradeItemConfig, BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
 from ..roster import Army, City, General, Roster, fetch_roster, preserve_stale_armies
 from ..tasks.base import CaptchaRequired
 from ..tasks.building import BuildingPlan, BuildingTask
@@ -93,6 +93,7 @@ from .shared import (
     _LegacyComboAdapter,
 )
 from .add_points_dialog import AddPointsDialogMixin
+from .army_upgrade import ArmyUpgradeMixin
 from .civil_leveling_dialog import CivilLevelingDialogMixin
 from .tactician_dialog import TacticianDialogMixin
 from .thaophat import ThaoPhatMixin
@@ -110,6 +111,7 @@ class Dashboard(
     TrainingDialogMixin,
     CivilLevelingDialogMixin,
     CraftingMixin,
+    ArmyUpgradeMixin,
     BuildingMixin,
     InternalAuxMixin,
     ResearchMixin,
@@ -362,6 +364,17 @@ class Dashboard(
         self._craft_thread: Optional[threading.Thread] = None
         self._craft_last_run: dict[int, float] = {}
         self._craft_statuses: dict[int, str] = {}
+
+        # Cấu hình Nâng Cấp Quân Giới (ADR-0055)
+        self.au_items: list[ArmyUpgradeItemConfig] = []
+        self._au_running: bool = False
+        self._au_stop_event = threading.Event()
+        self._au_thread: Optional[threading.Thread] = None
+        self._au_state = None
+        self._au_stocks: dict[int, dict[int, int]] = {}
+        self._au_item_statuses: dict[str, str] = {}
+        self._au_countdown_after_id: Optional[str] = None
+        self._au_auto_loaded: bool = False
 
         # Trạng thái Mở Rương Hàng Loạt
         self._chest_running: bool = False
@@ -1194,6 +1207,9 @@ class Dashboard(
             if hasattr(self, "_refresh_craft_tree"):
                 self._refresh_craft_tree()
 
+        if hasattr(self, "_sync_au_cities"):
+            self._sync_au_cities()
+
         if city_items:
             self._fetch_city_buildings()
             gd_cid = getattr(self, "_pending_gd_city_id", None)
@@ -1232,6 +1248,12 @@ class Dashboard(
             if hasattr(self, "_craft_stop_event") and self._craft_stop_event:
                 self._craft_stop_event.set()
                 self._craft_running = False
+            if hasattr(self, "_au_stop_event") and self._au_stop_event:
+                self._au_stop_event.set()
+                self._au_running = False
+            if getattr(self, "_au_countdown_after_id", None) is not None:
+                self.after_cancel(self._au_countdown_after_id)
+                self._au_countdown_after_id = None
         except Exception:
             pass
         self._res_monitor_running = False

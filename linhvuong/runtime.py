@@ -114,6 +114,16 @@ from .proxy import DEFAULT_FREE_PROXY_URL, ProxyPool
 from .roster import Roster, fetch_roster, preserve_stale_armies
 from .scan import BasePeer, Scanner
 from .security import CredentialVault, VaultError, resolve_or_create_vault_key
+from .tasks.army_upgrade import (
+    ARMY_UPGRADE_ORDER,
+    ARMY_UPGRADE_PAIRS,
+    UPGRADE_WAIT_BUFFER_SECONDS,
+    ArmoryState,
+    ArmyEquipmentUpgrader,
+    calculate_upgrade_batch,
+    get_upgrade_pair,
+    get_upgrade_weapon_name,
+)
 from .tasks.base import CaptchaRequired, TaskContext
 from .tasks.binh_man import MAN_TARGET_OPTIONS, BinhMan
 from .tasks.building import (
@@ -177,6 +187,7 @@ RESUMABLE_TASKS = (
     "nienthu",
     "resource_monitor",
     "crafting",
+    "army_upgrade",
     "transfer_loop",
     "army_transfer",
     "civil_leveling",
@@ -190,6 +201,7 @@ AUTO_START_TASK_LABELS = (
     ("goidan", "🧛 Gọi man"),
     ("nienthu", "🧧 Niên thú"),
     ("crafting", "🛡️ Chế tạo quân giới"),
+    ("army_upgrade", "⬆️ Nâng cấp quân giới"),
     ("transfer_loop", "🚚 Chuyển quân giới lặp"),
     ("resource_monitor", "📦 Tài Nguyên"),
     ("civil_leveling", "📜 Luyện văn"),
@@ -217,6 +229,7 @@ LOG_CHANNELS = (
     "battle",
     "nienthu",
     "crafting",
+    "army_upgrade",
     "tactician",
     "equip",
     "chest",
@@ -520,6 +533,15 @@ class AccountSession:
         self._craft_thread: Optional[threading.Thread] = None
         self._craft_last_run: dict[int, float] = {}
         self._craft_statuses: dict[int, str] = {}
+
+        self._army_upgrade_running = False
+        self._army_upgrade_once_running = False
+        self._army_upgrade_stop = threading.Event()
+        self._army_upgrade_thread: Optional[threading.Thread] = None
+        self._army_upgrade_status = "Sẵn sàng"
+        self._army_upgrade_item_statuses: dict[str, str] = {}
+        self._army_upgrade_state: Optional[ArmoryState] = None
+        self._army_upgrade_stocks: dict[int, dict[int, int]] = {}
 
         self._morale_running = False
         self._morale_stop = threading.Event()
@@ -1059,6 +1081,12 @@ class AccountSession:
             "morale_gen_status": dict(self._morale_gen_status),
             "craft_running": self._craft_running,
             "craft_statuses": dict(self._craft_statuses),
+            "army_upgrade_running": self._army_upgrade_running,
+            "army_upgrade_once_running": self._army_upgrade_once_running,
+            "army_upgrade_status": self._army_upgrade_status,
+            "army_upgrade_item_statuses": dict(self._army_upgrade_item_statuses),
+            "army_upgrade_state": self._army_upgrade_state.to_dict() if self._army_upgrade_state else None,
+            "army_upgrade_stocks": {str(cid): dict(m) for cid, m in self._army_upgrade_stocks.items()},
             "battle_running": self._battle_running,
             "battle_id": self._battle_id,
             "battle_state": self._battle_state,
@@ -1104,6 +1132,10 @@ class AccountSession:
             "nienthu": {"running": self.engine.is_running("nienthu"), "status": self.engine.get_status("nienthu")},
             "resource_monitor": {"running": self._res_monitor_running, "status": "Đang chạy..." if self._res_monitor_running else "Đã dừng"},
             "crafting": {"running": self._craft_running, "status": "Đang chạy..." if self._craft_running else "Đã dừng"},
+            "army_upgrade": {
+                "running": self._army_upgrade_running,
+                "status": self._army_upgrade_status if self._army_upgrade_running else (self._army_upgrade_status or "Đã dừng"),
+            },
             "transfer_loop": {"running": self._transfer_running, "status": self._transfer_status},
             "army_transfer": {"running": self._army_xfer_running, "status": self._army_xfer_status},
             "battle": {"running": self._battle_running, "status": "Đang chạy..." if self._battle_running else "Đã dừng"},
@@ -1130,6 +1162,7 @@ class AccountSession:
             "nienthu": "🧧 NT",
             "resource_monitor": "📦 TN",
             "crafting": "🛡️ Rèn",
+            "army_upgrade": "⬆️ Nâng QG",
             "transfer_loop": "🚚 CQG",
             "army_transfer": "🐎 CQG-QĐ",
             "civil_leveling": "📜 LV",
@@ -3388,6 +3421,307 @@ class AccountSession:
         self._craft_stop.set()
         self._emit("status_changed", self.get_status_snapshot())
 
+    # -------------------------------------------------------------------------
+    # NÂNG CẤP QUÂN GIỚI TẠI QUÂN GIỚI KHỐ (ADR-0055)
+    # -------------------------------------------------------------------------
+    def fetch_army_upgrade_status(self) -> dict:
+        upgrader = ArmyEquipmentUpgrader(self.gateway)
+        try:
+            state = upgrader.fetch_status()
+        except CaptchaRequired:
+            self._handle_captcha("Đọc trạng thái Quân Giới Khố gặp Captcha (mã 110).")
+            raise RuntimeError("Server yêu cầu xác nhận Captcha (mã 110).")
+        if state is None:
+            raise RuntimeError("Không đọc được trạng thái Quân Giới Khố (Common.ashx?id=149).")
+        self._army_upgrade_state = state
+        out = state.to_dict()
+        self._emit("aux_updated", self.get_aux_status())
+        return out
+
+    def fetch_army_upgrade_city_stocks(self, city_id: int) -> dict:
+        cid = _safe_int(city_id, 0)
+        if cid <= 0:
+            raise ValueError("Vui lòng chọn một Thành hợp lệ (ID dương).")
+        upgrader = ArmyEquipmentUpgrader(self.gateway)
+        try:
+            stocks = upgrader.fetch_city_stocks(cid)
+        except CaptchaRequired:
+            self._handle_captcha("Tải tồn kho Quân Giới gặp Captcha (mã 110).")
+            raise RuntimeError("Server yêu cầu xác nhận Captcha (mã 110).")
+        self._army_upgrade_stocks[cid] = dict(stocks)
+        upgradeable = []
+        for wid in ARMY_UPGRADE_ORDER:
+            pair = ARMY_UPGRADE_PAIRS[wid]
+            cnt = int(stocks.get(wid, 0))
+            upgradeable.append({
+                "weapon_id": wid,
+                "name": pair["src_name"],
+                "dst_id": pair["dst_id"],
+                "dst_name": pair["dst_name"],
+                "category": pair["category"],
+                "count": cnt,
+            })
+        self._emit("aux_updated", self.get_aux_status())
+        return {
+            "city_id": cid,
+            "stocks": {str(k): int(v) for k, v in stocks.items()},
+            "upgradeable": upgradeable,
+        }
+
+    def run_army_upgrade_once(
+        self,
+        city_id: int,
+        weapon_id: int,
+        batch_mode: str = "max_8h",
+        amount: Any = 1000,
+        reserve: Any = 0,
+    ) -> None:
+        if self._army_upgrade_once_running:
+            raise RuntimeError("Đang thực hiện một lượt Nâng Cấp Quân Giới.")
+        cid = _safe_int(city_id, 0)
+        wid = _safe_int(weapon_id, 0)
+        if cid <= 0:
+            raise ValueError("Vui lòng chọn một Thành hợp lệ.")
+        if get_upgrade_pair(wid) is None:
+            raise ValueError(f"Quân giới #{wid} không hỗ trợ nâng cấp.")
+        mode = "fixed" if str(batch_mode or "").strip() == "fixed" else "max_8h"
+        amt = max(1, _safe_int(amount, 1000))
+        res = max(0, _safe_int(reserve, 0))
+
+        self._army_upgrade_once_running = True
+        self._army_upgrade_status = f"Đang nâng cấp {get_upgrade_weapon_name(wid)}..."
+        self._emit("aux_updated", self.get_aux_status())
+
+        def _worker():
+            try:
+                upgrader = ArmyEquipmentUpgrader(self.gateway)
+                ok, _ret, msg, new_state = upgrader.upgrade_once(
+                    cid,
+                    wid,
+                    batch_mode=mode,
+                    amount=amt,
+                    reserve=res,
+                    notify=lambda m: self.append_log("army_upgrade", m),
+                )
+                if new_state is not None:
+                    self._army_upgrade_state = new_state
+                self._army_upgrade_status = msg
+                self._army_upgrade_item_statuses[f"{cid}:{wid}"] = (
+                    f"Đang nâng ({time.strftime('%H:%M:%S')})" if ok else msg
+                )
+                if ok:
+                    try:
+                        self._army_upgrade_stocks[cid] = dict(upgrader.fetch_city_stocks(cid))
+                    except CaptchaRequired:
+                        raise
+                    except Exception:
+                        pass
+            except CaptchaRequired:
+                self._army_upgrade_status = "Tạm dừng (Captcha)"
+                self.append_log("army_upgrade", "⚠️ Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+                self._handle_captcha("Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._army_upgrade_status = f"❌ Lỗi: {exc}"
+                self.append_log("army_upgrade", f"❌ Lỗi Nâng Cấp Quân Giới: {exc}")
+            finally:
+                self._army_upgrade_once_running = False
+                self._emit("aux_updated", self.get_aux_status())
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def start_army_upgrade(self) -> None:
+        if self._army_upgrade_running:
+            return
+        self._ensure_roster_loaded()
+        valid_city_ids = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+        enabled_items = [
+            it for it in self.profile.army_upgrade.items
+            if it.enabled
+            and it.city_id > 0
+            and get_upgrade_pair(it.weapon_id) is not None
+            and (valid_city_ids is None or it.city_id in valid_city_ids)
+        ]
+        if not enabled_items:
+            raise ValueError("Vui lòng bật ít nhất 1 mục hợp lệ trong hàng đợi Nâng Cấp Quân Giới.")
+
+        self._army_upgrade_running = True
+        self._army_upgrade_stop.clear()
+        self._army_upgrade_status = "Đang khởi chạy..."
+
+        def _loop():
+            upgrader = ArmyEquipmentUpgrader(self.gateway)
+            try:
+                while self._army_upgrade_running and not self._army_upgrade_stop.is_set():
+                    state = upgrader.fetch_status()
+                    if state is None:
+                        self._army_upgrade_status = "Lỗi đọc Quân Giới Khố, thử lại sau 30s..."
+                        self.append_log("army_upgrade", "⚠️ Không đọc được Common.ashx?id=149, thử lại sau 30s.")
+                        self._emit("aux_updated", self.get_aux_status())
+                        if self._army_upgrade_stop.wait(30.0):
+                            break
+                        continue
+
+                    self._army_upgrade_state = state
+                    if not state.is_unlocked:
+                        self._army_upgrade_status = "Chưa đủ cấp Quân Giới Khố (ret=323)"
+                        self.append_log(
+                            "army_upgrade",
+                            "⏹️ Dừng Nâng Cấp Quân Giới: Chưa đủ cấp Quân Giới Khố quận thành (ret=323).",
+                        )
+                        break
+
+                    if state.is_busy:
+                        rem = state.live_remaining_seconds()
+                        active_name = get_upgrade_weapon_name(state.active_src_gid)
+                        self._army_upgrade_status = (
+                            f"Đang nâng {active_name} ×{state.active_src_amount:,} "
+                            f"(chờ {format_duration_hms(rem)})"
+                        )
+                        self._emit("aux_updated", self.get_aux_status())
+                        wait_s = max(1.0, float(rem) + UPGRADE_WAIT_BUFFER_SECONDS)
+                        if self._army_upgrade_stop.wait(wait_s):
+                            break
+                        continue
+
+                    cur_valid = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+                    items = [
+                        it for it in list(self.profile.army_upgrade.items)
+                        if it.enabled
+                        and it.city_id > 0
+                        and get_upgrade_pair(it.weapon_id) is not None
+                        and (cur_valid is None or it.city_id in cur_valid)
+                    ]
+                    if not items:
+                        self._army_upgrade_status = "Hàng đợi trống"
+                        self.append_log("army_upgrade", "⏹️ Hàng đợi Nâng Cấp Quân Giới trống.")
+                        break
+
+                    city_stocks_cache: dict[int, Optional[dict[int, int]]] = {}
+                    had_stock_read_ok = False
+                    dispatched = False
+                    stop_now = False
+                    need_wait_busy = False
+
+                    for it in items:
+                        if self._army_upgrade_stop.is_set() or not self._army_upgrade_running:
+                            stop_now = True
+                            break
+                        cid = int(it.city_id)
+                        wid = int(it.weapon_id)
+                        item_key = f"{cid}:{wid}"
+                        if cid not in city_stocks_cache:
+                            try:
+                                fetched = upgrader.fetch_city_stocks(cid)
+                                city_stocks_cache[cid] = fetched
+                                self._army_upgrade_stocks[cid] = dict(fetched)
+                                had_stock_read_ok = True
+                            except CaptchaRequired:
+                                raise
+                            except Exception as exc:
+                                city_stocks_cache[cid] = None
+                                self._army_upgrade_item_statuses[item_key] = f"Lỗi đọc kho ({exc})"
+                                self.append_log("army_upgrade", f"⚠️ Thành {cid}: lỗi đọc kho ({exc}).")
+                                continue
+                        else:
+                            if city_stocks_cache[cid] is not None:
+                                had_stock_read_ok = True
+
+                        stocks_map = city_stocks_cache[cid]
+                        if stocks_map is None:
+                            continue
+
+                        stock = int(stocks_map.get(wid, 0))
+                        reserve_val = max(0, _safe_int(it.reserve, 0))
+                        amt_val = max(1, _safe_int(it.amount, 1000))
+                        calc = calculate_upgrade_batch(
+                            stock=stock,
+                            reserve=reserve_val,
+                            rate_per_1000=state.rate_per_1000,
+                            batch_per_10min=state.batch_per_10min,
+                            batch_mode=it.batch_mode,
+                            fixed_amount=amt_val,
+                        )
+                        if calc.expected_output <= 0:
+                            self._army_upgrade_item_statuses[item_key] = "Hết kho khả dụng"
+                            continue
+
+                        ok, ret, msg, new_state = upgrader.upgrade_once(
+                            cid,
+                            wid,
+                            batch_mode=it.batch_mode,
+                            amount=amt_val,
+                            reserve=reserve_val,
+                            notify=lambda m: self.append_log("army_upgrade", m),
+                            state=state,
+                            known_stock=stock,
+                        )
+                        if new_state is not None:
+                            self._army_upgrade_state = new_state
+                            state = new_state
+
+                        if ok:
+                            dispatched = True
+                            rem_stock = max(0, stock - calc.send_amount)
+                            stocks_map[wid] = rem_stock
+                            self._army_upgrade_stocks[cid] = dict(stocks_map)
+                            self._army_upgrade_item_statuses[item_key] = f"Đang nâng ({time.strftime('%H:%M:%S')})"
+                            self._army_upgrade_status = msg
+                            self._emit("aux_updated", self.get_aux_status())
+                            break
+                        if ret == 323:
+                            self._army_upgrade_status = "Chưa đủ cấp Quân Giới Khố (ret=323)"
+                            self._army_upgrade_item_statuses[item_key] = "Thiếu cấp Quân Giới Khố"
+                            stop_now = True
+                            break
+                        if ret == 48:
+                            need_wait_busy = True
+                            break
+                        if ret in (42, 321):
+                            self._army_upgrade_item_statuses[item_key] = "Hết kho / Dưới mức tối thiểu"
+                            continue
+
+                        self._army_upgrade_item_statuses[item_key] = msg
+
+                    if stop_now:
+                        break
+                    if dispatched or need_wait_busy:
+                        continue
+                    if had_stock_read_ok:
+                        self._army_upgrade_status = "Hoàn tất / Hết kho"
+                        self.append_log(
+                            "army_upgrade",
+                            "✅ Nâng Cấp Quân Giới: Hoàn tất / Hết kho khả dụng trên toàn bộ hàng đợi.",
+                        )
+                        break
+
+                    self._army_upgrade_status = "Lỗi đọc kho Thành, thử lại sau 30s..."
+                    self._emit("aux_updated", self.get_aux_status())
+                    if self._army_upgrade_stop.wait(30.0):
+                        break
+            except CaptchaRequired:
+                self._army_upgrade_status = "Tạm dừng (Captcha)"
+                self.append_log("army_upgrade", "⚠️ Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+                self._handle_captcha("Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._army_upgrade_status = f"❌ Lỗi: {exc}"
+                self.append_log("army_upgrade", f"❌ Lỗi vòng lặp Nâng Cấp Quân Giới: {exc}")
+            finally:
+                self._army_upgrade_running = False
+                self._emit("aux_updated", self.get_aux_status())
+                self._emit("status_changed", self.get_status_snapshot())
+
+        self._army_upgrade_thread = threading.Thread(target=_loop, daemon=True)
+        self._army_upgrade_thread.start()
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_army_upgrade(self) -> None:
+        self._army_upgrade_running = False
+        self._army_upgrade_stop.set()
+        self._army_upgrade_status = "Đã dừng"
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
     def run_tactician_action(self, mode: str, general_ids: list[int], reassign: bool = False) -> None:
         if self._tac_running:
             raise RuntimeError("Đang xử lý Thiết lập Mưu sĩ.")
@@ -4062,6 +4396,7 @@ class AccountSession:
             "nienthu": self.start_nienthu,
             "resource_monitor": self.start_resource_monitor,
             "crafting": self.start_crafting,
+            "army_upgrade": self.start_army_upgrade,
             "transfer_loop": self.start_transfer_loop,
             "army_transfer": self.start_army_transfer,
             "civil_leveling": self.start_civil_leveling,
@@ -4083,6 +4418,8 @@ class AccountSession:
         self._res_monitor_stop.set()
         self._craft_running = False
         self._craft_stop.set()
+        self._army_upgrade_running = False
+        self._army_upgrade_stop.set()
         self._transfer_running = False
         self._transfer_stop.set()
         self._army_xfer_running = False

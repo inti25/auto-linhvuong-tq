@@ -48,11 +48,30 @@ class CraftingMixin:
         return True
 
     def _build_crafting_panel(self, parent) -> None:
-        f_craft = ttk.LabelFrame(parent, text="🛠️ Chế Tạo Quân Giới (Đa Thành)", style="Card.TLabelframe")
+        f_craft = ttk.LabelFrame(parent, text="🛠️ Quân Giới (Chế Tạo & Nâng Cấp)", style="Card.TLabelframe")
         f_craft.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
+
+        self._qg_subtab_bar = tk.Frame(f_craft, bg=CARD)
+        self._qg_subtab_bar.pack(fill="x", padx=6, pady=(4, 2))
+        self._qg_active_subtab = "craft"
+        self.qg_tab_craft_btn = ttk.Button(
+            self._qg_subtab_bar,
+            text="🛠️ Chế Tạo Quân Giới",
+            style="Success.TButton",
+            command=lambda: self._switch_qg_subtab("craft"),
+        )
+        self.qg_tab_craft_btn.pack(side="left", padx=(0, 4))
+        self.qg_tab_upgrade_btn = ttk.Button(
+            self._qg_subtab_bar,
+            text="⬆️ Nâng Cấp Quân Giới",
+            style="Action.TButton",
+            command=lambda: self._switch_qg_subtab("upgrade"),
+        )
+        self.qg_tab_upgrade_btn.pack(side="left")
 
         craft_ctrl_f = tk.Frame(f_craft, bg=CARD)
         craft_ctrl_f.pack(fill="x", padx=6, pady=4)
+        self._craft_ctrl_frame = craft_ctrl_f
 
         cr_row1 = tk.Frame(craft_ctrl_f, bg=CARD)
         cr_row1.pack(fill="x", pady=(0, 2))
@@ -119,6 +138,7 @@ class CraftingMixin:
 
         craft_table_frame = tk.Frame(f_craft, bg=CARD)
         craft_table_frame.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        self._craft_table_frame = craft_table_frame
 
         craft_columns = ("sel", "city", "weapon", "amount", "interval", "status")
         self.craft_tree = ttk.Treeview(craft_table_frame, columns=craft_columns, show="headings", selectmode="browse")
@@ -144,6 +164,37 @@ class CraftingMixin:
 
         self.craft_tree.bind("<ButtonRelease-1>", self._on_craft_tree_click)
         self.craft_tree.bind("<<TreeviewSelect>>", self._on_craft_tree_select)
+
+        if hasattr(self, "_build_army_upgrade_subpanel"):
+            self._build_army_upgrade_subpanel(f_craft)
+
+    def _switch_qg_subtab(self, tab_name: str) -> None:
+        target = "upgrade" if tab_name == "upgrade" else "craft"
+        self._qg_active_subtab = target
+        if hasattr(self, "qg_tab_craft_btn") and hasattr(self, "qg_tab_upgrade_btn"):
+            self.qg_tab_craft_btn.configure(style="Success.TButton" if target == "craft" else "Action.TButton")
+            self.qg_tab_upgrade_btn.configure(style="Success.TButton" if target == "upgrade" else "Action.TButton")
+        if target == "craft":
+            if hasattr(self, "_au_container"):
+                self._au_container.pack_forget()
+            if hasattr(self, "_craft_ctrl_frame"):
+                self._craft_ctrl_frame.pack(fill="x", padx=6, pady=4)
+            if hasattr(self, "_craft_table_frame"):
+                self._craft_table_frame.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        else:
+            if hasattr(self, "_craft_ctrl_frame"):
+                self._craft_ctrl_frame.pack_forget()
+            if hasattr(self, "_craft_table_frame"):
+                self._craft_table_frame.pack_forget()
+            if hasattr(self, "_au_container"):
+                self._au_container.pack(fill="both", expand=True, padx=6, pady=(2, 6))
+            if (
+                not getattr(self, "_au_auto_loaded", False)
+                and getattr(self, "gateway", None) is not None
+                and hasattr(self, "_refresh_au_armory_state")
+            ):
+                self._au_auto_loaded = True
+                self._refresh_au_armory_state()
 
     def _get_current_craft_city_id(self) -> Optional[int]:
         if not hasattr(self, "craft_city_combo"):

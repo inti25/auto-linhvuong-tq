@@ -825,6 +825,68 @@ class CraftProfile:
 
 
 @dataclass
+class ArmyUpgradeItemConfig:
+    city_id: int = 0
+    weapon_id: int = 450
+    batch_mode: str = "max_8h"
+    amount: str = "1000"
+    reserve: str = "0"
+    enabled: bool = True
+
+    def __post_init__(self):
+        self.city_id = int(self.city_id or 0)
+        self.weapon_id = int(self.weapon_id or 450)
+        self.batch_mode = "fixed" if str(self.batch_mode or "").strip() == "fixed" else "max_8h"
+        self.amount = str(self.amount if self.amount not in (None, "") else "1000")
+        self.reserve = str(self.reserve if self.reserve not in (None, "") else "0")
+        self.enabled = bool(self.enabled)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ArmyUpgradeItemConfig":
+        if not isinstance(data, dict):
+            return cls()
+        try:
+            cid = int(data.get("city_id", 0) or 0)
+        except (TypeError, ValueError):
+            cid = 0
+        try:
+            wid = int(data.get("weapon_id", 450) or 450)
+        except (TypeError, ValueError):
+            wid = 450
+        raw_mode = str(data.get("batch_mode", "max_8h") or "max_8h").strip()
+        mode = "fixed" if raw_mode == "fixed" else "max_8h"
+        amt = data.get("amount", "1000")
+        res = data.get("reserve", "0")
+        return cls(
+            city_id=cid,
+            weapon_id=wid,
+            batch_mode=mode,
+            amount=str(amt if amt not in (None, "") else "1000"),
+            reserve=str(res if res not in (None, "") else "0"),
+            enabled=bool(data.get("enabled", True)),
+        )
+
+
+@dataclass
+class ArmyUpgradeProfile:
+    items: list[ArmyUpgradeItemConfig] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ArmyUpgradeProfile":
+        if not isinstance(data, dict):
+            return cls()
+        items: list[ArmyUpgradeItemConfig] = []
+        raw_items = data.get("items")
+        if isinstance(raw_items, list):
+            for entry in raw_items:
+                if isinstance(entry, dict):
+                    cfg = ArmyUpgradeItemConfig.from_dict(entry)
+                    if cfg.city_id > 0:
+                        items.append(cfg)
+        return cls(items=items)
+
+
+@dataclass
 class NienThuProfile:
     city_id: int = 0
     generals: list[int] = field(default_factory=list)
@@ -1041,6 +1103,7 @@ class Profile:
     ditrai: DiTraiProfile = field(default_factory=DiTraiProfile)
     combat: CombatProfile = field(default_factory=CombatProfile)
     crafting: CraftProfile = field(default_factory=CraftProfile)
+    army_upgrade: ArmyUpgradeProfile = field(default_factory=ArmyUpgradeProfile)
     notifications: NotificationProfile = field(default_factory=NotificationProfile)
     nien_thu: NienThuProfile = field(default_factory=NienThuProfile)
     training: TrainingProfile = field(default_factory=TrainingProfile)
@@ -1176,6 +1239,18 @@ class Profile:
             self.crafting.cities = new_craft_cities
             res.changed = True
 
+        # 4a. ArmyUpgrade.items (chỉ Thành)
+        if self.army_upgrade.items:
+            kept_au: list[ArmyUpgradeItemConfig] = []
+            for au_item in self.army_upgrade.items:
+                if au_item.city_id in valid_city_ids:
+                    kept_au.append(au_item)
+                else:
+                    if au_item.city_id != 0:
+                        removed_set.add(au_item.city_id)
+                    res.changed = True
+            self.army_upgrade.items = kept_au
+
         # 4b. CivilLeveling.cities (chỉ Thành)
         new_cl_cities, cl_removed, cl_changed = _prune_id_dict(self.civil_leveling.cities, valid_city_ids)
         removed_set.update(cl_removed)
@@ -1231,6 +1306,12 @@ class Profile:
                 k: asdict(v) if not isinstance(v, dict) else v
                 for k, v in self.crafting.cities.items()
             }
+        # Chuyển items của army_upgrade thành list dict thuần
+        if "army_upgrade" in data and "items" in data["army_upgrade"]:
+            data["army_upgrade"]["items"] = [
+                asdict(v) if not isinstance(v, dict) else dict(v)
+                for v in self.army_upgrade.items
+            ]
         # Chuyển cities của civil_leveling thành dict thuần
         if "civil_leveling" in data and "cities" in data["civil_leveling"]:
             data["civil_leveling"]["cities"] = {
@@ -1271,6 +1352,7 @@ class Profile:
             ditrai=DiTraiProfile.from_dict(data.get("ditrai", {})),
             combat=CombatProfile.from_dict(data.get("combat", {})),
             crafting=CraftProfile.from_dict(craft_raw),
+            army_upgrade=ArmyUpgradeProfile.from_dict(data.get("army_upgrade", {})),
             notifications=NotificationProfile.from_dict(data.get("notifications", {})),
             nien_thu=NienThuProfile.from_dict(data.get("nien_thu", {})),
             training=TrainingProfile.from_dict(data.get("training", {})),

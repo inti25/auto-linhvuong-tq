@@ -19,6 +19,14 @@
     selectedMoraleGens: new Set(),
     moraleInitAccount: null,
     selectedCraftCityId: null,
+    overviewQgTab: "craft",
+    selectedAuCityId: null,
+    selectedAuWeaponId: 450,
+    selectedAuIdx: -1,
+    auBatchMode: "max_8h",
+    auAmount: "1000",
+    auReserve: "0",
+    auAutoLoadedKey: null,
     selectedBmBaseId: null,
     selectedResTechId: null,
     moraleCityFilter: "all",
@@ -347,6 +355,9 @@
     state.selectedOverviewGenId = null;
     state.selectedBmBaseId = null;
     state.selectedCraftCityId = null;
+    state.selectedAuCityId = null;
+    state.selectedAuIdx = -1;
+    state.auAutoLoadedKey = null;
     renderSidebar();
 
     const acc = state.accounts.find((a) => a.account_key === key);
@@ -380,6 +391,7 @@
     { id: "goidan", label: "🧛 Gọi man" },
     { id: "nienthu", label: "🧧 Niên thú" },
     { id: "crafting", label: "🛡️ Chế tạo quân giới" },
+    { id: "army_upgrade", label: "⬆️ Nâng cấp quân giới" },
     { id: "transfer_loop", label: "🚚 Chuyển quân giới lặp" },
     { id: "civil_leveling", label: "📜 Luyện văn" },
   ];
@@ -696,6 +708,10 @@
       const rem = Math.max(0, Number(el.dataset.atkRem || 0) - elapsed);
       el.textContent = rem > 0 ? `Còn ${fmtSec(rem)}` : "Đã tới / Đang giao chiến";
     });
+    document.querySelectorAll(".au-cd[data-au-rem]").forEach((el) => {
+      const rem = Math.max(0, Number(el.dataset.auRem || 0) - elapsed);
+      el.textContent = rem > 0 ? `Còn ${fmtSec(rem)}` : "✅ Đã xong / Đang kiểm tra";
+    });
   }
 
   function renderAttackBanner() {
@@ -754,6 +770,13 @@
     if (moLbl) moLbl.textContent = aux.morale_status || "";
     const crLbl = $("craft-status-lbl");
     if (crLbl) crLbl.textContent = Object.values(aux.craft_statuses || {}).slice(-1)[0] || "";
+    const auLbl = $("au-status-lbl");
+    if (auLbl) auLbl.textContent = aux.army_upgrade_status || "";
+    const auBanner = $("au-armory-banner");
+    if (auBanner && typeof formatArmoryBannerHtml === "function") {
+      auBanner.innerHTML = formatArmoryBannerHtml(aux.army_upgrade_state);
+    }
+    if (typeof refreshAuQueueDom === "function" && $("au-queue-tbody")) refreshAuQueueDom();
     const ntAnn = $("nt-ann-lbl");
     if (ntAnn && aux.nien_thu_announcement) {
       const a = aux.nien_thu_announcement;
@@ -842,6 +865,7 @@
     bindBtn("btn-tgl-gd", t.goidan?.running, "⏹️ Dừng Gọi Man", "▶️ Bắt đầu Gọi Man");
     bindBtn("btn-tgl-nt", t.nienthu?.running, "⏹️ Dừng Niên Thú", "▶️ Bắt đầu Niên Thú");
     bindBtn("btn-tgl-craft", t.crafting?.running, "⏹️ Dừng Chế Tạo", "▶️ Chạy Chế Tạo");
+    bindBtn("btn-tgl-army-upgrade", t.army_upgrade?.running, "⏹️ Dừng", "▶️ Bắt đầu");
     bindBtn("btn-tgl-xfer", t.transfer_loop?.running, "⏹️ Dừng lặp", "▶️ Chạy lặp");
     bindBtn("btn-tgl-army-xfer", t.army_transfer?.running, "⏹️ Dừng chuyển", "▶️ Chạy lặp");
     bindBtn("btn-cl-toggle", t.civil_leveling?.running, "⏹️ Dừng Luyện Văn", "▶️ Chạy Luyện Văn");
@@ -2429,8 +2453,26 @@
     }
 
     if (!state.selectedCraftCityId && cities.length) state.selectedCraftCityId = cities[0].id;
+    if (!state.selectedAuCityId && cities.length) state.selectedAuCityId = cities[0].id;
     const craftCities = snap.profile.crafting.cities || {};
     const curCraft = craftCities[String(state.selectedCraftCityId)] || { city_id: state.selectedCraftCityId, weapon_ids: [101], amount: "1000", interval: "5", enabled: false };
+    const auItems = Array.isArray(snap.profile.army_upgrade?.items) ? snap.profile.army_upgrade.items : [];
+    const auWeapons = state.meta?.army_upgrade_weapons?.length ? state.meta.army_upgrade_weapons : [
+      { src_id: 150, src_name: "Đông dương đao", dst_id: 153, dst_name: "Cường hóa Đông dương đao" },
+      { src_id: 151, src_name: "Thú vương thương", dst_id: 154, dst_name: "Cường hóa Thú vương thương" },
+      { src_id: 152, src_name: "Đồ mã qua", dst_id: 155, dst_name: "Cường hóa Đồ mã qua" },
+      { src_id: 250, src_name: "Ngưu giác cung", dst_id: 253, dst_name: "Cường hóa Ngưu giác cung" },
+      { src_id: 251, src_name: "Xạ ảnh cung", dst_id: 254, dst_name: "Cường hóa Xạ ảnh cung" },
+      { src_id: 252, src_name: "Hồng vũ cung", dst_id: 255, dst_name: "Cường hóa Hồng vũ cung" },
+      { src_id: 256, src_name: "Long phi hỏa nộ", dst_id: 257, dst_name: "Cường hóa Long phi hỏa nộ" },
+      { src_id: 351, src_name: "Long phi chiến giáp", dst_id: 352, dst_name: "Cường hóa Long phi chiến giáp" },
+      { src_id: 450, src_name: "Hung Nô phiêu kị", dst_id: 451, dst_name: "Cường hóa Hung Nô phiêu kị" },
+      { src_id: 452, src_name: "Long phi thiết kỵ", dst_id: 453, dst_name: "Cường hóa Long phi thiết kỵ" },
+    ];
+    const auWeaponById = Object.fromEntries(auWeapons.map((w) => [w.src_id, w]));
+    const auState = snap.aux?.army_upgrade_state || null;
+    const auStocksByCity = snap.aux?.army_upgrade_stocks || {};
+    const auItemStatuses = snap.aux?.army_upgrade_item_statuses || {};
     const weapons = state.meta?.weapons || [];
     const moFilteredGens = state.moraleCityFilter === "all"
       ? armyGens
@@ -2517,7 +2559,41 @@
         </div>
 
         <div class="card">
-          <div class="card-title">🛠️ Chế Tạo Quân Giới (Đa Thành)</div>
+          <div class="form-row" style="margin-bottom:8px;border-bottom:1px solid var(--border);padding-bottom:6px;">
+            <button id="btn-qg-tab-craft" class="${state.overviewQgTab === "craft" ? "btn-primary" : ""} btn-sm">🛠️ Chế Tạo Quân Giới</button>
+            <button id="btn-qg-tab-upgrade" class="${state.overviewQgTab === "upgrade" ? "btn-primary" : ""} btn-sm">⬆️ Nâng Cấp Quân Giới</button>
+          </div>
+          ${state.overviewQgTab === "upgrade" ? `
+          <div id="au-armory-banner" style="font-size:12px;margin-bottom:8px;padding:6px 8px;border-radius:6px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);">
+            ${formatArmoryBannerHtml(auState)}
+          </div>
+          <div class="form-row">
+            <label>Thành <select id="au-city">${cities.map((c) => `<option value="${c.id}" ${c.id === state.selectedAuCityId ? "selected" : ""}>${esc(c.display_name)}</option>`).join("")}</select></label>
+            <label>Quân giới <select id="au-weapon">${auWeapons.map((w) => `<option value="${w.src_id}" ${w.src_id === state.selectedAuWeaponId ? "selected" : ""}>${w.src_id}. ${esc(w.src_name)} → ${esc(w.dst_name)}</option>`).join("")}</select></label>
+            <button id="btn-au-stocks" class="btn-sm">📦 Tải kho</button>
+            <button id="btn-au-refresh" class="btn-sm">🔄 Làm mới</button>
+          </div>
+          <div class="form-row">
+            <label>Chế độ SL <select id="au-batch-mode"><option value="max_8h" ${state.auBatchMode !== "fixed" ? "selected" : ""}>Tối đa 8h</option><option value="fixed" ${state.auBatchMode === "fixed" ? "selected" : ""}>Cố định</option></select></label>
+            <label>SL/lượt <input id="au-amt" type="number" value="${esc(state.auAmount)}" style="width:78px;" ${state.auBatchMode === "fixed" ? "" : "disabled"}/></label>
+            <label>Giữ lại <input id="au-res" type="number" value="${esc(state.auReserve)}" style="width:78px;"/></label>
+          </div>
+          <div id="au-preview" style="font-size:12px;color:var(--muted);margin-bottom:6px;"></div>
+          <div class="form-row">
+            <button id="btn-au-add" class="btn-sm">➕ Thêm/Cập nhật</button>
+            <button id="btn-au-add-stocked" class="btn-sm">📦 Thêm có kho</button>
+            <button id="btn-au-up" class="btn-sm">▲</button>
+            <button id="btn-au-down" class="btn-sm">▼</button>
+            <button id="btn-au-del" class="btn-danger btn-sm">🗑️ Xóa</button>
+            <button id="btn-au-now" class="btn-sm">⚡ Nâng cấp ngay</button>
+            <button id="btn-tgl-army-upgrade" class="btn-success btn-sm">▶️ Bắt đầu</button>
+            <span id="au-status-lbl" style="font-size:12px;color:var(--muted);">${esc(snap.aux?.army_upgrade_status || "")}</span>
+          </div>
+          <div class="table-wrap" style="max-height:175px;">
+            <table><thead><tr><th>Bật</th><th>Thành</th><th>Quân Giới</th><th>SL/lượt</th><th>Giữ lại</th><th>Tồn kho</th><th>Trạng thái</th></tr></thead>
+            <tbody id="au-queue-tbody"></tbody></table>
+          </div>
+          ` : `
           <div class="form-row">
             <label>Thành <select id="cr-city">${cities.map((c) => `<option value="${c.id}" ${c.id === state.selectedCraftCityId ? "selected" : ""}>${esc(c.display_name)}</option>`).join("")}</select></label>
             <label>SL/mẻ <input id="cr-amt" type="number" value="${esc(curCraft.amount)}" style="width:70px;"/></label>
@@ -2555,6 +2631,7 @@
               </tr>`;
             }).join("")}</tbody></table>
           </div>
+          `}
         </div>
       </div>`;
 
@@ -2589,44 +2666,251 @@
     }).catch((e) => showToast("Lỗi", e.message, "error"));
     $("btn-mo-stop").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/morale/stop`, { method: "POST" });
 
-    const syncCraft = () => {
-      const wids = [...root.querySelectorAll(".cr-w-chk:checked")].map((x) => Number(x.value));
-      const finalWids = wids.length ? wids : [101];
-      craftCities[String(state.selectedCraftCityId)] = {
-        city_id: state.selectedCraftCityId,
-        weapon_id: finalWids[0],
-        weapon_ids: finalWids,
-        amount: $("cr-amt").value,
-        interval: $("cr-int").value,
-        enabled: $("cr-en").checked,
+    $("btn-qg-tab-craft").onclick = () => { state.overviewQgTab = "craft"; renderActiveTab(); };
+    $("btn-qg-tab-upgrade").onclick = () => { state.overviewQgTab = "upgrade"; renderActiveTab(); };
+
+    if (state.overviewQgTab === "upgrade") {
+      if (!auState && state.auAutoLoadedKey !== state.currentKey) {
+        state.auAutoLoadedKey = state.currentKey;
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/army_upgrade/status`).catch(() => {});
+      }
+      refreshAuQueueDom();
+
+      $("au-city").onchange = () => { state.selectedAuCityId = Number($("au-city").value); refreshAuQueueDom(); };
+      $("au-weapon").onchange = () => { state.selectedAuWeaponId = Number($("au-weapon").value); refreshAuQueueDom(); };
+      $("au-batch-mode").onchange = () => {
+        state.auBatchMode = $("au-batch-mode").value;
+        $("au-amt").disabled = state.auBatchMode !== "fixed";
+        refreshAuQueueDom();
       };
-      const sum = $("cr-sel-summary");
-      if (sum) sum.textContent = craftLabelOf(finalWids);
-      scheduleProfileSave({ crafting: { cities: craftCities } });
-    };
-    $("cr-city").onchange = () => { state.selectedCraftCityId = Number($("cr-city").value); renderActiveTab(); };
-    ["cr-amt", "cr-int", "cr-en"].forEach((id) => ($(id).onchange = syncCraft));
-    root.querySelectorAll(".cr-w-chk").forEach((c) => (c.onchange = syncCraft));
-    root.querySelectorAll(".cr-row").forEach((tr) => {
-      tr.onclick = (e) => {
-        const cid = Number(tr.dataset.cid);
-        if (e.target.classList.contains("cr-tgl-cell")) {
-          const cur = craftCities[String(cid)] || { city_id: cid, weapon_id: 101, weapon_ids: [101], amount: "1000", interval: "5", enabled: false };
-          cur.enabled = !cur.enabled;
-          craftCities[String(cid)] = cur;
-          scheduleProfileSave({ crafting: { cities: craftCities } });
+      $("au-amt").oninput = () => { state.auAmount = $("au-amt").value; refreshAuQueueDom(); };
+      $("au-res").oninput = () => { state.auReserve = $("au-res").value; };
+
+      $("btn-au-refresh").onclick = () =>
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/army_upgrade/status`).catch((e) => showToast("Lỗi", e.message, "error"));
+      $("btn-au-stocks").onclick = () =>
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/army_upgrade/stocks?city_id=${encodeURIComponent(state.selectedAuCityId)}`)
+          .then(() => showToast("Quân Giới Khố", "Đã tải tồn kho thành công."))
+          .catch((e) => showToast("Lỗi", e.message, "error"));
+
+      const saveAuItems = (nextItems) => scheduleProfileSave({ army_upgrade: { items: nextItems } });
+      $("btn-au-add").onclick = () => {
+        const cid = Number(state.selectedAuCityId || 0);
+        const wid = Number(state.selectedAuWeaponId || 450);
+        if (!cid) return showToast("Cảnh báo", "Vui lòng chọn Thành hợp lệ!", "error");
+        const mode = state.auBatchMode === "fixed" ? "fixed" : "max_8h";
+        const amt = String(Math.max(1, Number(state.auAmount || 1000) || 1000));
+        const res = String(Math.max(0, Number(state.auReserve || 0) || 0));
+        const next = auItems.map((x) => ({ ...x }));
+        const foundIdx = next.findIndex((x) => Number(x.city_id) === cid && Number(x.weapon_id) === wid);
+        if (foundIdx >= 0) {
+          next[foundIdx] = { ...next[foundIdx], batch_mode: mode, amount: amt, reserve: res, enabled: true };
+          state.selectedAuIdx = foundIdx;
+        } else {
+          next.push({ city_id: cid, weapon_id: wid, batch_mode: mode, amount: amt, reserve: res, enabled: true });
+          state.selectedAuIdx = next.length - 1;
+        }
+        snap.profile.army_upgrade = { items: next };
+        saveAuItems(next);
+        renderActiveTab();
+      };
+      $("btn-au-add-stocked").onclick = async () => {
+        const cid = Number(state.selectedAuCityId || 0);
+        if (!cid) return showToast("Cảnh báo", "Vui lòng chọn Thành hợp lệ!", "error");
+        try {
+          const data = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/army_upgrade/stocks?city_id=${encodeURIComponent(cid)}`);
+          const next = auItems.map((x) => ({ ...x }));
+          let added = 0;
+          for (const entry of data.upgradeable || []) {
+            if (Number(entry.count || 0) > 0 && !next.some((x) => Number(x.city_id) === cid && Number(x.weapon_id) === Number(entry.weapon_id))) {
+              next.push({ city_id: cid, weapon_id: Number(entry.weapon_id), batch_mode: "max_8h", amount: "1000", reserve: "0", enabled: true });
+              added += 1;
+            }
+          }
+          if (added > 0) {
+            snap.profile.army_upgrade = { items: next };
+            saveAuItems(next);
+            renderActiveTab();
+          }
+          showToast("Quân Giới Khố", `Đã thêm ${added} loại quân giới có trong kho.`);
+        } catch (e) { showToast("Lỗi", e.message, "error"); }
+      };
+      const moveAu = (delta) => {
+        const idx = state.selectedAuIdx;
+        if (idx < 0 || idx >= auItems.length) return;
+        const nIdx = idx + delta;
+        if (nIdx < 0 || nIdx >= auItems.length) return;
+        const next = auItems.map((x) => ({ ...x }));
+        [next[idx], next[nIdx]] = [next[nIdx], next[idx]];
+        state.selectedAuIdx = nIdx;
+        snap.profile.army_upgrade = { items: next };
+        saveAuItems(next);
+        renderActiveTab();
+      };
+      $("btn-au-up").onclick = () => moveAu(-1);
+      $("btn-au-down").onclick = () => moveAu(1);
+      $("btn-au-del").onclick = () => {
+        const idx = state.selectedAuIdx;
+        if (idx < 0 || idx >= auItems.length) return;
+        const next = auItems.filter((_, i) => i !== idx);
+        state.selectedAuIdx = -1;
+        snap.profile.army_upgrade = { items: next };
+        saveAuItems(next);
+        renderActiveTab();
+      };
+      $("btn-au-now").onclick = () =>
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/army_upgrade/now`, {
+          method: "POST",
+          body: {
+            city_id: state.selectedAuCityId,
+            weapon_id: state.selectedAuWeaponId,
+            batch_mode: state.auBatchMode,
+            amount: state.auAmount,
+            reserve: state.auReserve,
+          },
+        }).catch((e) => showToast("Lỗi", e.message, "error"));
+      $("btn-tgl-army-upgrade").onclick = () => toggleTask("army_upgrade");
+    } else {
+      const syncCraft = () => {
+        const wids = [...root.querySelectorAll(".cr-w-chk:checked")].map((x) => Number(x.value));
+        const finalWids = wids.length ? wids : [101];
+        craftCities[String(state.selectedCraftCityId)] = {
+          city_id: state.selectedCraftCityId,
+          weapon_id: finalWids[0],
+          weapon_ids: finalWids,
+          amount: $("cr-amt").value,
+          interval: $("cr-int").value,
+          enabled: $("cr-en").checked,
+        };
+        const sum = $("cr-sel-summary");
+        if (sum) sum.textContent = craftLabelOf(finalWids);
+        scheduleProfileSave({ crafting: { cities: craftCities } });
+      };
+      $("cr-city").onchange = () => { state.selectedCraftCityId = Number($("cr-city").value); renderActiveTab(); };
+      ["cr-amt", "cr-int", "cr-en"].forEach((id) => ($(id).onchange = syncCraft));
+      root.querySelectorAll(".cr-w-chk").forEach((c) => (c.onchange = syncCraft));
+      root.querySelectorAll(".cr-row").forEach((tr) => {
+        tr.onclick = (e) => {
+          const cid = Number(tr.dataset.cid);
+          if (e.target.classList.contains("cr-tgl-cell")) {
+            const cur = craftCities[String(cid)] || { city_id: cid, weapon_id: 101, weapon_ids: [101], amount: "1000", interval: "5", enabled: false };
+            cur.enabled = !cur.enabled;
+            craftCities[String(cid)] = cur;
+            scheduleProfileSave({ crafting: { cities: craftCities } });
+            renderActiveTab();
+            return;
+          }
+          state.selectedCraftCityId = cid;
           renderActiveTab();
+        };
+      });
+      $("btn-cr-now").onclick = async () => {
+        await saveProfileImmediate(state.snapshot.profile);
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/crafting/now`, { method: "POST", body: { city_id: state.selectedCraftCityId } });
+      };
+      $("btn-tgl-craft").onclick = () => toggleTask("crafting");
+    }
+    updateRunningButtonsOnly();
+  }
+
+  function formatArmoryBannerHtml(st) {
+    if (!st) return `<strong>Quân Giới Khố:</strong> Đang tải hoặc chưa kiểm tra.`;
+    if (!st.is_unlocked) return `<strong>Quân Giới Khố:</strong> <span style="color:#f87171;">Chưa đủ cấp hoặc chưa chiếm quận thành</span>`;
+    const head = `<strong>Quân Giới Khố:</strong> Tỷ lệ <strong>${Number(st.rate_pct || 0).toFixed(1)}%</strong> (${st.rate_per_1000}/1000) · ${Number(st.batch_per_10min || 0).toLocaleString("vi-VN")}/10p · Tối đa 8h: <strong>${Number(st.max_batch_amount || 0).toLocaleString("vi-VN")}</strong>`;
+    const rem = Number(st.remaining_seconds || 0);
+    if (rem > 0) {
+      return `${head}<div style="margin-top:3px;">⏳ Đang nâng: <strong>${Number(st.active_src_amount || 0).toLocaleString("vi-VN")} ${esc(st.active_src_name || "")}</strong> → <strong>${Number(st.active_dst_amount || 0).toLocaleString("vi-VN")} ${esc(st.active_dst_name || "")}</strong> · <span class="au-cd" data-au-rem="${rem}">Còn ${fmtSec(rem)}</span></div>`;
+    }
+    return `${head}<div style="margin-top:3px;color:#4ade80;">✅ Đang rảnh</div>`;
+  }
+
+  function refreshAuQueueDom() {
+    const snap = state.snapshot;
+    if (!snap) return;
+    const bases = snap.roster?.bases || [];
+    const cities = snap.roster?.cities?.length ? snap.roster.cities : bases;
+    const auWeapons = state.meta?.army_upgrade_weapons?.length ? state.meta.army_upgrade_weapons : [
+      { src_id: 150, src_name: "Đông dương đao", dst_id: 153, dst_name: "Cường hóa Đông dương đao" },
+      { src_id: 151, src_name: "Thú vương thương", dst_id: 154, dst_name: "Cường hóa Thú vương thương" },
+      { src_id: 152, src_name: "Đồ mã qua", dst_id: 155, dst_name: "Cường hóa Đồ mã qua" },
+      { src_id: 250, src_name: "Ngưu giác cung", dst_id: 253, dst_name: "Cường hóa Ngưu giác cung" },
+      { src_id: 251, src_name: "Xạ ảnh cung", dst_id: 254, dst_name: "Cường hóa Xạ ảnh cung" },
+      { src_id: 252, src_name: "Hồng vũ cung", dst_id: 255, dst_name: "Cường hóa Hồng vũ cung" },
+      { src_id: 256, src_name: "Long phi hỏa nộ", dst_id: 257, dst_name: "Cường hóa Long phi hỏa nộ" },
+      { src_id: 351, src_name: "Long phi chiến giáp", dst_id: 352, dst_name: "Cường hóa Long phi chiến giáp" },
+      { src_id: 450, src_name: "Hung Nô phiêu kị", dst_id: 451, dst_name: "Cường hóa Hung Nô phiêu kị" },
+      { src_id: 452, src_name: "Long phi thiết kỵ", dst_id: 453, dst_name: "Cường hóa Long phi thiết kỵ" },
+    ];
+    const auWeaponById = Object.fromEntries(auWeapons.map((w) => [w.src_id, w]));
+    const auState = snap.aux?.army_upgrade_state || null;
+    const auStocksByCity = snap.aux?.army_upgrade_stocks || {};
+    const auItemStatuses = snap.aux?.army_upgrade_item_statuses || {};
+    const auItems = Array.isArray(snap.profile?.army_upgrade?.items) ? snap.profile.army_upgrade.items : [];
+
+    const pv = $("au-preview");
+    if (pv) {
+      const winfo = auWeaponById[state.selectedAuWeaponId];
+      const dstName = winfo ? winfo.dst_name : `#${state.selectedAuWeaponId}`;
+      const cStocks = auStocksByCity[String(state.selectedAuCityId)];
+      const stockTxt = cStocks ? ` | Tồn kho: ${Number(cStocks[String(state.selectedAuWeaponId)] || 0).toLocaleString("vi-VN")}` : "";
+      if (!auState || !auState.is_unlocked) {
+        pv.textContent = `Đích: ${dstName}${stockTxt}`;
+      } else {
+        const rate = Number(auState.rate_per_1000 || 0);
+        const per10 = Number(auState.batch_per_10min || 0);
+        const max8h = 48 * per10;
+        const amt = state.auBatchMode === "fixed" ? Math.min(max8h, Math.max(0, Number(state.auAmount || 0))) : max8h;
+        const outAmt = Math.floor((amt * rate) / 1000);
+        const dur = per10 > 0 && outAmt > 0 ? 600 * Math.ceil(amt / per10) : 0;
+        pv.textContent = outAmt > 0
+          ? `Đích: ${dstName} | Gửi ${amt.toLocaleString("vi-VN")} → Nhận ${outAmt.toLocaleString("vi-VN")} (${fmtSec(dur)})${stockTxt}`
+          : `Đích: ${dstName} | Dự kiến: 0${stockTxt}`;
+      }
+    }
+
+    const tbody = $("au-queue-tbody");
+    if (!tbody) return;
+    tbody.innerHTML = auItems.length ? auItems.map((it, idx) => {
+      const cname = cities.find((c) => c.id === it.city_id)?.name || `Thành ${it.city_id}`;
+      const winfo = auWeaponById[it.weapon_id];
+      const wlabel = winfo ? `${it.weapon_id}. ${winfo.src_name}` : `#${it.weapon_id}`;
+      const batchLabel = it.batch_mode === "fixed" ? String(it.amount || 1000) : "Tối đa 8h";
+      const cStocks = auStocksByCity[String(it.city_id)];
+      const stockTxt = cStocks ? Number(cStocks[String(it.weapon_id)] || 0).toLocaleString("vi-VN") : "?";
+      const stTxt = auItemStatuses[`${it.city_id}:${it.weapon_id}`] || (it.enabled ? "Sẵn sàng" : "Tắt");
+      return `<tr class="au-row row-clickable ${idx === state.selectedAuIdx ? "selected" : ""}" data-idx="${idx}">
+        <td class="au-tgl-cell" style="text-align:center;">${it.enabled ? "☑" : "☐"}</td>
+        <td>${esc(cname)}</td>
+        <td>${esc(wlabel)}</td>
+        <td>${esc(batchLabel)}</td>
+        <td>${Number(it.reserve || 0).toLocaleString("vi-VN")}</td>
+        <td>${esc(stockTxt)}</td>
+        <td>${esc(stTxt)}</td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--muted);">Chưa có mục nâng cấp. Bấm ➕ Thêm/Cập nhật hoặc 📦 Thêm có kho.</td></tr>`;
+
+    tbody.querySelectorAll(".au-row").forEach((tr) => {
+      tr.onclick = (e) => {
+        const idx = Number(tr.dataset.idx);
+        const curItems = Array.isArray(state.snapshot?.profile?.army_upgrade?.items) ? state.snapshot.profile.army_upgrade.items : [];
+        if (idx < 0 || idx >= curItems.length) return;
+        if (e.target.classList.contains("au-tgl-cell")) {
+          const next = curItems.map((x, i) => (i === idx ? { ...x, enabled: !x.enabled } : { ...x }));
+          state.snapshot.profile.army_upgrade = { items: next };
+          scheduleProfileSave({ army_upgrade: { items: next } });
+          refreshAuQueueDom();
           return;
         }
-        state.selectedCraftCityId = cid;
+        const it = curItems[idx];
+        state.selectedAuIdx = idx;
+        state.selectedAuCityId = Number(it.city_id);
+        state.selectedAuWeaponId = Number(it.weapon_id);
+        state.auBatchMode = it.batch_mode === "fixed" ? "fixed" : "max_8h";
+        state.auAmount = String(it.amount || "1000");
+        state.auReserve = String(it.reserve || "0");
         renderActiveTab();
       };
     });
-    $("btn-cr-now").onclick = async () => {
-      await saveProfileImmediate(state.snapshot.profile);
-      api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/crafting/now`, { method: "POST", body: { city_id: state.selectedCraftCityId } });
-    };
-    $("btn-tgl-craft").onclick = () => toggleTask("crafting");
   }
 
   // TAB 6: CHIẾN TRƯỜNG

@@ -34,13 +34,24 @@ from ..roster import Roster
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .crafting import WEAPONS_DATA
 
-# Các quân giới mở rộng xuất hiện trên Server 58+ ngoài 67 loại chế tạo cơ bản.
+# Các quân giới mở rộng (Server 58+, Hồng vũ cung 252 và 10 loại cường hóa từ Quân Giới Khố).
 EXTRA_WEAPONS_DATA: dict[int, tuple[str, str]] = {
+    153: ("Cường hóa Đông dương đao", "Binh khí"),
+    154: ("Cường hóa Thú vương thương", "Binh khí"),
+    155: ("Cường hóa Đồ mã qua", "Binh khí"),
+    252: ("Hồng vũ cung", "Cung nỗ"),
+    253: ("Cường hóa Ngưu giác cung", "Cung nỗ"),
+    254: ("Cường hóa Xạ ảnh cung", "Cung nỗ"),
+    255: ("Cường hóa Hồng vũ cung", "Cung nỗ"),
     256: ("Long phi hỏa nộ", "Cung nỗ"),
+    257: ("Cường hóa Long phi hỏa nộ", "Cung nỗ"),
     258: ("Thiên mệnh thần cung", "Cung nỗ"),
     351: ("Long phi chiến giáp", "Khôi giáp"),
+    352: ("Cường hóa Long phi chiến giáp", "Khôi giáp"),
     353: ("Thiên mệnh thần giáp", "Khôi giáp"),
+    451: ("Cường hóa Hung Nô phiêu kị", "Chiến mã"),
     452: ("Long phi thiết kỵ", "Chiến mã"),
+    453: ("Cường hóa Long phi thiết kỵ", "Chiến mã"),
     454: ("Thiên mệnh bảo câu", "Chiến mã"),
 }
 

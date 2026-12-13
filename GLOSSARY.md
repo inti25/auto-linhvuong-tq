@@ -351,6 +351,14 @@ _Avoid_: Đồ lính, vũ khí thô, trang bị lính
 Tiến trình tự động điều phối lệnh sản xuất trang thiết bị quân sự định kỳ tại các công xưởng chuyên trách trong thành trì (Xưởng Binh Khí, Xưởng Khôi Giáp, Xưởng Ngựa) theo chỉ định về chủng loại, số lượng mẻ và chu kỳ lặp lại.
 _Avoid_: Rèn vũ khí, đúc kiếm, mua đồ quân sự
 
+**Quân Giới Khố**:
+Công trình quận thành của liên minh cho phép chuyển đổi một số loại **Quân Giới** bậc cao thành phiên bản cường hóa theo tỷ lệ chuyển đổi và tốc độ xử lý phụ thuộc cấp hiệu lực công trình.
+_Avoid_: Xưởng quân giới thành (dành cho **Chế Tạo Quân Giới**), kho vũ khí, armory
+
+**Nâng Cấp Quân Giới**:
+Hoạt động chuyển đổi 10 loại **Quân Giới** đặc thù trong kho của một **Thành** sang phiên bản cường hóa tại **Quân Giới Khố**, bị giới hạn một lượt duy nhất toàn tài khoản tại cùng thời điểm theo khối thời gian 10 phút và tối đa 8 giờ mỗi lượt.
+_Avoid_: **Chế Tạo Quân Giới** (rèn mới tại xưởng trong Thành), **Cường Hóa Trang Bị** (ép đồ tướng cấp 1→15), ép quân giới
+
 **Ngưỡng Nhật Ký**:
 Giới hạn số dòng tối đa trên khung hiển thị giao diện (mặc định 500 dòng cho tác vụ thường, 300 dòng cho chiến trường) hoặc dung lượng tệp log trên ổ đĩa (mặc định 2MB/tệp, giữ 3 bản sao và lưu giữ tối đa 7 ngày) trước khi kích hoạt Cắt Tỉa Nhật Ký.
 _Avoid_: Max lines, log limit, dung lượng tối đa
