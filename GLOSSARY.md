@@ -22,8 +22,8 @@ Tướng chuyên về quân sự (loại 2), có chỉ số dũng võ, thể l�
 _Avoid_: Tướng võ, martial
 
 **Văn quan**:
-Tướng chuyên về mưu lược, nội chính và điều hành (loại 1), đảm nhiệm chức vụ **Thái thú**, **Quân sư**, nghiên cứu Kỹ Thuật Đại Học hoặc **Mưu sĩ** hỗ trợ, không tham gia đánh ải Thảo Phạt.
-_Avoid_: Văn tướng, mưu sĩ (khi chỉ chung văn chức)
+Tướng chuyên về mưu trí, nội chính và điều hành (loại 1), đảm nhiệm chức vụ **Thái thú**, **Quân sư**, nghiên cứu Kỹ Thuật Đại Học hoặc **Mưu sĩ** hỗ trợ, không tham gia đánh ải Thảo Phạt.
+_Avoid_: Quan văn, Văn tướng, mưu sĩ (khi chỉ chung văn chức)
 
 **Mưu sĩ**:
 Văn quan được biên chế đi theo hỗ trợ trực tiếp cho một Võ tướng cụ thể trong tác chiến (`special_status = 3`).
@@ -484,8 +484,12 @@ Hoạt động tầm phỏng và khám phá báu vật, danh tướng định k�
 _Avoid_: Đào bảo, quay thưởng, explore
 
 **Tự Động Trang Bị** (`Auto-Equip Generals`):
-Cơ chế truy vấn kho đồ đạc và trang bị đang mặc của toàn bộ tướng qua `Common.ashx?id=24` (`lType` ∈ {`1: Mũ`, `2: Vũ khí`, `3: Giáp`, `4: Thú cưỡi`}) và tự động phân bổ hoặc tháo trang bị qua `OPT.ashx?id=58` (`lCityTentID`, `lGeneralID`, `lEquipType`, `lEquipID`; với `lEquipID=0` là tháo đồ). Mã loại `item_type_id = XYZZ` (`item[2]`) quy định ô trang bị ở `X` (`1..4`) và phân hệ ở `Y` (`Y=1` cho **Võ tướng**, `Y=2` cho **Văn quan**). Hệ thống chỉ thao tác trên tướng rảnh (`status == 0`), tách riêng từng hệ và hỗ trợ tùy chọn **Đổi trang bị** (tháo về kho chia lại từ đầu) và **Tháo trang bị**. Với **Võ tướng**, ưu tiên theo cấp độ giảm dần (`Cao → Thấp`) và ghép trang bị theo bậc/phẩm chất giảm dần (`(-level, -item_type_id, item_id)`). Với **Văn quan**, phân bổ thông minh theo 3 tầng ưu tiên (**Thái thú** → **Mưu sĩ đang biên chế** → **Quan văn nhàn rỗi**, trong mỗi tầng xếp theo cấp độ giảm dần `Cao → Thấp`): **Thái thú** ưu tiên chọn trang bị có chỉ số **Nội chính** (`item[6]`) cao nhất trước, nhường trang bị thuần Trí mưu/Mị lực (`Nội chính = 0`) cho **Mưu sĩ đang biên chế** và **Quan văn nhàn rỗi**, sau đó mới vét đồ còn dư trong kho vào các ô còn trống của Thái thú.
+Cơ chế truy vấn kho đồ đạc và trang bị đang mặc của toàn bộ tướng qua `Common.ashx?id=24` (`lType` ∈ {`1: Mũ`, `2: Vũ khí`, `3: Giáp`, `4: Thú cưỡi`}), đọc 3 chỉ số thực tế tại `row[4..6]` (Sức Mạnh / Nhanh Nhẹn / Thống Lĩnh cho **Võ tướng** và Mị Lực / Mưu Trí / Nội Chính cho **Văn quan**) và tự động phân bổ hoặc tháo trang bị qua `OPT.ashx?id=58` (`lCityTentID`, `lGeneralID`, `lEquipType`, `lEquipID`; với `lEquipID=0` là tháo đồ). Mã loại `item_type_id = XYZZ` (`item[2]`) quy định ô trang bị ở `X` (`1..4`) và phân hệ ở `Y` (`Y=1` cho **Võ tướng**, `Y=2` cho **Văn quan**). Hệ thống chỉ thao tác trên tướng rảnh (`status == 0`), tách riêng từng hệ và hỗ trợ tùy chọn **Đổi trang bị** (tháo về kho chia lại từ đầu) và **Tháo trang bị**. Với **Võ tướng**, ưu tiên theo cấp độ giảm dần (`Cao → Thấp`) và ghép trang bị theo **Ưu Tiên Chỉ Số Trang Bị** (hoặc chế độ theo cấp trang bị). Với **Văn quan**, phân bổ thông minh theo 3 tầng ưu tiên (**Thái thú** → **Quân sư / Mưu sĩ đang biên chế** → **Văn quan nhàn rỗi**, trong mỗi tầng xếp theo cấp độ giảm dần `Cao → Thấp`): **Thái thú** giữ luật riêng ưu tiên trang bị có chỉ số **Nội chính** (`row[6]`) cao nhất trước (dùng **Ưu Tiên Chỉ Số Trang Bị** của **Văn quan** làm tiêu chí phụ khi bằng Nội chính), nhường trang bị có `Nội chính = 0` cho **Quân sư / Mưu sĩ đang biên chế** và **Văn quan nhàn rỗi** (ghép theo **Ưu Tiên Chỉ Số Trang Bị** của **Văn quan**), sau đó mới vét đồ còn dư trong kho vào các ô chưa mặc đồ Nội chính của Thái thú.
 _Avoid_: Mặc đồ ngẫu nhiên, auto-gear chung hệ, đồng bộ đồ mù quáng
+
+**Ưu Tiên Chỉ Số Trang Bị**:
+Thứ tự so sánh tuần tự theo 3 chỉ số thực của trang bị (hoặc chế độ theo cấp trang bị) được cấu hình độc lập cho **Võ tướng** (mặc định `Sức Mạnh → Thống Lĩnh → Nhanh Nhẹn`) và **Văn quan** (mặc định `Mưu Trí → Mị Lực → Nội Chính`), áp dụng đồng nhất cho cả 4 ô khi chạy **Tự Động Trang Bị**.
+_Avoid_: ưu tiên cấp cứng, điểm trọng số trang bị, lọc chỉ số thủ công
 
 **Cường Hóa Trang Bị**:
 Hoạt động nâng cấp bậc cường hóa của trang bị tướng trong kho từ cấp 1 đến cấp 15, chia làm hai giai đoạn (cấp 1→9 dùng Huyền Thiết, Phôi Cường Hóa, Búa Bảo Hộ; cấp 9→15 dùng Pha Lê).

@@ -667,3 +667,41 @@ def test_binh_man_split_stamina_and_army_thresholds_roundtrip_and_legacy_migrati
     assert base_cfg.to_dict()["stamina_threshold"] == "15"
     assert base_cfg.to_dict()["army_threshold"] == "75"
 
+
+def test_equip_profile_defaults_legacy_and_roundtrip(tmp_path):
+    from linhvuong.profile import EquipProfile
+
+    # Mặc định chuẩn theo ADR-0056
+    prof = Profile()
+    assert prof.equip.vo_stat_priority == "132"
+    assert prof.equip.van_stat_priority == "213"
+
+    # Tương thích ngược hồ sơ cũ chưa có mục equip & fallback khi giá trị không hợp lệ
+    legacy = Profile.from_dict({"version": 1})
+    assert legacy.equip.vo_stat_priority == "132"
+    assert legacy.equip.van_stat_priority == "213"
+
+    invalid = EquipProfile.from_dict({"vo_stat_priority": "999", "van_stat_priority": ""})
+    assert invalid.vo_stat_priority == "132"
+    assert invalid.van_stat_priority == "213"
+
+    # Chuẩn hóa từ nhãn hiển thị sang mã
+    from_labels = EquipProfile.from_dict(
+        {
+            "vo_stat_priority": "Thống Lĩnh → Sức Mạnh → Nhanh Nhẹn",
+            "van_stat_priority": "Theo cấp trang bị (Cao → Thấp)",
+        }
+    )
+    assert from_labels.vo_stat_priority == "312"
+    assert from_labels.van_stat_priority == "level"
+
+    # Roundtrip lưu & nạp
+    prof.equip.vo_stat_priority = "312"
+    prof.equip.van_stat_priority = "321"
+    saved_path = tmp_path / "auto_profile_eq_53.json"
+    ProfileStore.save(prof, saved_path)
+    reloaded = ProfileStore.load(saved_path)
+    assert reloaded.equip.vo_stat_priority == "312"
+    assert reloaded.equip.van_stat_priority == "321"
+
+

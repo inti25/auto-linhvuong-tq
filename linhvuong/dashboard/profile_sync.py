@@ -275,6 +275,7 @@ class ProfileSyncMixin:
             "army_upgrade": self._collect_army_upgrade_profile_dict() if hasattr(self, "_collect_army_upgrade_profile_dict") else {"items": []},
             "training": self._collect_training_profile_dict(),
             "civil_leveling": self._collect_civil_leveling_profile_dict(),
+            "equip": self._collect_equip_profile_dict() if hasattr(self, "_collect_equip_profile_dict") else {},
         }
 
     def _apply_unified_profile(self, data: dict) -> list[str]:
@@ -358,6 +359,12 @@ class ProfileSyncMixin:
         if "civil_leveling" in data and isinstance(data["civil_leveling"], dict):
             self._apply_civil_leveling_profile_dict(data["civil_leveling"])
             loaded_sections.append("Luyện Văn")
+
+        # 14. Trang Bị Tướng (Ưu tiên chỉ số)
+        if "equip" in data and isinstance(data["equip"], dict):
+            if hasattr(self, "_apply_equip_profile_dict"):
+                self._apply_equip_profile_dict(data["equip"])
+            loaded_sections.append("Trang Bị Tướng")
 
         return loaded_sections
 

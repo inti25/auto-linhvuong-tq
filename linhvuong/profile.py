@@ -13,6 +13,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from .generals import (
+    EQUIP_VAN_PRIORITY_DEFAULT,
+    EQUIP_VO_PRIORITY_DEFAULT,
+    normalize_equip_priority,
+)
+
 
 @dataclass
 class CityBuildingConfig:
@@ -1025,6 +1031,21 @@ class CivilLevelingProfile:
 
 
 @dataclass
+class EquipProfile:
+    vo_stat_priority: str = EQUIP_VO_PRIORITY_DEFAULT
+    van_stat_priority: str = EQUIP_VAN_PRIORITY_DEFAULT
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "EquipProfile":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            vo_stat_priority=normalize_equip_priority(data.get("vo_stat_priority"), "vo"),
+            van_stat_priority=normalize_equip_priority(data.get("van_stat_priority"), "van"),
+        )
+
+
+@dataclass
 class BaseSyncResult:
     """Kết quả Đồng Bộ Danh Sách Căn Cứ vào Hồ Sơ Cấu Hình."""
 
@@ -1108,6 +1129,7 @@ class Profile:
     nien_thu: NienThuProfile = field(default_factory=NienThuProfile)
     training: TrainingProfile = field(default_factory=TrainingProfile)
     civil_leveling: CivilLevelingProfile = field(default_factory=CivilLevelingProfile)
+    equip: EquipProfile = field(default_factory=EquipProfile)
 
     def sync_with_bases(
         self,
@@ -1357,6 +1379,7 @@ class Profile:
             nien_thu=NienThuProfile.from_dict(data.get("nien_thu", {})),
             training=TrainingProfile.from_dict(data.get("training", {})),
             civil_leveling=CivilLevelingProfile.from_dict(data.get("civil_leveling", {})),
+            equip=EquipProfile.from_dict(data.get("equip", {})),
         )
 
 

@@ -1058,3 +1058,203 @@ def test_civil_priority_tier_places_advisor_at_tier_1():
     assert civil_priority_tier(advisor) == 1
     assert civil_priority_tier(tactician) == 1
     assert civil_priority_tier(idle) == 2
+
+
+def test_equipment_item_stat_parsing_and_log_label():
+    """Đọc đúng row[4..6] thành stat1/stat2/stat3 và hiển thị chỉ số khác 0 trong log_label."""
+    from linhvuong.generals import EquipmentItem
+
+    def _handler(_ep, _oid, body):
+        if body.get("lType") == "2":
+            return {
+                "ret": 0,
+                "list": [
+                    [901, 1, 2142, 12, 50, 10, 30, 7, 0, ""],   # Vũ khí Võ: SM=50, NN=10, TL=30, Lv.8
+                    [902, 1, 2217, 5, 15, 40, 20, 9, 10, "VanA"],  # Quạt Văn: Mị=15, Mưu=40, Nội=20, Lv.10
+                ],
+            }
+        return {"ret": 0, "list": []}
+
+    gw = FakeGateway(_handler)
+    inv = fetch_equipment_inventory(gw)
+    vo_wp = inv.free_items[("vo", 2)][0]
+    assert (vo_wp.stat1, vo_wp.stat2, vo_wp.stat3, vo_wp.politics) == (50, 10, 30, 30)
+    assert vo_wp.short_label == "方天画戟 (Lv.8)"
+    assert vo_wp.log_label("132") == "方天画戟 (Lv.8 | SM+50, TL+30, NN+10)"
+
+    van_wp = inv.equipped_by_general[10][2]
+    assert (van_wp.stat1, van_wp.stat2, van_wp.stat3, van_wp.politics) == (15, 40, 20, 20)
+    assert van_wp.log_label("213") == "文曲星羽扇 (Lv.10 | Mưu+40, Mị+15, Nội+20)"
+
+    plain = EquipmentItem(item_id=1, equip_type=1, item_type_id=1104, level=3)
+    assert plain.log_label("132") == "精铁头盔 (Lv.3)"
+
+
+def test_configure_equipment_vo_stat_priority_and_non_reassign_swap():
+    """Võ tướng so sánh tuần tự thuần theo chỉ số và nhất quán thay đồ khi reassign_existing=False."""
+    from linhvuong.generals import EQUIP_PRIORITY_LEVEL
+
+    c1 = _make_city(100, "ThanhA")
+    vo1 = _make_gen(1, "Vo1", "vo", city_id=100, level=90)
+    vo2 = _make_gen(2, "Vo2", "vo", city_id=100, level=70)
+    vo3 = _make_gen(3, "Vo3", "vo", city_id=100, level=50)
+    roster = Roster(cities=[c1], camps=[], _generals={100: [vo3, vo1, vo2]})
+
+    # X (Lv.8): +50 SM, +0 NN, +0 TL
+    # Y (Lv.12): +45 SM, +20 NN, +35 TL
+    # Z (Lv.15): +0 SM, +10 NN, +90 TL
+    def _vo_handler(ep, oid, body):
+        if ep == "Common.ashx" and oid == 24 and body["lType"] == "2":
+            return {
+                "ret": 0,
+                "list": [
+                    [101, 1, 2142, 0, 50, 0, 0, 7, 0, ""],    # X (Lv.8)
+                    [102, 1, 2141, 0, 45, 20, 35, 11, 0, ""], # Y (Lv.12)
+                    [103, 1, 2140, 0, 0, 10, 90, 14, 0, ""],  # Z (Lv.15)
+                ],
+            }
+        return {"ret": 0, "list": []}
+
+    # 1. Mặc định "132" (SM -> TL -> NN): X > Y > Z
+    gw_132 = FakeGateway(_vo_handler)
+    logs_132: list[str] = []
+    sum_132 = configure_equipment(
+        gw_132, roster, [1, 2, 3], mode=EQUIP_MODE_ASSIGN, on_log=logs_132.append, vo_stat_priority="132"
+    )
+    assert sum_132.equipped == 3
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_132.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [(1, 101), (2, 102), (3, 103)]
+    assert any("SM+50" in line for line in logs_132)
+
+    # 2. Đổi sang "312" (TL -> SM -> NN): Z > Y > X
+    gw_312 = FakeGateway(_vo_handler)
+    configure_equipment(gw_312, roster, [1, 2, 3], mode=EQUIP_MODE_ASSIGN, vo_stat_priority="312")
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_312.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [(1, 103), (2, 102), (3, 101)]
+
+    # 3. Chế độ "level": Z (Lv.15) > Y (Lv.12) > X (Lv.8)
+    gw_lvl = FakeGateway(_vo_handler)
+    configure_equipment(
+        gw_lvl, roster, [1, 2, 3], mode=EQUIP_MODE_ASSIGN, vo_stat_priority=EQUIP_PRIORITY_LEVEL
+    )
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_lvl.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [(1, 103), (2, 102), (3, 101)]
+
+    # 4. reassign_existing=False vẫn thay món Lv.12 (+0 SM, +80 TL) bằng món Lv.1 (+15 SM, +0 TL) và hoàn trả về kho
+    def _swap_handler(ep, oid, body):
+        if ep == "Common.ashx" and oid == 24 and body["lType"] == "2":
+            return {
+                "ret": 0,
+                "list": [
+                    [201, 1, 2142, 0, 0, 10, 80, 11, 1, "Vo1"],  # Vo1 đang mặc Lv.12 (0 SM, 80 TL)
+                    [202, 1, 2104, 0, 15, 0, 0, 0, 0, ""],        # Kho có Lv.1 (15 SM, 0 TL)
+                ],
+            }
+        return {"ret": 0, "list": []}
+
+    gw_swap = FakeGateway(_swap_handler)
+    logs_swap: list[str] = []
+    sum_swap = configure_equipment(
+        gw_swap,
+        roster,
+        [1, 2],
+        mode=EQUIP_MODE_ASSIGN,
+        reassign_existing=False,
+        vo_stat_priority="132",
+        on_log=logs_swap.append,
+    )
+    assert sum_swap.equipped == 2
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_swap.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [
+        (1, 202),  # Vo1 đổi sang 202 (+15 SM), trả 201 về kho
+        (2, 201),  # Vo2 nhận lại 201
+    ]
+    assert any("thay " in line for line in logs_swap)
+
+
+def test_configure_equipment_van_stat_priority_and_mayor_tiebreaker():
+    """Thái thú giữ luật Nội chính > 0 + tie-breaker theo Văn; Mưu sĩ/Nhàn rỗi/Vét theo thứ tự Văn."""
+    c1 = _make_city(100, "ThanhA")
+    mayor = _make_gen(10, "ThaiThu", "van", city_id=100, level=200, special_status=1)
+    tactician = _make_gen(11, "MuuSi", "van", city_id=100, level=100, special_status=3)
+    idle_van = _make_gen(12, "VanIdle", "van", city_id=100, level=150, special_status=0)
+    roster = Roster(cities=[c1], camps=[], _generals={100: [idle_van, tactician, mayor]})
+
+    def _civil_handler(ep, oid, body):
+        if ep == "Common.ashx" and oid == 24:
+            lt = body["lType"]
+            if lt == "1":  # Mũ Nội=20 bằng nhau: 101 (Lv.5, Mưu=30, Mị=10) vs 102 (Lv.10, Mưu=10, Mị=35)
+                return {
+                    "ret": 0,
+                    "list": [
+                        [101, 1, 1220, 0, 10, 30, 20, 4, 0, ""],
+                        [102, 1, 1217, 0, 35, 10, 20, 9, 0, ""],
+                    ],
+                }
+            if lt == "2":  # Vũ khí Nội=0: 201 (Lv.5, Mưu=40, Mị=10) vs 202 (Lv.12, Mưu=25, Mị=50)
+                return {
+                    "ret": 0,
+                    "list": [
+                        [201, 1, 2220, 0, 10, 40, 0, 4, 0, ""],
+                        [202, 1, 2217, 0, 50, 25, 0, 11, 0, ""],
+                    ],
+                }
+            if lt == "4":  # Ngựa dư thứ 3 vét cho Thái thú ở Lượt 3
+                return {
+                    "ret": 0,
+                    "list": [
+                        [401, 1, 4213, 0, 5, 30, 0, 1, 0, ""],
+                        [402, 1, 4212, 0, 10, 20, 0, 1, 0, ""],
+                        [403, 1, 4205, 0, 15, 10, 0, 1, 0, ""],
+                    ],
+                }
+            return {"ret": 0, "list": []}
+        return {"ret": 0}
+
+    # 1. Mặc định "213" (Mưu Trí -> Mị Lực -> Nội Chính)
+    gw_213 = FakeGateway(_civil_handler)
+    sum_213 = configure_equipment(gw_213, roster, [10, 11, 12], mode=EQUIP_MODE_ASSIGN, van_stat_priority="213")
+    assert sum_213.equipped == 7
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipType"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_213.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [
+        (10, 1, 101),  # Thái thú: cùng Nội=20, Mưu=30 (101) thắng Mưu=10 (102)
+        (11, 1, 102),  # Mưu sĩ nhận mũ còn lại 102
+        (11, 2, 201),  # Mưu sĩ nhận vũ khí Mưu=40 (Lv.5)
+        (11, 4, 401),  # Mưu sĩ nhận ngựa Mưu=30
+        (12, 2, 202),  # Văn nhàn rỗi nhận vũ khí Mưu=25 (Lv.12)
+        (12, 4, 402),  # Văn nhàn rỗi nhận ngựa Mưu=20
+        (10, 4, 403),  # Thái thú vét ngựa còn dư ở Lượt 3 (không ghi đè mũ Nội=20)
+    ]
+
+    # 2. Đổi sang "123" (Mị Lực -> Mưu Trí -> Nội Chính): Thái thú tie-break chọn 102 (Mị=35), Mưu sĩ chọn 202 (Mị=50)
+    gw_123 = FakeGateway(_civil_handler)
+    configure_equipment(gw_123, roster, [10, 11, 12], mode=EQUIP_MODE_ASSIGN, van_stat_priority="123")
+    assert [
+        (int(b["lGeneralID"]), int(b["lEquipType"]), int(b["lEquipID"]))
+        for ep, oid, b in gw_123.calls
+        if ep == "OPT.ashx" and oid == 58
+    ] == [
+        (10, 1, 102),  # Thái thú: cùng Nội=20, Mị=35 (102) thắng Mị=10 (101)
+        (11, 1, 101),  # Mưu sĩ nhận mũ còn lại 101
+        (11, 2, 202),  # Mưu sĩ nhận vũ khí Mị=50
+        (11, 4, 403),  # Mưu sĩ nhận ngựa Mị=15
+        (12, 2, 201),  # Văn nhàn rỗi nhận vũ khí Mị=10
+        (12, 4, 402),  # Văn nhàn rỗi nhận ngựa Mị=10
+        (10, 4, 401),  # Thái thú vét ngựa còn dư 401
+    ]
+

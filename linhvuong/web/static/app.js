@@ -382,6 +382,29 @@
     showGameLoginView(null);
   }
 
+  const DEFAULT_EQUIP_PRIORITY_OPTIONS = {
+    vo: [
+      { id: "132", label: "Sức Mạnh → Thống Lĩnh → Nhanh Nhẹn" },
+      { id: "123", label: "Sức Mạnh → Nhanh Nhẹn → Thống Lĩnh" },
+      { id: "312", label: "Thống Lĩnh → Sức Mạnh → Nhanh Nhẹn" },
+      { id: "321", label: "Thống Lĩnh → Nhanh Nhẹn → Sức Mạnh" },
+      { id: "213", label: "Nhanh Nhẹn → Sức Mạnh → Thống Lĩnh" },
+      { id: "231", label: "Nhanh Nhẹn → Thống Lĩnh → Sức Mạnh" },
+      { id: "level", label: "Theo cấp trang bị (Cao → Thấp)" },
+    ],
+    van: [
+      { id: "213", label: "Mưu Trí → Mị Lực → Nội Chính" },
+      { id: "231", label: "Mưu Trí → Nội Chính → Mị Lực" },
+      { id: "123", label: "Mị Lực → Mưu Trí → Nội Chính" },
+      { id: "132", label: "Mị Lực → Nội Chính → Mưu Trí" },
+      { id: "321", label: "Nội Chính → Mưu Trí → Mị Lực" },
+      { id: "312", label: "Nội Chính → Mị Lực → Mưu Trí" },
+      { id: "level", label: "Theo cấp trang bị (Cao → Thấp)" },
+    ],
+    vo_default: "132",
+    van_default: "213",
+  };
+
   const DEFAULT_AUTOSTART_OPTIONS = [
     { id: "building", label: "🏛️ Xây dựng" },
     { id: "research", label: "🔬 Nghiên cứu" },
@@ -3829,9 +3852,15 @@
     let inv = null;
     try { inv = (await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/equip/inventory`)).inventory; } catch {}
     const initCity = state.selectedOverviewCityId && bases.some((b) => b.id === state.selectedOverviewCityId) ? String(state.selectedOverviewCityId) : "all";
+    const prioOpts = state.meta?.equip_priority_options || DEFAULT_EQUIP_PRIORITY_OPTIONS;
+    const eqProfile = state.snapshot?.profile?.equip || {};
+    const voOpts = prioOpts.vo?.length ? prioOpts.vo : DEFAULT_EQUIP_PRIORITY_OPTIONS.vo;
+    const vanOpts = prioOpts.van?.length ? prioOpts.van : DEFAULT_EQUIP_PRIORITY_OPTIONS.van;
+    const initVoPrio = voOpts.some((o) => o.id === eqProfile.vo_stat_priority) ? eqProfile.vo_stat_priority : (prioOpts.vo_default || "132");
+    const initVanPrio = vanOpts.some((o) => o.id === eqProfile.van_stat_priority) ? eqProfile.van_stat_priority : (prioOpts.van_default || "213");
 
     openModal(
-      "🛡️ Tự Động Trang Bị Quan Văn & Võ Tướng",
+      "🛡️ Tự Động Trang Bị Văn Quan & Võ Tướng",
       `<div class="form-row">
          <label>Thành / Trại <select id="eq-city"><option value="all">🌟 Tất cả căn cứ</option>${bases.map((b) => `<option value="${b.id}" ${String(b.id) === initCity ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("")}</select></label>
          <label>Phân hệ <select id="eq-role"><option value="all">Tất cả (Võ & Văn)</option><option value="vo">Võ tướng</option><option value="van">Văn quan</option></select></label>
@@ -3845,6 +3874,10 @@
          <button id="btn-eq-miss" class="btn-sm">✨ Thiếu đồ</button>
        </div>
        <div id="eq-summary" style="font-size:12px;color:var(--muted);margin-bottom:6px;"></div>
+       <div class="form-row">
+         <label>⚔️ Ưu tiên Võ <select id="eq-vo-prio">${voOpts.map((o) => `<option value="${esc(o.id)}" ${o.id === initVoPrio ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
+         <label>📜 Ưu tiên Văn <select id="eq-van-prio">${vanOpts.map((o) => `<option value="${esc(o.id)}" ${o.id === initVanPrio ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
+       </div>
        <div class="form-row"><label><input id="eq-reassign" type="checkbox"/> Đổi trang bị (tháo toàn bộ đồ của các tướng đã chọn về kho để chia lại từ đầu theo cấp Cao → Thấp)</label></div>
        <div class="table-wrap" style="max-height:260px;">
          <table><thead><tr><th><input id="eq-all" type="checkbox"/></th><th>Tên tướng</th><th>Chức vụ</th><th>Thành / Trại</th><th>Cấp</th><th>Mũ</th><th>Vũ khí</th><th>Giáp</th><th>Thú cưỡi</th><th>Trạng thái</th></tr></thead>
@@ -3915,6 +3948,16 @@
 
     $("eq-city").onchange = renderEquipModalBody;
     $("eq-role").onchange = renderEquipModalBody;
+    const saveEquipPriority = () => {
+      scheduleProfileSave({
+        equip: {
+          vo_stat_priority: $("eq-vo-prio")?.value || prioOpts.vo_default || "132",
+          van_stat_priority: $("eq-van-prio")?.value || prioOpts.van_default || "213",
+        },
+      });
+    };
+    $("eq-vo-prio").onchange = saveEquipPriority;
+    $("eq-van-prio").onchange = saveEquipPriority;
     $("eq-all").onchange = () => { const ch = $("eq-all").checked; visibleGens().forEach((g) => (ch ? selectedIds.add(g.id) : selectedIds.delete(g.id))); renderEquipModalBody(); };
     $("btn-eq-all").onclick = () => { visibleGens().forEach((g) => selectedIds.add(g.id)); renderEquipModalBody(); };
     $("btn-eq-none").onclick = () => { selectedIds.clear(); renderEquipModalBody(); };
@@ -3940,7 +3983,7 @@
       pruneSelectedIds();
       const ids = [...selectedIds];
       if (!ids.length) {
-        showToast("Trang bị", "Vui lòng chọn ít nhất 1 Quan văn hoặc Võ tướng.", "warn");
+        showToast("Trang bị", "Vui lòng chọn ít nhất 1 Văn quan hoặc Võ tướng.", "warn");
         return;
       }
       const visIds = new Set(visibleGens().map((g) => g.id));
@@ -3953,7 +3996,13 @@
       }
       api(`/api/accounts/${encodeURIComponent(state.currentKey)}/equip/run`, {
         method: "POST",
-        body: { mode, general_ids: ids, reassign: mode === "assign" ? $("eq-reassign").checked : false },
+        body: {
+          mode,
+          general_ids: ids,
+          reassign: mode === "assign" ? $("eq-reassign").checked : false,
+          vo_stat_priority: $("eq-vo-prio")?.value || prioOpts.vo_default || "132",
+          van_stat_priority: $("eq-van-prio")?.value || prioOpts.van_default || "213",
+        },
       })
         .then(() => showToast("Trang bị", toastMsg))
         .catch((e) => showToast("Lỗi", e.message, "error"));

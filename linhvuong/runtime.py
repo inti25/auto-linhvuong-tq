@@ -77,6 +77,7 @@ from .generals import (
     fetch_equipment_inventory,
     general_name_width,
     is_max_add_mode,
+    normalize_equip_priority,
     parse_stamina_threshold,
     rename_generals,
     reward_all_generals,
@@ -3861,11 +3862,36 @@ class AccountSession:
         self._equip_inventory = data
         return data
 
-    def run_equip_action(self, mode: str, general_ids: list[int], reassign: bool = False) -> None:
+    def run_equip_action(
+        self,
+        mode: str,
+        general_ids: list[int],
+        reassign: bool = False,
+        vo_stat_priority: Optional[str] = None,
+        van_stat_priority: Optional[str] = None,
+    ) -> None:
         if self._equip_running:
             raise RuntimeError("Đang xử lý Trang bị.")
         if not general_ids:
             raise ValueError("Vui lòng chọn ít nhất 1 tướng.")
+        vo_prio = normalize_equip_priority(
+            vo_stat_priority if vo_stat_priority is not None else self.profile.equip.vo_stat_priority,
+            "vo",
+        )
+        van_prio = normalize_equip_priority(
+            van_stat_priority if van_stat_priority is not None else self.profile.equip.van_stat_priority,
+            "van",
+        )
+        if (
+            vo_prio != self.profile.equip.vo_stat_priority
+            or van_prio != self.profile.equip.van_stat_priority
+        ):
+            with self._lock:
+                self.profile.equip.vo_stat_priority = vo_prio
+                self.profile.equip.van_stat_priority = van_prio
+            self.save_profile()
+            self._emit("profile_updated", self.profile.to_dict())
+
         self._equip_running = True
         self._equip_stop.clear()
         self._equip_status = "Đang xử lý Trang bị..."
@@ -3882,6 +3908,8 @@ class AccountSession:
                     reassign_existing=reassign,
                     stop_event=self._equip_stop,
                     on_log=lambda m: self.append_log("equip", m),
+                    vo_stat_priority=vo_prio,
+                    van_stat_priority=van_prio,
                 )
                 self._equip_status = f"Hoàn tất: {summary.equipped} mặc, {summary.unequipped} tháo, {summary.failed} lỗi"
                 self.fetch_equip_inventory()

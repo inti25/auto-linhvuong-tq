@@ -37,6 +37,34 @@ EQUIP_MODE_ASSIGN = "assign"
 EQUIP_MODE_UNEQUIP = "unequip"
 VALID_EQUIP_MODES = (EQUIP_MODE_ASSIGN, EQUIP_MODE_UNEQUIP)
 
+EQUIP_PRIORITY_LEVEL = "level"
+EQUIP_VO_PRIORITY_DEFAULT = "132"  # Sức Mạnh -> Thống Lĩnh -> Nhanh Nhẹn
+EQUIP_VAN_PRIORITY_DEFAULT = "213"  # Mưu Trí -> Mị Lực -> Nội Chính
+
+EQUIP_VO_PRIORITY_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("132", "Sức Mạnh → Thống Lĩnh → Nhanh Nhẹn"),
+    ("123", "Sức Mạnh → Nhanh Nhẹn → Thống Lĩnh"),
+    ("312", "Thống Lĩnh → Sức Mạnh → Nhanh Nhẹn"),
+    ("321", "Thống Lĩnh → Nhanh Nhẹn → Sức Mạnh"),
+    ("213", "Nhanh Nhẹn → Sức Mạnh → Thống Lĩnh"),
+    ("231", "Nhanh Nhẹn → Thống Lĩnh → Sức Mạnh"),
+    (EQUIP_PRIORITY_LEVEL, "Theo cấp trang bị (Cao → Thấp)"),
+)
+EQUIP_VAN_PRIORITY_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("213", "Mưu Trí → Mị Lực → Nội Chính"),
+    ("231", "Mưu Trí → Nội Chính → Mị Lực"),
+    ("123", "Mị Lực → Mưu Trí → Nội Chính"),
+    ("132", "Mị Lực → Nội Chính → Mưu Trí"),
+    ("321", "Nội Chính → Mưu Trí → Mị Lực"),
+    ("312", "Nội Chính → Mị Lực → Mưu Trí"),
+    (EQUIP_PRIORITY_LEVEL, "Theo cấp trang bị (Cao → Thấp)"),
+)
+VALID_EQUIP_PRIORITIES: frozenset[str] = frozenset(
+    {"123", "132", "213", "231", "312", "321", EQUIP_PRIORITY_LEVEL}
+)
+EQUIP_STAT_SHORT_VO: dict[int, str] = {1: "SM", 2: "NN", 3: "TL"}
+EQUIP_STAT_SHORT_VAN: dict[int, str] = {1: "Mị", 2: "Mưu", 3: "Nội"}
+
 ITEM_NAME_MAPPING: dict[int, str] = {
     # Mũ Võ (11xx)
     1101: "防御头盔",
@@ -990,8 +1018,38 @@ def auto_swap_low_stamina_tacticians(
 
 
 # -----------------------------------------------------------------------------
-# TỰ ĐỘNG TRANG BỊ QUAN VĂN & VÕ TƯỚNG
+# TỰ ĐỘNG TRANG BỊ VĂN QUAN & VÕ TƯỚNG
 # -----------------------------------------------------------------------------
+def equip_priority_options(role: str) -> tuple[tuple[str, str], ...]:
+    """Trả về danh sách (mã, nhãn hiển thị) thứ tự ưu tiên trang bị theo phân hệ."""
+    return EQUIP_VAN_PRIORITY_OPTIONS if role == "van" else EQUIP_VO_PRIORITY_OPTIONS
+
+
+def normalize_equip_priority(raw: Any, role: str) -> str:
+    """Chuẩn hóa mã hoặc nhãn ưu tiên chỉ số trang bị về mã hợp lệ theo phân hệ."""
+    default = EQUIP_VAN_PRIORITY_DEFAULT if role == "van" else EQUIP_VO_PRIORITY_DEFAULT
+    if raw is None:
+        return default
+    text = str(raw).strip()
+    if not text:
+        return default
+    if text in VALID_EQUIP_PRIORITIES:
+        return text
+    for code, label in equip_priority_options(role):
+        if text == label:
+            return code
+    return default
+
+
+def equip_priority_label(priority: str, role: str) -> str:
+    """Trả về nhãn hiển thị tương ứng của mã ưu tiên chỉ số trang bị."""
+    code = normalize_equip_priority(priority, role)
+    for opt_code, label in equip_priority_options(role):
+        if opt_code == code:
+            return label
+    return code
+
+
 def get_item_display_name(item_type_id: int) -> str:
     """Trả về tên hiển thị của trang bị theo item_type_id."""
     tid = int(item_type_id)
@@ -1025,6 +1083,17 @@ class EquipmentItem:
     general_id: int = 0
     general_name: str = ""
     politics: int = 0
+    stat1: int = 0
+    stat2: int = 0
+    stat3: int = 0
+
+    def __post_init__(self) -> None:
+        s3 = int(self.stat3 or 0)
+        pol = int(self.politics or 0)
+        if s3 == 0 and pol > 0:
+            object.__setattr__(self, "stat3", pol)
+        elif pol == 0 and s3 > 0:
+            object.__setattr__(self, "politics", s3)
 
     @property
     def role(self) -> Optional[str]:
@@ -1037,6 +1106,77 @@ class EquipmentItem:
     @property
     def short_label(self) -> str:
         return f"{self.name} (Lv.{self.level})"
+
+    def stat_value(self, idx: int) -> int:
+        """Trả về giá trị chỉ số thứ 1/2/3 (row[4]/row[5]/row[6])."""
+        if idx == 1:
+            return int(self.stat1 or 0)
+        if idx == 2:
+            return int(self.stat2 or 0)
+        if idx == 3:
+            return int(self.stat3 or self.politics or 0)
+        return 0
+
+    def rank_tuple(self, priority: str) -> tuple[int, ...]:
+        """Tuple giá trị giảm dần để so sánh hơn/thua giữa hai món trang bị."""
+        prio = normalize_equip_priority(priority, self.role or "vo")
+        if prio == EQUIP_PRIORITY_LEVEL:
+            return (self.level, self.item_type_id)
+        p1, p2, p3 = (int(ch) for ch in prio)
+        return (
+            self.stat_value(p1),
+            self.stat_value(p2),
+            self.stat_value(p3),
+            self.level,
+            self.item_type_id,
+        )
+
+    def sort_key_for(self, priority: str) -> tuple[int, ...]:
+        """Khóa sắp xếp kho giảm dần theo thứ tự ưu tiên chỉ số đã chọn."""
+        return (*(-v for v in self.rank_tuple(priority)), self.item_id)
+
+    def mayor_rank_tuple(self, van_priority: str = EQUIP_VAN_PRIORITY_DEFAULT) -> tuple[int, ...]:
+        """Tuple xếp hạng cho Thái thú: Nội chính trước, sau đó theo thứ tự Văn rồi cấp/loại."""
+        prio = normalize_equip_priority(van_priority, "van")
+        if prio == EQUIP_PRIORITY_LEVEL:
+            return (self.politics, self.level, self.item_type_id)
+        other = tuple(int(ch) for ch in prio if ch != "3")
+        return (
+            self.politics,
+            *(self.stat_value(i) for i in other),
+            self.level,
+            self.item_type_id,
+        )
+
+    def mayor_sort_key_for(self, van_priority: str = EQUIP_VAN_PRIORITY_DEFAULT) -> tuple[int, ...]:
+        """Khóa sắp xếp ưu tiên cho Thái thú với tie-breaker theo cấu hình Văn quan."""
+        return (*(-v for v in self.mayor_rank_tuple(van_priority)), self.item_id)
+
+    def stats_summary(
+        self,
+        priority: Optional[str] = None,
+        role_hint: Optional[str] = None,
+    ) -> str:
+        """Chuỗi tóm tắt các chỉ số khác 0 của trang bị theo thứ tự ưu tiên."""
+        role = role_hint or self.role or "vo"
+        short_map = EQUIP_STAT_SHORT_VAN if role == "van" else EQUIP_STAT_SHORT_VO
+        if priority and len(priority) == 3 and set(priority) == {"1", "2", "3"}:
+            order = tuple(int(ch) for ch in priority)
+        else:
+            order = (1, 2, 3)
+        parts = [f"{short_map[idx]}+{self.stat_value(idx)}" for idx in order if self.stat_value(idx) > 0]
+        return ", ".join(parts)
+
+    def log_label(
+        self,
+        priority: Optional[str] = None,
+        role_hint: Optional[str] = None,
+    ) -> str:
+        """Nhãn hiển thị trong Nhật ký Trang bị (kèm chỉ số khác 0 nếu có)."""
+        summary = self.stats_summary(priority=priority, role_hint=role_hint)
+        if summary:
+            return f"{self.name} (Lv.{self.level} | {summary})"
+        return self.short_label
 
     @property
     def sort_key(self) -> tuple[int, int, int]:
@@ -1092,7 +1232,10 @@ def _parse_inventory_rows_for_type(
         item_id = int(row[0] or 0)
         quantity = max(1, int(row[1] or 1))
         item_type_id = int(row[2] or 0)
-        politics = max(0, int(row[6] or 0))
+        stat1 = max(0, int(row[4] or 0))
+        stat2 = max(0, int(row[5] or 0))
+        stat3 = max(0, int(row[6] or 0))
+        politics = stat3
         level = parse_equipment_level(row[7])
         general_id = int(row[8] or 0)
         general_name = str(row[9] or "") if len(row) > 9 else ""
@@ -1109,6 +1252,9 @@ def _parse_inventory_rows_for_type(
                 general_id=general_id,
                 general_name=general_name,
                 politics=politics,
+                stat1=stat1,
+                stat2=stat2,
+                stat3=stat3,
             )
         else:
             free_quantities[item_id] = quantity
@@ -1125,6 +1271,9 @@ def _parse_inventory_rows_for_type(
                             quantity=quantity - copy_idx,
                             general_id=0,
                             politics=politics,
+                            stat1=stat1,
+                            stat2=stat2,
+                            stat3=stat3,
                         )
                     )
 
@@ -1299,9 +1448,12 @@ def _equip_single_slot(
     current_item: Optional[EquipmentItem],
     on_log: Optional[Callable[[str], None]],
     role_note: str = "",
+    stat_priority: str = EQUIP_PRIORITY_LEVEL,
+    log_priority: Optional[str] = None,
 ) -> bool:
     """Thực hiện mặc/nâng cấp một ứng viên vào ô trang bị và đồng bộ kho/server."""
     slot_name = EQUIP_SLOT_NAMES[equip_type]
+    log_prio = log_priority or stat_priority
     ok, _ret, msg = equip_general_item(gateway, city_id, gen.id, equip_type, candidate.item_id)
     if ok:
         for idx, item in enumerate(pool):
@@ -1314,18 +1466,23 @@ def _equip_single_slot(
             if replaced_role in ("vo", "van"):
                 back_pool = inventory.free_items.setdefault((replaced_role, equip_type), [])
                 back_pool.append(replace(current_item, general_id=0, general_name="", quantity=1))
-                back_pool.sort(key=lambda it: it.sort_key)
+                back_pool.sort(key=lambda it: it.sort_key_for(stat_priority))
         inventory.equipped_by_general.setdefault(gen.id, {})[equip_type] = replace(
             candidate,
             quantity=1,
             general_id=gen.id,
             general_name=gen.name,
         )
-        upgrade_note = f" (thay {current_item.short_label})" if current_item is not None else ""
+        cand_label = candidate.log_label(log_prio, role_hint=gen.role)
+        upgrade_note = (
+            f" (thay {current_item.log_label(log_prio, role_hint=gen.role)})"
+            if current_item is not None
+            else ""
+        )
         _emit(
             on_log,
             f"   ✅ [{city_name}] {gen.name}{role_note} (Lv.{gen.level}) mặc {slot_name}: "
-            f"{candidate.short_label}{upgrade_note}",
+            f"{cand_label}{upgrade_note}",
         )
         if candidate.quantity > 1 or current_item is not None:
             _refresh_free_slot_from_server(
@@ -1341,7 +1498,8 @@ def _equip_single_slot(
     pool[:] = [it for it in pool if it.item_id != candidate.item_id]
     _emit(
         on_log,
-        f"   ❌ [{city_name}] {gen.name}{role_note} mặc {slot_name} ({candidate.short_label}) thất bại: {msg}",
+        f"   ❌ [{city_name}] {gen.name}{role_note} mặc {slot_name} "
+        f"({candidate.log_label(log_prio, role_hint=gen.role)}) thất bại: {msg}",
     )
     return False
 
@@ -1357,8 +1515,9 @@ def _assign_standard_targets(
     on_log: Optional[Callable[[str], None]],
     on_progress: Optional[Callable[[int, int], None]],
     role_note: str = "",
+    stat_priority: str = EQUIP_PRIORITY_LEVEL,
 ) -> tuple[bool, int]:
-    """Phân bổ trang bị theo thứ tự bậc phẩm chất giảm dần (sort_key) cho một nhóm tướng."""
+    """Phân bổ trang bị theo thứ tự ưu tiên chỉ số (hoặc cấp trang bị) cho một nhóm tướng."""
     for city_id, city_name, gen in targets:
         if stop_event and stop_event.is_set():
             summary.stopped = True
@@ -1372,7 +1531,7 @@ def _assign_standard_targets(
                 return False, processed
 
             pool = inventory.free_items.setdefault((gen.role, equip_type), [])
-            pool.sort(key=lambda it: it.sort_key)
+            pool.sort(key=lambda it: it.sort_key_for(stat_priority))
             current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
 
             if not pool:
@@ -1384,7 +1543,7 @@ def _assign_standard_targets(
 
             candidate = pool[0]
             if current_item is not None and (
-                (candidate.level, candidate.item_type_id) <= (current_item.level, current_item.item_type_id)
+                candidate.rank_tuple(stat_priority) <= current_item.rank_tuple(stat_priority)
             ):
                 summary.skipped_optimal += 1
                 continue
@@ -1402,6 +1561,7 @@ def _assign_standard_targets(
                 current_item,
                 on_log,
                 role_note=role_note,
+                stat_priority=stat_priority,
             )
 
         processed += 1
@@ -1421,8 +1581,17 @@ def _assign_civil_generals(
     stop_event: Optional[threading.Event],
     on_log: Optional[Callable[[str], None]],
     on_progress: Optional[Callable[[int, int], None]],
+    van_stat_priority: str = EQUIP_VAN_PRIORITY_DEFAULT,
 ) -> tuple[bool, int]:
     """Biên chế đồ thông minh cho Văn quan: Thái thú (Nội chính) -> Mưu sĩ -> Nhàn rỗi -> Vét Thái thú."""
+    van_prio = normalize_equip_priority(van_stat_priority, "van")
+    van_prio_label = equip_priority_label(van_prio, "van")
+    mayor_log_prio = (
+        EQUIP_PRIORITY_LEVEL
+        if van_prio == EQUIP_PRIORITY_LEVEL
+        else "3" + "".join(ch for ch in van_prio if ch != "3")
+    )
+
     active_tac_ids = roster.active_tactician_ids()
     mayor_targets: list[tuple[int, str, General]] = []
     tactician_targets: list[tuple[int, str, General]] = []
@@ -1461,7 +1630,7 @@ def _assign_civil_generals(
                 current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
                 pol_candidates = sorted(
                     (it for it in pool if it.politics > 0),
-                    key=lambda it: it.mayor_sort_key,
+                    key=lambda it: it.mayor_sort_key_for(van_prio),
                 )
 
                 if not pol_candidates:
@@ -1473,8 +1642,7 @@ def _assign_civil_generals(
                 candidate = pol_candidates[0]
                 mayor_resolved_slots.add((gen.id, equip_type))
                 if current_item is not None and (
-                    (candidate.politics, candidate.level, candidate.item_type_id)
-                    <= (current_item.politics, current_item.level, current_item.item_type_id)
+                    candidate.mayor_rank_tuple(van_prio) <= current_item.mayor_rank_tuple(van_prio)
                 ):
                     summary.skipped_optimal += 1
                     continue
@@ -1492,13 +1660,15 @@ def _assign_civil_generals(
                     current_item,
                     on_log,
                     role_note=" [Thái thú]",
+                    stat_priority=van_prio,
+                    log_priority=mayor_log_prio,
                 )
 
-    # Lượt 2: Mưu sĩ đang biên chế rồi mới đến Quan văn nhàn rỗi
+    # Lượt 2: Quân sư / Mưu sĩ đang biên chế rồi mới đến Văn quan nhàn rỗi
     if tactician_targets:
         _emit(
             on_log,
-            f"📌 Đang phân bổ trang bị Mưu sĩ đang biên chế ({len(tactician_targets)} tướng, ưu tiên Cao → Thấp)...",
+            f"📌 Đang phân bổ trang bị Mưu sĩ đang biên chế ({len(tactician_targets)} tướng, {van_prio_label})...",
         )
         ok, processed = _assign_standard_targets(
             gateway,
@@ -1511,6 +1681,7 @@ def _assign_civil_generals(
             on_log,
             on_progress,
             role_note=" [Mưu sĩ]",
+            stat_priority=van_prio,
         )
         if not ok:
             return False, processed
@@ -1518,7 +1689,7 @@ def _assign_civil_generals(
     if idle_civil_targets:
         _emit(
             on_log,
-            f"📌 Đang phân bổ trang bị Quan văn nhàn rỗi ({len(idle_civil_targets)} tướng, ưu tiên Cao → Thấp)...",
+            f"📌 Đang phân bổ trang bị Văn quan nhàn rỗi ({len(idle_civil_targets)} tướng, {van_prio_label})...",
         )
         ok, processed = _assign_standard_targets(
             gateway,
@@ -1530,6 +1701,7 @@ def _assign_civil_generals(
             stop_event,
             on_log,
             on_progress,
+            stat_priority=van_prio,
         )
         if not ok:
             return False, processed
@@ -1542,7 +1714,10 @@ def _assign_civil_generals(
             for eq_type in EQUIP_TYPES
         )
         if has_unresolved:
-            _emit(on_log, f"📌 Đang vét trang bị còn dư vào ô trống cho Thái thú ({len(mayor_targets)} tướng)...")
+            _emit(
+                on_log,
+                f"📌 Đang vét trang bị còn dư vào ô trống cho Thái thú ({len(mayor_targets)} tướng, {van_prio_label})...",
+            )
         for city_id, city_name, gen in mayor_targets:
             if stop_event and stop_event.is_set():
                 summary.stopped = True
@@ -1558,7 +1733,7 @@ def _assign_civil_generals(
                     return False, processed
 
                 pool = inventory.free_items.setdefault(("van", equip_type), [])
-                pool.sort(key=lambda it: it.sort_key)
+                pool.sort(key=lambda it: it.sort_key_for(van_prio))
                 current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
 
                 if not pool:
@@ -1570,8 +1745,8 @@ def _assign_civil_generals(
 
                 candidate = pool[0]
                 if current_item is not None and (
-                    (candidate.politics, candidate.level, candidate.item_type_id)
-                    <= (current_item.politics, current_item.level, current_item.item_type_id)
+                    current_item.politics > 0
+                    or candidate.rank_tuple(van_prio) <= current_item.rank_tuple(van_prio)
                 ):
                     summary.skipped_optimal += 1
                     continue
@@ -1589,6 +1764,7 @@ def _assign_civil_generals(
                     current_item,
                     on_log,
                     role_note=" [Thái thú]",
+                    stat_priority=van_prio,
                 )
 
             processed += 1
@@ -1607,10 +1783,15 @@ def configure_equipment(
     stop_event: Optional[threading.Event] = None,
     on_log: Optional[Callable[[str], None]] = None,
     on_progress: Optional[Callable[[int, int], None]] = None,
+    vo_stat_priority: Optional[str] = None,
+    van_stat_priority: Optional[str] = None,
 ) -> EquipSummary:
-    """Tự động trang bị hoặc tháo trang bị cho Quan văn & Võ tướng theo ưu tiên vai trò và cấp độ."""
+    """Tự động trang bị hoặc tháo trang bị cho Văn quan & Võ tướng theo ưu tiên vai trò, cấp độ và chỉ số."""
     if mode not in VALID_EQUIP_MODES:
         raise ValueError(f"Chế độ trang bị không hợp lệ: {mode}")
+
+    vo_prio = normalize_equip_priority(vo_stat_priority, "vo")
+    van_prio = normalize_equip_priority(van_stat_priority, "van")
 
     selected_set = {int(gid) for gid in selected_general_ids}
     summary = EquipSummary(total_selected=len(selected_set))
@@ -1696,8 +1877,9 @@ def configure_equipment(
                     eq_type,
                     expected_unequipped_general_ids=gids,
                 )
-        for bucket in inventory.free_items.values():
-            bucket.sort(key=lambda it: it.sort_key)
+        for (role_key, _eq_type), bucket in inventory.free_items.items():
+            prio_for_role = van_prio if role_key == "van" else vo_prio
+            bucket.sort(key=lambda it: it.sort_key_for(prio_for_role))
 
     # Bước 2: Tách Võ tướng (Cao -> Thấp) và Văn quan (Thái thú -> Mưu sĩ -> Nhàn rỗi)
     vo_targets = [t for t in idle_sorted_all if t[2].role == "vo"]
@@ -1708,7 +1890,11 @@ def configure_equipment(
     _emit_progress(on_progress, 0, total_targets)
 
     if vo_targets:
-        _emit(on_log, f"📌 Đang phân bổ trang bị Võ tướng ({len(vo_targets)} tướng, ưu tiên Cao → Thấp)...")
+        vo_prio_label = equip_priority_label(vo_prio, "vo")
+        _emit(
+            on_log,
+            f"📌 Đang phân bổ trang bị Võ tướng ({len(vo_targets)} tướng, {vo_prio_label})...",
+        )
         ok, processed = _assign_standard_targets(
             gateway,
             inventory,
@@ -1719,6 +1905,7 @@ def configure_equipment(
             stop_event,
             on_log,
             on_progress,
+            stat_priority=vo_prio,
         )
         if not ok:
             return summary
@@ -1735,6 +1922,7 @@ def configure_equipment(
             stop_event,
             on_log,
             on_progress,
+            van_stat_priority=van_prio,
         )
         if not ok:
             return summary

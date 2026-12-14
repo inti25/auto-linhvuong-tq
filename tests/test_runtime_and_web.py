@@ -1040,6 +1040,10 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
         assert meta["rename_max_width"] == 17
         assert len(meta["armament_scopes"]) == 4
         assert len(meta["add_point_modes"]) == 6
+        assert meta["equip_priority_options"]["vo_default"] == "132"
+        assert meta["equip_priority_options"]["van_default"] == "213"
+        assert len(meta["equip_priority_options"]["vo"]) == 7
+        assert len(meta["equip_priority_options"]["van"]) == 7
 
         # Cống quận từ chối Doanh trại (city_id <= 0) và building_gid không hợp lệ
         assert client.post(
@@ -1197,6 +1201,67 @@ def test_web_equip_and_tactician_run_forward_selected_general_ids(tmp_path, monk
         assert sess._equip_status.startswith("Hoàn tất:")
         assert "Lỗi" not in sess._tac_status, f"Tactician failed: {sess._tac_status} | {sess.get_logs('tactician')}"
         assert sess._tac_status.startswith("Hoàn tất:")
+
+    wm.graceful_shutdown()
+
+
+def test_web_equip_run_applies_and_persists_stat_priorities(tmp_path, monkeypatch):
+    import time
+    from linhvuong.profile import ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    opt_calls = []
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post(
+            "/api/accounts/login",
+            json={"server_id": 53, "username": "eqprio", "password": "pw"},
+        ).status_code == 200
+
+        sess = wm.get_session("eqprio @ S53")
+
+        def _gw_call(ep, oid, body=None, **_kw):
+            p = dict(body or {})
+            if ep == "Common.ashx" and oid == 24:
+                if str(p.get("lType")) == "2":
+                    return {
+                        "ret": 0,
+                        "list": [
+                            [101, 1, 2142, 0, 60, 0, 5, 7, 0, ""],   # SM=60, TL=5
+                            [102, 1, 2140, 0, 10, 0, 80, 7, 0, ""],  # SM=10, TL=80
+                        ],
+                    }
+                return {"ret": 0, "list": []}
+            if ep == "OPT.ashx" and oid == 58:
+                opt_calls.append((int(p["lGeneralID"]), int(p["lEquipType"]), int(p["lEquipID"])))
+            return {"ret": 0}
+
+        sess.gateway.call = _gw_call
+        r_eq = client.post(
+            "/api/accounts/eqprio%20%40%20S53/equip/run",
+            json={
+                "mode": "assign",
+                "general_ids": [1],
+                "reassign": False,
+                "vo_stat_priority": "312",
+                "van_stat_priority": "321",
+            },
+        )
+        assert r_eq.status_code == 200
+        deadline = time.monotonic() + 2.0
+        while sess._equip_running and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+        assert (1, 2, 102) in opt_calls  # Ưu tiên 312 (TL -> SM -> NN) chọn món TL=80
+        assert sess.profile.equip.vo_stat_priority == "312"
+        assert sess.profile.equip.van_stat_priority == "321"
+        saved = ProfileStore.load(sess.profile_path)
+        assert saved.equip.vo_stat_priority == "312"
+        assert saved.equip.van_stat_priority == "321"
 
     wm.graceful_shutdown()
 
@@ -1670,7 +1735,11 @@ const sortedIds = (xs) => [...xs].sort((a, b) => a - b);
   assert.equal(equipRunBodies.length, 4);
   assert.deepEqual(sortedIds(equipRunBodies[3].general_ids), [1, 2, 3, 4, 5, 11, 12, 13, 14, 15]);
 
-  // 7. Unequip (btn-eq-remove) also respects selection
+  // 7. Unequip (btn-eq-remove) also respects selection and forwards stat priorities
+  assert.equal(byId.get("eq-vo-prio").value, "132");
+  assert.equal(byId.get("eq-van-prio").value, "213");
+  byId.get("eq-vo-prio").value = "312";
+  byId.get("eq-van-prio").value = "321";
   byId.get("btn-eq-none").onclick();
   byId.get("eq-city").value = "1001";
   byId.get("eq-city").onchange();
@@ -1683,7 +1752,13 @@ const sortedIds = (xs) => [...xs].sort((a, b) => a - b);
   assert.equal(equipRunBodies.length, 5);
   assert.deepEqual(
     { ...equipRunBodies[4], general_ids: sortedIds(equipRunBodies[4].general_ids) },
-    { mode: "unequip", general_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], reassign: false }
+    {
+      mode: "unequip",
+      general_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      reassign: false,
+      vo_stat_priority: "312",
+      van_stat_priority: "321",
+    }
   );
 })();
 """

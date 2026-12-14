@@ -1,4 +1,4 @@
-"""Cửa sổ Tự động Trang bị Quan văn & Võ tướng trên Dashboard."""
+"""Cửa sổ Tự động Trang bị Văn quan & Võ tướng trên Dashboard."""
 
 import queue
 import threading
@@ -11,11 +11,17 @@ from ..generals import (
     EQUIP_MODE_ASSIGN,
     EQUIP_MODE_UNEQUIP,
     EQUIP_TYPES,
+    EQUIP_VAN_PRIORITY_DEFAULT,
+    EQUIP_VAN_PRIORITY_OPTIONS,
+    EQUIP_VO_PRIORITY_DEFAULT,
+    EQUIP_VO_PRIORITY_OPTIONS,
     EquipSummary,
     EquipmentInventory,
     civil_priority_tier,
     configure_equipment,
+    equip_priority_label,
     fetch_equipment_inventory,
+    normalize_equip_priority,
 )
 from ..gui import set_app_icon
 from ..roster import General, Roster, fetch_roster as _default_fetch_roster
@@ -23,14 +29,52 @@ from .shared import ACCENT, BG, CARD, FG, MUTED, ROLE_TEXT, resolve_dashboard_sy
 
 
 class EquipDialogMixin:
-    """Quản lý cửa sổ Tự động Trang bị Quan văn & Võ tướng theo cấp độ Cao -> Thấp."""
+    """Quản lý cửa sổ Tự động Trang bị Văn quan & Võ tướng theo cấp độ Cao -> Thấp."""
 
     _EQUIP_ROLE_ALL = "👥 Tất cả (Võ + Văn)"
     _EQUIP_ROLE_VO = "⚔️ Chỉ Võ tướng"
     _EQUIP_ROLE_VAN = "📜 Chỉ Văn quan"
 
+    def _get_equip_vo_priority(self) -> str:
+        combo = getattr(self, "equip_vo_priority_combo", None)
+        if combo is not None and combo.winfo_exists():
+            return normalize_equip_priority(combo.get(), "vo")
+        return normalize_equip_priority(getattr(self, "_equip_vo_priority", EQUIP_VO_PRIORITY_DEFAULT), "vo")
+
+    def _get_equip_van_priority(self) -> str:
+        combo = getattr(self, "equip_van_priority_combo", None)
+        if combo is not None and combo.winfo_exists():
+            return normalize_equip_priority(combo.get(), "van")
+        return normalize_equip_priority(getattr(self, "_equip_van_priority", EQUIP_VAN_PRIORITY_DEFAULT), "van")
+
+    def _collect_equip_profile_dict(self) -> dict:
+        return {
+            "vo_stat_priority": self._get_equip_vo_priority(),
+            "van_stat_priority": self._get_equip_van_priority(),
+        }
+
+    def _apply_equip_profile_dict(self, data: dict) -> None:
+        if not isinstance(data, dict):
+            return
+        vo_code = normalize_equip_priority(data.get("vo_stat_priority"), "vo")
+        van_code = normalize_equip_priority(data.get("van_stat_priority"), "van")
+        self._equip_vo_priority = vo_code
+        self._equip_van_priority = van_code
+        vo_combo = getattr(self, "equip_vo_priority_combo", None)
+        if vo_combo is not None and vo_combo.winfo_exists():
+            vo_combo.set(equip_priority_label(vo_code, "vo"))
+        van_combo = getattr(self, "equip_van_priority_combo", None)
+        if van_combo is not None and van_combo.winfo_exists():
+            van_combo.set(equip_priority_label(van_code, "van"))
+
+    def _on_equip_priority_changed(self, _event=None) -> None:
+        self._equip_vo_priority = self._get_equip_vo_priority()
+        self._equip_van_priority = self._get_equip_van_priority()
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
+
     def _open_equip_dialog(self):
-        """Mở cửa sổ Tự động trang bị Quan văn & Võ tướng theo cấp độ Cao -> Thấp."""
+        """Mở cửa sổ Tự động trang bị Văn quan & Võ tướng theo cấp độ Cao -> Thấp."""
         msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         existing = getattr(self, "_equip_dialog", None)
         if existing is not None and existing.winfo_exists():
@@ -40,9 +84,9 @@ class EquipDialogMixin:
             return
 
         win = tk.Toplevel(self)
-        win.title("🛡️ Tự Động Trang Bị Quan Văn & Võ Tướng")
-        win.geometry("1020x660")
-        win.minsize(860, 540)
+        win.title("🛡️ Tự Động Trang Bị Văn Quan & Võ Tướng")
+        win.geometry("1020x690")
+        win.minsize(860, 560)
         win.configure(bg=BG)
         win.transient(self)
         set_app_icon(win)
@@ -113,10 +157,10 @@ class EquipDialogMixin:
             anchor="w", padx=12, pady=(2, 4)
         )
 
-        # Bảng danh sách Quan văn & Võ tướng
+        # Bảng danh sách Văn quan & Võ tướng
         tree_frame = ttk.LabelFrame(
             win,
-            text="Danh sách Quan văn & Võ tướng (ưu tiên cấp Cao → Thấp)",
+            text="Danh sách Văn quan & Võ tướng (ưu tiên cấp Cao → Thấp)",
             style="Card.TLabelframe",
         )
         tree_frame.pack(fill="both", expand=True, padx=12, pady=4)
@@ -150,9 +194,37 @@ class EquipDialogMixin:
         self.equip_tree.bind("<Button-1>", self._on_equip_tree_click)
         self.equip_tree.bind("<space>", self._on_equip_tree_space)
 
-        # Tùy chọn Đổi trang bị + các nút hành động
+        # Tùy chọn Ưu tiên chỉ số, Đổi trang bị + các nút hành động
         ctrl_frame = tk.Frame(win, bg=BG)
         ctrl_frame.pack(fill="x", padx=12, pady=(6, 4))
+
+        prio_row = tk.Frame(ctrl_frame, bg=BG)
+        prio_row.pack(fill="x", pady=(0, 6))
+        tk.Label(prio_row, text="⚔️ Ưu tiên Võ:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(
+            side="left", padx=(0, 6)
+        )
+        self.equip_vo_priority_combo = ttk.Combobox(
+            prio_row,
+            state="readonly",
+            width=32,
+            values=[lbl for _, lbl in EQUIP_VO_PRIORITY_OPTIONS],
+        )
+        self.equip_vo_priority_combo.set(equip_priority_label(self._get_equip_vo_priority(), "vo"))
+        self.equip_vo_priority_combo.pack(side="left", padx=(0, 14))
+        self.equip_vo_priority_combo.bind("<<ComboboxSelected>>", self._on_equip_priority_changed)
+
+        tk.Label(prio_row, text="📜 Ưu tiên Văn:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(
+            side="left", padx=(0, 6)
+        )
+        self.equip_van_priority_combo = ttk.Combobox(
+            prio_row,
+            state="readonly",
+            width=28,
+            values=[lbl for _, lbl in EQUIP_VAN_PRIORITY_OPTIONS],
+        )
+        self.equip_van_priority_combo.set(equip_priority_label(self._get_equip_van_priority(), "van"))
+        self.equip_van_priority_combo.pack(side="left")
+        self.equip_van_priority_combo.bind("<<ComboboxSelected>>", self._on_equip_priority_changed)
 
         self.equip_reassign_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
@@ -489,12 +561,14 @@ class EquipDialogMixin:
         if not selected_ids:
             msgbox.showwarning(
                 "Trang Bị Tướng",
-                "Vui lòng chọn ít nhất 1 Quan văn hoặc Võ tướng trong danh sách.",
+                "Vui lòng chọn ít nhất 1 Văn quan hoặc Võ tướng trong danh sách.",
                 parent=self._equip_dialog,
             )
             return
 
         reassign_existing = bool(self.equip_reassign_var.get()) if hasattr(self, "equip_reassign_var") else False
+        vo_priority = self._get_equip_vo_priority()
+        van_priority = self._get_equip_van_priority()
         self._equip_stop_event = threading.Event()
         stop_event = self._equip_stop_event
         self._set_equip_running(True, allow_stop=True)
@@ -515,6 +589,8 @@ class EquipDialogMixin:
                     inventory=fresh_inventory,
                     stop_event=stop_event,
                     on_log=lambda m: q.put(("log", m)),
+                    vo_stat_priority=vo_priority,
+                    van_stat_priority=van_priority,
                 )
                 q.put(("action_done", summary, fresh_roster, fresh_inventory, None))
             except Exception as exc:

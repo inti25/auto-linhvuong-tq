@@ -3555,6 +3555,73 @@ def test_equip_dialog_civil_priority_order():
         dash.destroy()
 
 
+def test_equip_dialog_stat_priority_profile_sync_and_forwarding():
+    """Combobox ưu tiên chỉ số trang bị đồng bộ Profile, kích hoạt auto-save và truyền xuống configure_equipment."""
+    import time
+    from linhvuong.generals import EQUIP_MODE_ASSIGN, equip_priority_label
+
+    dash = safe_dashboard()
+    try:
+        c1 = City(id=100, name="ThanhA", type="Thành", pos_x=10, pos_y=20, level=15)
+        vo_gen = General(id=1, name="Vo1", role="vo", level=60, morale=100, stamina=100, stamina_max=100)
+        van_gen = General(id=2, name="Van1", role="van", level=50, morale=100, stamina=100, stamina_max=100)
+        roster = Roster(cities=[c1], camps=[], _generals={100: [vo_gen, van_gen]})
+        dash._loaded(roster)
+        dash.gateway.call = lambda *_a, **_kw: {"ret": 0, "list": []}
+
+        dash._open_equip_dialog()
+        deadline = time.time() + 2.0
+        while dash._equip_running and time.time() < deadline:
+            dash.update()
+            time.sleep(0.02)
+
+        assert dash.equip_vo_priority_combo.get() == equip_priority_label("132", "vo")
+        assert dash.equip_van_priority_combo.get() == equip_priority_label("213", "van")
+
+        # Đổi lựa chọn trên Combobox -> cập nhật _collect_unified_profile và gọi _schedule_auto_save
+        dash.equip_vo_priority_combo.set(equip_priority_label("312", "vo"))
+        dash.equip_van_priority_combo.set(equip_priority_label("321", "van"))
+        with patch.object(dash, "_schedule_auto_save") as mock_save:
+            dash._on_equip_priority_changed()
+            mock_save.assert_called_once()
+        assert dash._collect_unified_profile()["equip"] == {
+            "vo_stat_priority": "312",
+            "van_stat_priority": "321",
+        }
+
+        # Nạp profile -> cập nhật lại Combobox đang mở
+        loaded = dash._apply_unified_profile(
+            {"equip": {"vo_stat_priority": "213", "van_stat_priority": "123"}}
+        )
+        assert "Trang Bị Tướng" in loaded
+        assert dash.equip_vo_priority_combo.get() == equip_priority_label("213", "vo")
+        assert dash.equip_van_priority_combo.get() == equip_priority_label("123", "van")
+
+        # Chạy Tự động trang bị -> truyền đúng ưu tiên chỉ số xuống configure_equipment
+        dash._equip_select_all()
+        captured_kw = {}
+
+        def fake_configure(*_a, **kwargs):
+            from linhvuong.generals import EquipSummary
+
+            captured_kw.update(kwargs)
+            return EquipSummary(total_selected=2)
+
+        with patch("linhvuong.dashboard.fetch_roster", return_value=roster), patch(
+            "linhvuong.dashboard.equip_dialog.configure_equipment", side_effect=fake_configure
+        ), patch("linhvuong.dashboard.messagebox.showinfo") as mock_info:
+            dash._start_equip_action(EQUIP_MODE_ASSIGN)
+            deadline = time.time() + 2.0
+            while not mock_info.called and time.time() < deadline:
+                dash.update()
+                time.sleep(0.02)
+
+        assert captured_kw["vo_stat_priority"] == "213"
+        assert captured_kw["van_stat_priority"] == "123"
+    finally:
+        dash.destroy()
+
+
 def test_dashboard_batch_chest_opener_widgets_and_execution():
     import time
     from linhvuong.tasks.building import CHEST_MAPPING

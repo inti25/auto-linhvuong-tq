@@ -22,6 +22,10 @@ from ..generals import (
     ADD_POINT_MODES,
     ADD_POINTS_MAX_STEP,
     ADD_POINTS_MIN_STEP,
+    EQUIP_VAN_PRIORITY_DEFAULT,
+    EQUIP_VAN_PRIORITY_OPTIONS,
+    EQUIP_VO_PRIORITY_DEFAULT,
+    EQUIP_VO_PRIORITY_OPTIONS,
     RENAME_MAX_WIDTH,
     RENAME_STATUS_BLOCKED,
     is_max_add_mode,
@@ -328,6 +332,12 @@ def create_app(
             ],
             "add_points_min_step": ADD_POINTS_MIN_STEP,
             "add_points_max_step": ADD_POINTS_MAX_STEP,
+            "equip_priority_options": {
+                "vo": [{"id": code, "label": lbl} for code, lbl in EQUIP_VO_PRIORITY_OPTIONS],
+                "van": [{"id": code, "label": lbl} for code, lbl in EQUIP_VAN_PRIORITY_OPTIONS],
+                "vo_default": EQUIP_VO_PRIORITY_DEFAULT,
+                "van_default": EQUIP_VAN_PRIORITY_DEFAULT,
+            },
         }
 
     # -------------------------------------------------------------------------
@@ -837,6 +847,8 @@ def create_app(
                 str(body["mode"]),
                 [int(x) for x in body.get("general_ids", [])],
                 bool(body.get("reassign", False)),
+                vo_stat_priority=body.get("vo_stat_priority"),
+                van_stat_priority=body.get("van_stat_priority"),
             )
             return {"ok": True}
         except (ValueError, RuntimeError, KeyError) as exc:
