@@ -8,6 +8,7 @@ from linhvuong.battle import (
     BattleController,
     BattleState,
     BattleTroop,
+    CombatConfig,
 )
 
 
@@ -1043,6 +1044,384 @@ def test_change_formation_skips_when_common_12_fails_never_caches_zero():
     assert len([u for u in calls if "Common.ashx?id=12" in u]) == 3
     assert not any("OPT.ashx?id=57" in u for u in calls)
     assert 99056 not in ctrl._general_plan_cache
+
+
+def _mk_10v10_our(pos: int, gid: int, uid: int = 95, tid: int = 6201, action: int = 0, target: int = 0) -> list:
+    return [pos, f"P{uid}", uid, f"G{pos}", gid, "City", 100, 0, 1, 100, 0, 0, 5000, 0, 0, action, target, tid, "MS" if tid else "", 1]
+
+
+def _mk_10v10_enemy(pos: int, soldiers: int = 1000, flag: int = 16) -> list:
+    return [pos, "", 0, f"E{pos}", 0, "", 0, 0, 4, 100, 0, soldiers, 0, 0, 0, 0, 0, 0, "", flag]
+
+
+def test_track_battle_assigns_all_10_enemies_when_waves_arrive_mid_bout():
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+
+    for expected_cnt in (10, None):
+        gw = MagicMock()
+        gw.base_url = "http://sg53.dipan.com"
+        gw.user_id = 95
+        gw._headers.return_value = {}
+
+        assigned_targets: dict[int, int] = {}
+        b24_calls = [0]
+
+        def post_side_effect(url, data=None, headers=None, timeout=None):
+            resp = MagicMock()
+            resp.status_code = 200
+            if "OPT.ashx?id=24" in url:
+                b24_calls[0] += 1
+                if b24_calls[0] == 1:
+                    resp.json.return_value = {
+                        "ret": 0,
+                        "site": "Man",
+                        "mapid": 1,
+                        "bout": 1,
+                        "bout_left": 45,
+                        "attack_total": 3,
+                        "defend_total": 10,
+                        "troops": ours_10[:3] + enemies_10,
+                    }
+                elif b24_calls[0] == 2:
+                    resp.json.return_value = {
+                        "ret": 0,
+                        "site": "Man",
+                        "mapid": 1,
+                        "bout": 1,
+                        "bout_left": 35,
+                        "attack_total": 10,
+                        "defend_total": 10,
+                        "troops": ours_10 + enemies_10,
+                    }
+                else:
+                    resp.json.return_value = {"ret": 13, "troops": []}
+            elif "OPT.ashx?id=54" in url:
+                assigned_targets[int(data["posid"])] = int(data["destposid"])
+                resp.json.return_value = {"ret": 0}
+            else:
+                resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+            return resp
+
+        gw.session.post.side_effect = post_side_effect
+        cfg = CombatConfig(auto_counter_formation=False, order_delay_seconds=0.0)
+        ctrl = BattleController(gw, config=cfg)
+        ctrl.track_battle(
+            battle_id=100,
+            auto_counter=False,
+            sleep_fn=lambda s: None,
+            config=cfg,
+            expected_our_count=expected_cnt,
+        )
+        assert set(assigned_targets.keys()) == set(range(1, 11))
+        assert set(assigned_targets.values()) == set(range(11, 21))
+
+
+def test_assign_combat_orders_retries_transient_opt54_failure_in_10v10():
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+
+    # 1) fixed_action_id=1 with transient ret=1 failures on positions 4 and 8
+    gw1 = MagicMock()
+    gw1.base_url = "http://sg53.dipan.com"
+    gw1.user_id = 95
+    gw1._headers.return_value = {}
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+    fail_once = {4, 8}
+    assigned1: dict[int, int] = {}
+
+    def post_fixed(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=54" in url:
+            pos = int(data["posid"])
+            if pos in fail_once:
+                fail_once.remove(pos)
+                resp.json.return_value = {"ret": 1}
+            else:
+                assigned1[pos] = int(data["destposid"])
+                resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0}
+        return resp
+
+    gw1.session.post.side_effect = post_fixed
+    cfg1 = CombatConfig(
+        auto_counter_formation=False,
+        attack_action_mode="fixed",
+        fixed_action_id=1,
+        order_delay_seconds=0.0,
+    )
+    engine1 = BattleController(gw1, config=cfg1)
+    state1 = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 45,
+            "attack_total": 10,
+            "defend_total": 10,
+            "troops": ours_10 + enemies_10,
+        },
+        current_user_id=95,
+    )
+    engine1.assign_combat_orders(state1, battle_id=101, config=cfg1)
+    assert set(assigned1.keys()) == set(range(1, 11))
+    assert set(assigned1.values()) == set(range(11, 21))
+    assert engine1._last_orders_incomplete is False
+
+    # 2) adaptive with tactician_id=0: action=10 -> ret=40, action=1 fails once transiently -> ret=1 then ret=0
+    gw2 = MagicMock()
+    gw2.base_url = "http://sg53.dipan.com"
+    gw2.user_id = 95
+    gw2._headers.return_value = {}
+    ours_no_tac = [_mk_10v10_our(1 + i, 100 + i, tid=0) for i in range(10)]
+    fail_act1_once = {5}
+    assigned2: dict[int, tuple[int, int]] = {}
+
+    def post_adaptive(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=54" in url:
+            pos = int(data["posid"])
+            act = int(data["action"])
+            if act >= 10:
+                resp.json.return_value = {"ret": 40}
+            elif pos in fail_act1_once:
+                fail_act1_once.remove(pos)
+                resp.json.return_value = {"ret": 1}
+            else:
+                assigned2[pos] = (int(data["destposid"]), act)
+                resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0}
+        return resp
+
+    gw2.session.post.side_effect = post_adaptive
+    cfg2 = CombatConfig(
+        auto_counter_formation=False,
+        attack_action_mode="adaptive",
+        order_delay_seconds=0.0,
+    )
+    engine2 = BattleController(gw2, config=cfg2)
+    state2 = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 45,
+            "attack_total": 10,
+            "defend_total": 10,
+            "troops": ours_no_tac + enemies_10,
+        },
+        current_user_id=95,
+    )
+    engine2.assign_combat_orders(state2, battle_id=102, config=cfg2)
+    assert set(assigned2.keys()) == set(range(1, 11))
+    assert set(t for t, _ in assigned2.values()) == set(range(11, 21))
+    assert all(act == 1 for _, act in assigned2.values())
+    assert engine2._last_orders_incomplete is False
+
+
+def test_assign_combat_orders_logs_warning_and_reconciles_mid_bout_when_opt54_fails_initially():
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+
+    gw = MagicMock()
+    gw.base_url = "http://sg53.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    b24_calls = [0]
+    pos7_attempts = [0]
+    assigned_targets: dict[int, int] = {}
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=24" in url:
+            b24_calls[0] += 1
+            if b24_calls[0] == 1:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 45,
+                    "attack_total": 10,
+                    "defend_total": 10,
+                    "troops": ours_10 + enemies_10,
+                }
+            elif b24_calls[0] == 2:
+                # Mid-bout snapshot: pos 1..6, 8..10 already assigned on server, pos 7 still target_id=0
+                troops_mid = []
+                for idx_o, o in enumerate(ours_10):
+                    row = list(o)
+                    pos = row[0]
+                    if pos in assigned_targets:
+                        row[15] = 10
+                        row[16] = assigned_targets[pos]
+                    troops_mid.append(row)
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 30,
+                    "attack_total": 10,
+                    "defend_total": 10,
+                    "troops": troops_mid + enemies_10,
+                }
+            else:
+                resp.json.return_value = {"ret": 13, "troops": []}
+        elif "OPT.ashx?id=54" in url:
+            pos = int(data["posid"])
+            if pos == 7 and pos7_attempts[0] < 4:
+                pos7_attempts[0] += 1
+                resp.json.return_value = {"ret": 1}
+            else:
+                assigned_targets[pos] = int(data["destposid"])
+                resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    logs: list[str] = []
+    cfg = CombatConfig(
+        auto_counter_formation=False,
+        attack_action_mode="fixed",
+        fixed_action_id=1,
+        order_delay_seconds=0.0,
+    )
+    ctrl = BattleController(gw, config=cfg)
+    ctrl.track_battle(
+        battle_id=103,
+        on_log=logs.append,
+        auto_counter=False,
+        sleep_fn=lambda s: None,
+        config=cfg,
+    )
+    assert any("ret=1" in m for m in logs)
+    assert set(assigned_targets.keys()) == set(range(1, 11))
+    assert set(assigned_targets.values()) == set(range(11, 21))
+
+
+def test_assign_combat_orders_ignores_allied_player_troops_and_covers_targets():
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+    allies_2 = [_mk_10v10_our(1, 101, uid=999), _mk_10v10_our(2, 102, uid=999)]
+    own_8 = [_mk_10v10_our(3 + i, 103 + i, uid=95) for i in range(8)]
+
+    gw = MagicMock()
+    gw.base_url = "http://sg53.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    sent_positions: list[int] = []
+    assigned: dict[int, int] = {}
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=54" in url:
+            pos = int(data["posid"])
+            sent_positions.append(pos)
+            assigned[pos] = int(data["destposid"])
+            resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    cfg = CombatConfig(auto_counter_formation=False, order_delay_seconds=0.0)
+    engine = BattleController(gw, config=cfg)
+    state = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 45,
+            "attack_total": 10,
+            "defend_total": 10,
+            "troops": allies_2 + own_8 + enemies_10,
+        },
+        current_user_id=95,
+    )
+    engine.assign_combat_orders(state, battle_id=104, config=cfg)
+
+    assert 1 not in sent_positions and 2 not in sent_positions
+    assert set(sent_positions) == set(range(3, 11))
+    # Top 8 priority enemies by descending soldiers: pos 20 (1090) down to pos 13 (1020)
+    assert set(assigned.values()) == set(range(13, 21))
+
+
+def test_assign_combat_orders_caches_normal_attack_fallback_for_no_tactician_general():
+    gw = MagicMock()
+    gw.base_url = "http://sg53.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    sent_actions: list[int] = []
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=54" in url:
+            act = int(data["action"])
+            sent_actions.append(act)
+            resp.json.return_value = {"ret": 40} if act >= 10 else {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    cfg = CombatConfig(
+        auto_counter_formation=False,
+        attack_action_mode="adaptive",
+        order_delay_seconds=0.0,
+    )
+    engine = BattleController(gw, config=cfg)
+
+    our_b1 = _mk_10v10_our(1, 99056, uid=95, tid=0, action=0, target=0)
+    enemy_b1 = _mk_10v10_enemy(11, 5000)
+    state_b1 = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 30,
+            "attack_total": 1,
+            "defend_total": 1,
+            "troops": [our_b1, enemy_b1],
+        },
+        current_user_id=95,
+    )
+    engine.assign_combat_orders(state_b1, battle_id=105, config=cfg)
+    assert sent_actions == [10, 1]
+
+    # Bout 2: server has target_id=11, attack_action=1 -> should NOT re-send action=10
+    sent_actions.clear()
+    our_b2 = _mk_10v10_our(1, 99056, uid=95, tid=0, action=1, target=11)
+    enemy_b2 = _mk_10v10_enemy(11, 4000)
+    state_b2 = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 2,
+            "bout_left": 30,
+            "attack_total": 1,
+            "defend_total": 1,
+            "troops": [our_b2, enemy_b2],
+        },
+        current_user_id=95,
+    )
+    engine.assign_combat_orders(state_b2, battle_id=105, config=cfg)
+    assert sent_actions == []
+
 
 
 

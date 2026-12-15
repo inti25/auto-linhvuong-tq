@@ -231,11 +231,21 @@ class BattleState:
     bout_left: int
     attack_total: int
     defend_total: int
+    attack_wait: int = 0
+    defend_wait: int = 0
     is_attacker: bool = True
     our_troops: list[BattleTroop] = field(default_factory=list)
     enemy_troops: list[BattleTroop] = field(default_factory=list)
     boss_troops: list[BattleTroop] = field(default_factory=list)
     is_ended: bool = False
+
+    def controllable_troops(self, current_user_id: int = 0) -> list[BattleTroop]:
+        """Trả về các đạo quân phe ta thuộc quyền điều khiển của tài khoản hiện tại."""
+        if current_user_id > 0:
+            mine = [t for t in self.our_troops if t.user_id == current_user_id]
+            if mine:
+                return mine
+        return list(self.our_troops)
 
     @classmethod
     def from_json(cls, data: dict, current_user_id: int = 0) -> "BattleState":
@@ -294,6 +304,8 @@ class BattleState:
             bout_left=data.get("bout_left", 0),
             attack_total=data.get("attack_total", 0),
             defend_total=data.get("defend_total", 0),
+            attack_wait=int(data.get("attack_wait", 0) or 0),
+            defend_wait=int(data.get("defend_wait", 0) or 0),
             is_attacker=is_attacker,
             our_troops=our_troops,
             enemy_troops=enemy_troops,
@@ -348,6 +360,8 @@ class CombatConfig:
     emergency_retreat_threshold: int = 0  # % quân số để rút lui khẩn cấp (0 = tắt)
     offensive_stratagem_id: int = 0  # 0: Không dùng, 93: Phản khách, 95: Cầm tặc...
     focus_fire_ratio: int = 1  # Số tướng đánh 1 mục tiêu (1, 2, 3)
+    order_delay_seconds: float = 0.08  # Giãn cách giữa các lệnh OPT.ashx?id=54
+    order_retry_attempts: int = 3  # Số lần thử lại khi OPT.ashx?id=54 thất bại tạm thời
     auto_capture_boss: bool = False  # Tự động bắt sống Boss bằng Coin khi sĩ khí < capture_boss_max_morale
     capture_boss_max_morale: int = 60  # Ngưỡng sĩ khí tối đa để kích hoạt Cầm Hoạch (action = 5)
     notification_config: Optional[Any] = None  # Cấu hình NotificationConfig phát cảnh báo đa kênh
@@ -360,6 +374,8 @@ class BattleEngine:
         self.gateway = gateway
         self.config = config or CombatConfig()
         self._general_plan_cache: dict[int, dict[str, int]] = {}
+        self._last_orders_incomplete: bool = False
+        self._normal_attack_only_generals: set[int] = set()
 
     @staticmethod
     def _parse_resp_json(resp: Any) -> Optional[dict]:
@@ -482,10 +498,10 @@ class BattleEngine:
             return new_tips_id, lines
         return last_tips_id, []
 
-    def change_target_attack(
+    def _send_target_attack(
         self, battle_id: int, pos_id: int, dest_pos_id: int, action: int = 0
-    ) -> bool:
-        """Ra lệnh tác chiến & đổi mục tiêu qua OPT.ashx?id=54."""
+    ) -> tuple[bool, Optional[int]]:
+        """Gửi 1 lệnh OPT.ashx?id=54 và trả về (thành_công, mã_ret)."""
         payload = {
             "action": str(action),
             "battleid": str(battle_id),
@@ -499,7 +515,43 @@ class BattleEngine:
             payload,
             referer_path=f"/battle/{battle_id}",
         )
-        return bool(isinstance(data, dict) and data.get("ret") == 0)
+        if isinstance(data, dict):
+            ret = data.get("ret")
+            return (ret == 0), ret
+        return False, None
+
+    def change_target_attack(
+        self, battle_id: int, pos_id: int, dest_pos_id: int, action: int = 0
+    ) -> bool:
+        """Ra lệnh tác chiến & đổi mục tiêu qua OPT.ashx?id=54."""
+        ok, _ = self._send_target_attack(battle_id, pos_id, dest_pos_id, action=action)
+        return ok
+
+    def _change_target_attack_reliable(
+        self,
+        battle_id: int,
+        pos_id: int,
+        dest_pos_id: int,
+        action: int = 0,
+        *,
+        max_attempts: int = 3,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> tuple[bool, Optional[int]]:
+        """Gửi OPT.ashx?id=54 có thử lại khi lỗi mạng / lỗi tạm thời."""
+        attempts = max(1, int(max_attempts))
+        last_ret: Optional[int] = None
+        for attempt in range(attempts):
+            ok, ret = self._send_target_attack(
+                battle_id, pos_id, dest_pos_id, action=action
+            )
+            if ok:
+                return True, 0
+            last_ret = ret
+            if ret in (110, 73, 13) or (ret == 40 and action >= 10):
+                return False, ret
+            if attempt < attempts - 1:
+                sleep_fn(0.1 * (attempt + 1))
+        return False, last_ret
 
     def cast_stratagem(self, battle_id: int, pos_id: int, stratagem_id: int) -> bool:
         """Thi triển mưu kế chiến trường qua OPT.ashx?id=70."""
@@ -663,11 +715,15 @@ class BattleEngine:
         battle_id: int = 0,
         config: Optional[CombatConfig] = None,
         on_log: Optional[Callable[[str], None]] = None,
+        sleep_fn: Optional[Callable[[float], None]] = None,
     ) -> list[str]:
         """Phân bổ mục tiêu và phương thức tấn công thông minh qua OPT.ashx?id=54."""
         cfg = config or self.config
+        sleeper = sleep_fn or time.sleep
         logs = []
-        if not state.our_troops or not state.enemy_troops:
+        self._last_orders_incomplete = False
+        controllable_ours = state.controllable_troops(self.current_user_id)
+        if not controllable_ours or not state.enemy_troops:
             return logs
 
         # Kiểm tra điều kiện chỉ còn lại duy nhất BOSS
@@ -679,7 +735,7 @@ class BattleEngine:
 
             # 1. Tự động bắt sống Boss bằng Coin khi sĩ khí < capture_boss_max_morale
             if cfg.auto_capture_boss and boss.morale < cfg.capture_boss_max_morale:
-                lead_our = state.our_troops[0]
+                lead_our = controllable_ours[0]
                 chk = self.can_capture_boss(battle_id, lead_our.position, boss.position)
                 fee = chk.get("fee", 0) if isinstance(chk, dict) else 0
                 ratio = chk.get("ratio", 0) if isinstance(chk, dict) else 0
@@ -693,7 +749,7 @@ class BattleEngine:
                     if on_log:
                         on_log(fee_msg)
                     logs.append(fee_msg)
-                    for our in state.our_troops:
+                    for our in controllable_ours:
                         self.change_target_attack(battle_id, our.position, boss.position, action=3)
                         our.attack_action = 3
                         our.target_id = boss.position
@@ -712,7 +768,7 @@ class BattleEngine:
                     logs.append(cap_msg)
 
                 # Chuyển các tướng còn lại sang phòng ngự (action = 3) để tránh sát thương làm chết Boss
-                for our in state.our_troops[1:]:
+                for our in controllable_ours[1:]:
                     if our.attack_action != 3 or our.target_id != boss.position:
                         ok3 = self.change_target_attack(battle_id, our.position, boss.position, action=3)
                         if ok3:
@@ -726,7 +782,7 @@ class BattleEngine:
 
             # 2. Tự động bắt nhưng sĩ khí còn cao (>= capture_boss_max_morale): Duy trì bào mòn sĩ khí
             elif cfg.auto_capture_boss and boss.morale >= cfg.capture_boss_max_morale:
-                for our in state.our_troops:
+                for our in controllable_ours:
                     act = 1  # Tấn công thường để hạ sĩ khí
                     ok = self.change_target_attack(battle_id, our.position, boss.position, action=act)
                     if ok:
@@ -742,7 +798,7 @@ class BattleEngine:
                 return logs
 
             # 3. Mặc định leave_boss_last: Cô lập BOSS, chuyển toàn bộ quân ta về thế Phòng ngự (3)
-            for our in state.our_troops:
+            for our in controllable_ours:
                 if our.attack_action != 3 or our.target_id != boss.position:
                     ok = self.change_target_attack(battle_id, our.position, boss.position, action=3)
                     if ok:
@@ -769,8 +825,11 @@ class BattleEngine:
 
         sorted_targets = sorted(valid_targets, key=_target_priority)
 
+        sent_count = 0
+        failed_orders: list[tuple[BattleTroop, BattleTroop, int, Optional[int]]] = []
+
         # Phân bổ tướng ta vào mục tiêu
-        for idx, our in enumerate(state.our_troops):
+        for idx, our in enumerate(controllable_ours):
             target_idx = (idx // max(1, cfg.focus_fire_ratio)) % len(sorted_targets)
             target = sorted_targets[target_idx]
 
@@ -782,13 +841,40 @@ class BattleEngine:
             else:
                 action = 1  # Phổ thông
 
+            if (
+                action >= 10
+                and our.tactician_id == 0
+                and our.general_id in self._normal_attack_only_generals
+            ):
+                action = 1
+
             # Gửi lệnh nếu mục tiêu hoặc phương thức thay đổi
             if our.target_id != target.position or our.attack_action != action:
-                ok = self.change_target_attack(battle_id, our.position, target.position, action=action)
-                if not ok and action >= 10:
+                if sent_count > 0 and cfg.order_delay_seconds > 0:
+                    sleeper(cfg.order_delay_seconds)
+                sent_count += 1
+                ok, last_ret = self._change_target_attack_reliable(
+                    battle_id,
+                    our.position,
+                    target.position,
+                    action=action,
+                    max_attempts=cfg.order_retry_attempts,
+                    sleep_fn=sleeper,
+                )
+                if not ok and action >= 10 and last_ret not in (110, 73, 13):
                     # Tướng không có mưu sĩ đi kèm (tactician_id == 0) không dùng được chiêu 10..14 -> lùi về Tấn công phổ thông (1)
-                    if self.change_target_attack(battle_id, our.position, target.position, action=1):
-                        ok = True
+                    first_ret = last_ret
+                    ok, last_ret = self._change_target_attack_reliable(
+                        battle_id,
+                        our.position,
+                        target.position,
+                        action=1,
+                        max_attempts=cfg.order_retry_attempts,
+                        sleep_fn=sleeper,
+                    )
+                    if ok:
+                        if first_ret == 40 and our.tactician_id == 0 and our.general_id > 0:
+                            self._normal_attack_only_generals.add(our.general_id)
                         action = 1
                 if ok:
                     our.target_id = target.position
@@ -801,6 +887,54 @@ class BattleEngine:
                     if on_log:
                         on_log(msg)
                     logs.append(msg)
+                else:
+                    failed_orders.append((our, target, action, last_ret))
+
+        if failed_orders:
+            still_failed: list[tuple[BattleTroop, BattleTroop, int, Optional[int]]] = []
+            if not any(r in (110, 73, 13) for _, _, _, r in failed_orders):
+                if cfg.order_delay_seconds > 0:
+                    sleeper(0.15)
+                for our, target, action, _ in failed_orders:
+                    ok, last_ret = self._send_target_attack(
+                        battle_id, our.position, target.position, action=action
+                    )
+                    if not ok and action >= 10 and last_ret not in (110, 73, 13):
+                        first_ret = last_ret
+                        ok, last_ret = self._send_target_attack(
+                            battle_id, our.position, target.position, action=1
+                        )
+                        if ok:
+                            if first_ret == 40 and our.tactician_id == 0 and our.general_id > 0:
+                                self._normal_attack_only_generals.add(our.general_id)
+                            action = 1
+                    if ok:
+                        our.target_id = target.position
+                        our.attack_action = action
+                        action_name = ATTACK_ACTIONS.get(action, f"Chiêu {action}")
+                        msg = (
+                            f"      🎯 Tướng [{our.general_name}] ({our.dominant_soldier_type()}) "
+                            f"ra đòn [{action_name}] nhắm vào [{target.general_name}] (vị trí {target.position})"
+                        )
+                        if on_log:
+                            on_log(msg)
+                        logs.append(msg)
+                    else:
+                        still_failed.append((our, target, action, last_ret))
+            else:
+                still_failed = failed_orders
+
+            if still_failed:
+                self._last_orders_incomplete = True
+                for our, target, action, last_ret in still_failed:
+                    warn_msg = (
+                        f"      ⚠️ Không chỉnh được tấn công cho [{our.general_name}] "
+                        f"(ô {our.position} -> địch [{target.general_name}] ô {target.position}, "
+                        f"chiêu {action}, ret={last_ret})"
+                    )
+                    if on_log:
+                        on_log(warn_msg)
+                    logs.append(warn_msg)
 
         return logs
 
@@ -814,7 +948,7 @@ class BattleEngine:
         """Phân tầng thi triển mưu lược chiến trường qua OPT.ashx?id=70."""
         cfg = config or self.config
         logs = []
-        for our in state.our_troops:
+        for our in state.controllable_troops(self.current_user_id):
             # 1. Phản xạ tự giải Hỗn loạn (mưu kế 96)
             if cfg.auto_cleanse_confusion and our.status == 1:
                 ok = self.cast_stratagem(battle_id, our.position, 96)
@@ -1091,6 +1225,7 @@ class BattleEngine:
                     config=cfg,
                     initial_state=prefetched_state,
                     on_state=on_state,
+                    expected_our_count=min(10, len(generals)) if generals else None,
                 )
 
             if march_left is not None:
@@ -1135,6 +1270,7 @@ class BattleEngine:
         config: Optional[CombatConfig] = None,
         initial_state: Optional[BattleState] = None,
         on_state: Optional[Callable[[BattleState], None]] = None,
+        expected_our_count: Optional[int] = None,
     ) -> BattleReport:
         """Theo dõi diễn biến trận đánh qua từng hiệp và chỉ huy tác chiến toàn diện."""
         cfg = config or self.config
@@ -1161,10 +1297,46 @@ class BattleEngine:
         boss_name = ""
         last_tips_id = 0
         last_processed_bout = 0
+        last_our_positions: set[int] = set()
+        last_enemy_positions: set[int] = set()
         transition_retries = 0
         initial_check_attempts = 0
         logs: list[str] = []
         formation_switched_this_bout = False
+
+        def _register_new_troops(st: BattleState) -> None:
+            nonlocal initial_our_soldiers, last_our_soldiers
+            for t in st.our_troops:
+                if t.general_id not in initial_soldiers_map:
+                    init_s = t.initial_soldiers or t.soldiers
+                    initial_soldiers_map[t.general_id] = init_s
+                    prev_soldiers_map[t.general_id] = init_s
+                    last_soldiers_map[t.general_id] = t.soldiers
+                    initial_morale[t.general_id] = t.morale
+                    prev_morale[t.general_id] = t.morale
+                    last_morale[t.general_id] = t.morale
+                    general_names_map[t.general_id] = t.general_name
+                    last_formation_map[t.general_id] = t.formation_id
+                    initial_our_soldiers += init_s
+                    last_our_soldiers += t.soldiers
+
+        def _needs_mid_bout_recheck(st: BattleState) -> bool:
+            my_troops = st.controllable_troops(self.current_user_id)
+            if self._last_orders_incomplete:
+                return True
+            if any(t.target_id == 0 for t in my_troops):
+                return True
+            if (
+                st.bout == 1
+                and expected_our_count is not None
+                and len(my_troops) < expected_our_count
+            ):
+                return True
+            if (st.is_attacker and st.attack_wait > 0) or (
+                not st.is_attacker and st.defend_wait > 0
+            ):
+                return True
+            return False
 
         def _log(msg: str):
             if on_log:
@@ -1283,6 +1455,9 @@ class BattleEngine:
                 # 2. Phân bổ mục tiêu và phương án tấn công (OPT 54)
                 self.assign_combat_orders(state, battle_id, cfg, _log)
 
+                last_our_positions = {t.position for t in state.our_troops}
+                last_enemy_positions = {t.position for t in state.enemy_troops}
+
                 if on_state:
                     on_state(state)
 
@@ -1327,6 +1502,25 @@ class BattleEngine:
                 for t in state.our_troops:
                     prev_soldiers_map[t.general_id] = t.soldiers
                     prev_morale[t.general_id] = t.morale
+            else:
+                curr_our_pos = {t.position for t in state.our_troops}
+                curr_enemy_pos = {t.position for t in state.enemy_troops}
+                if (
+                    curr_our_pos != last_our_positions
+                    or curr_enemy_pos != last_enemy_positions
+                    or self._last_orders_incomplete
+                    or any(
+                        t.target_id == 0
+                        for t in state.controllable_troops(self.current_user_id)
+                    )
+                ):
+                    _register_new_troops(state)
+                    last_our_positions = curr_our_pos
+                    last_enemy_positions = curr_enemy_pos
+                    self.execute_stratagems(state, battle_id, cfg, _log)
+                    self.assign_combat_orders(state, battle_id, cfg, _log)
+                    if on_state:
+                        on_state(state)
 
             # Lấy nhật ký chiến sự
             last_tips_id, new_tips = self.get_battle_tips(battle_id, last_tips_id)
@@ -1344,7 +1538,7 @@ class BattleEngine:
                     and curr_left <= cfg.formation_window_seconds
                 ):
                     formation_switched_this_bout = True
-                    for our in state.our_troops:
+                    for our in state.controllable_troops(self.current_user_id):
                         opt_fid, desc = self.pick_counter_formation(
                             our, state.enemy_troops, leave_boss_last=cfg.leave_boss_last
                         )
@@ -1368,6 +1562,8 @@ class BattleEngine:
             # Vòng lặp đếm ngược và kiểm tra Cửa Sổ Đổi Trận Cuối Hiệp
             elapsed = 0.0
             last_tips_poll = 0.0
+            last_state_poll = 0.0
+            bout1_wave_checked = False
             step = 3.0 if wait_time > 10 else 1.5
             while elapsed < wait_time:
                 if stop_event and stop_event.is_set():
@@ -1377,6 +1573,51 @@ class BattleEngine:
                 elapsed += sleep_sec
 
                 curr_left = max(0, wait_time - int(elapsed))
+
+                if curr_left > 2:
+                    pending_check = _needs_mid_bout_recheck(state) and (
+                        elapsed - last_state_poll >= 5.0
+                    )
+                    bout1_initial_wave_check = (
+                        state.bout == 1
+                        and not bout1_wave_checked
+                        and len(state.our_troops) < 10
+                        and wait_time >= 20
+                        and elapsed >= 5.0
+                    )
+                    if pending_check or bout1_initial_wave_check:
+                        last_state_poll = elapsed
+                        bout1_wave_checked = True
+                        refreshed = self.get_battle_info(battle_id)
+                        if refreshed is not None and not refreshed.is_ended:
+                            if refreshed.bout != state.bout:
+                                pending_initial_state = refreshed
+                                break
+                            state = refreshed
+                            new_our_pos = {t.position for t in state.our_troops}
+                            new_enemy_pos = {t.position for t in state.enemy_troops}
+                            if (
+                                new_our_pos != last_our_positions
+                                or new_enemy_pos != last_enemy_positions
+                                or self._last_orders_incomplete
+                                or any(
+                                    t.target_id == 0
+                                    for t in state.controllable_troops(self.current_user_id)
+                                )
+                            ):
+                                _register_new_troops(state)
+                                if (
+                                    state.bout == 1
+                                    and new_our_pos != last_our_positions
+                                    and len(state.our_troops) < 10
+                                ):
+                                    bout1_wave_checked = False
+                                last_our_positions = new_our_pos
+                                last_enemy_positions = new_enemy_pos
+                                self.execute_stratagems(state, battle_id, cfg, _log)
+                                self.assign_combat_orders(state, battle_id, cfg, _log)
+                                if on_state:
+                                    on_state(state)
 
                 # Đổi trận hình ở cửa sổ cuối hiệp (bout_left <= formation_window_seconds)
                 _try_switch_formations(curr_left)
