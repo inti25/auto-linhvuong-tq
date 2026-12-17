@@ -20,6 +20,7 @@ from ..enhance import (
     run_enhance_batch,
 )
 from ..gui import set_app_icon
+from ..i18n import matches_equipment_query
 from ..notifications import dispatch_system_alert
 from ..tasks.base import CaptchaRequired
 from .shared import ACCENT, BG, CARD, DANGER, FG, MUTED, resolve_dashboard_symbol
@@ -476,17 +477,19 @@ class EnhanceMixin:
         self._run_enhance_worker(_worker)
 
     def _refresh_enhance_trees(self) -> None:
-        query = (self.enh_filter_var.get() if hasattr(self, "enh_filter_var") else "").strip().lower()
+        query = (self.enh_filter_var.get() if hasattr(self, "enh_filter_var") else "").strip()
         self._enh_item_lookup = {}
         for role_key, tree in (("vo", self.enh_vo_tree), ("van", self.enh_van_tree)):
             for iid in tree.get_children(""):
                 tree.delete(iid)
             for item in self._enh_items_by_role.get(role_key, []):
                 self._enh_item_lookup[item.item_id] = item
-                if query and (
-                    query not in item.name.lower()
-                    and query not in str(item.level)
-                    and query not in str(item.item_id)
+                if not matches_equipment_query(
+                    query,
+                    item.name,
+                    item.item_type_id,
+                    item.level,
+                    item.item_id,
                 ):
                     continue
                 tree.insert(

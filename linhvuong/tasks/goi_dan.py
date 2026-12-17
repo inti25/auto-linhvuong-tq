@@ -513,13 +513,13 @@ class GoiDan:
         caller_prefix = f"[{caller_label}] " if caller_label else ""
         if ret_call == 236:
             msg = (
-                "⚠️ Gọi Vong Linh thất bại: Máy chủ chưa mở sự kiện Vong Linh (mã lỗi 236: 当前没有相关活动)."
+                "⚠️ Gọi Vong Linh thất bại: Máy chủ chưa mở sự kiện Vong Linh (mã lỗi 236: Hiện không có hoạt động liên quan)."
                 if is_vl
                 else f"⚠️ {caller_prefix}Gọi mục tiêu {curr_type} thất bại: Sự kiện chưa mở (mã lỗi 236)."
             )
         elif ret_call == 90:
             msg = (
-                "❌ Hết Bùa Vong Linh (追风铁令) trong túi đồ (mã lỗi 90)!"
+                "❌ Hết Bùa Vong Linh (Vong Linh Lệnh) trong túi đồ (mã lỗi 90)!"
                 if is_vl
                 else (
                     f"❌ Tài Khoản Gọi Hộ '{caller_label}' đã hết đạo cụ gọi mục tiêu {curr_type} trong túi đồ (mã lỗi 90)!"

@@ -113,12 +113,26 @@ class ResearchProfile:
         if not isinstance(data, dict):
             return cls()
         cid = data.get("city_id")
+        from .tasks.research import TECH_NAMES
+
+        normalized_techs: list[dict] = []
+        for raw_t in (data.get("techs") or data.get("plans") or []):
+            if not isinstance(raw_t, dict):
+                continue
+            item = dict(raw_t)
+            try:
+                tid = int(item.get("id", 0))
+            except (TypeError, ValueError):
+                tid = 0
+            if tid in TECH_NAMES:
+                item["name"] = TECH_NAMES[tid]
+            normalized_techs.append(item)
         return cls(
             art_speedup=bool(data.get("art_speedup", False)),
             even_research=bool(data.get("even_research", False)),
             interval=str(data.get("interval", "30")),
             city_id=int(cid) if cid is not None and str(cid).isdigit() else None,
-            techs=list(data.get("techs") or data.get("plans") or []),
+            techs=normalized_techs,
         )
 
 

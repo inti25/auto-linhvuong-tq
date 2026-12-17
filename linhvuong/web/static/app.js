@@ -58,6 +58,12 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  const stripViAccents = (s) =>
+    String(s ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase();
 
   async function api(url, opts = {}) {
     const init = {
@@ -868,7 +874,7 @@
     if (t.running) return "Đang chạy";
     const st = String(t.status || "");
     if (st.includes("Captcha")) return "Tạm dừng (Captcha)";
-    if (st.includes("玉兔") || st.toLowerCase().includes("hoàn")) return "Đã hoàn tất (玉兔呈祥)";
+    if (st.toLowerCase().includes("ngọc thỏ") || st.includes("玉兔") || st.toLowerCase().includes("hoàn")) return "Đã hoàn tất (Ngọc Thỏ Trình Tường)";
     return st && st !== "idle" ? st : "Đã dừng";
   }
 
@@ -1038,8 +1044,8 @@
     const boxNames = [
       "1: Dân Sinh Bảo Nang",
       "6: Dân Sinh Bảo Phiên",
-      "11: Dân Sinh Chi Hạp",
-      "16: Dân Sinh Chi Độc",
+      "11: Dân Sinh Bảo Hạp",
+      "16: Dân Sinh Bảo Độc",
       "24: Dân Sinh Bảo Đỉnh",
       "35: Bạch Kim Tài Nguyên Lễ Hộp",
     ];
@@ -3077,7 +3083,7 @@
           <label><input id="nt-ret" type="checkbox" ${nt.speed_up_return ? "checked" : ""}/> Tốc hành quân về</label>
         </div>
         <div class="form-row" style="margin-bottom:0;">
-          <label><input id="nt-jade" type="checkbox" ${nt.stop_on_jade ? "checked" : ""}/> Dừng khi có 玉兔呈祥</label>
+          <label><input id="nt-jade" type="checkbox" ${nt.stop_on_jade ? "checked" : ""}/> Dừng khi có Ngọc Thỏ Trình Tường</label>
           <label><input id="nt-chat" type="checkbox" ${nt.use_world_chat ? "checked" : ""}/> Theo dõi kênh Thế Giới</label>
           <label><input id="nt-now" type="checkbox" ${nt.run_immediately ? "checked" : ""}/> Chạy ngay giờ hiện tại</label>
           <span id="nt-ann-lbl" style="color:var(--info);font-size:12px;">Kênh thế giới: Chưa có thông báo</span>
@@ -3342,12 +3348,16 @@
     const vanList = ui.itemsByRole.van || [];
     const activeList = ui.roleTab === "van" ? vanList : voList;
     const q = (ui.filterText || "").trim().toLowerCase();
+    const qPlain = stripViAccents(q);
     const filteredList = q
       ? activeList.filter(
           (it) =>
             String(it.name || "").toLowerCase().includes(q) ||
+            (qPlain && stripViAccents(it.name).includes(qPlain)) ||
+            String(it.zh_name || "").toLowerCase().includes(q) ||
             String(it.level).includes(q) ||
-            String(it.item_id).includes(q)
+            String(it.item_id).includes(q) ||
+            String(it.item_type_id || "").includes(q)
         )
       : activeList;
 

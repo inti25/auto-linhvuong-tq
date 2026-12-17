@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from .gateway import GatewayClient, call_read_api
+from .i18n import translate_game_term
 from .roster import General, Roster
 
 SCOPE_INFANTRY = "infantry"
@@ -58,7 +59,15 @@ class ArmamentSnapshot:
     def label(self, scope: str) -> str:
         eids = self.eids(scope)
         main = eids[0]
-        return self.names.get(main, str(main)) if main else "-"
+        if not main:
+            return "-"
+        from .tasks.logistics import TRANSFER_WEAPONS_DATA
+
+        info = TRANSFER_WEAPONS_DATA.get(int(main))
+        if info:
+            return str(info[0])
+        raw_name = self.names.get(main, "")
+        return translate_game_term(raw_name) if raw_name else str(main)
 
     def eids(self, scope: str) -> tuple[int, ...]:
         if scope == SCOPE_MANGONEL:

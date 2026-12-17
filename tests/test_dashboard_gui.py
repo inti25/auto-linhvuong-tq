@@ -3480,9 +3480,9 @@ def test_equip_dialog_execution_assign_and_unequip():
                 (3, 1, 503),
             ]
             assert mock_info.called
-            assert "赤金吞天盔 (Lv.12)" in dash.equip_tree.item("1", "values")[4]
-            assert "精铁头盔 (Lv.1)" in dash.equip_tree.item("2", "values")[4]
-            assert "武侯纶巾 (Lv.6)" in dash.equip_tree.item("3", "values")[4]
+            assert "Xích Kim Thôn Thiên Khôi (Lv.12)" in dash.equip_tree.item("1", "values")[4]
+            assert "Tinh Thiết Đầu Khôi (Lv.1)" in dash.equip_tree.item("2", "values")[4]
+            assert "Vũ Hầu Luân Cân (Lv.6)" in dash.equip_tree.item("3", "values")[4]
 
         # Thử luôn nút Tháo Trang Bị qua GUI
         opt_calls.clear()

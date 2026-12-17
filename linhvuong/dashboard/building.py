@@ -402,7 +402,7 @@ class BuildingMixin:
         tech_sub.pack(fill="x", padx=4, pady=(0, 2))
         tk.Checkbutton(
             tech_sub,
-            text="墨子 (đến dưới 24h)",
+            text="Mặc Tử (đến dưới 24h)",
             variable=self.res_art_var,
             bg=BG,
             fg=FG,

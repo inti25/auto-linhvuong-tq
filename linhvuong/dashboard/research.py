@@ -68,7 +68,7 @@ class ResearchMixin:
             self.res_tree.delete(*self.res_tree.get_children(""))
             for t in techs_list:
                 tid = int(t.get("id", 1))
-                tname = t.get("name") or TECH_NAMES.get(tid, f"Kỹ thuật {tid}")
+                tname = TECH_NAMES.get(tid) or t.get("name") or f"Kỹ thuật {tid}"
                 en = "☑" if t.get("enabled", True) else "☐"
                 target_lvl = int(t.get("target_level", 20))
                 cur_lvl = t.get("current_level", "-")

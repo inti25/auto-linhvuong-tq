@@ -140,6 +140,7 @@ from .tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
 from .tasks.di_trai import DiTrai
 from .tasks.goi_dan import VONG_LINH, DestTileRotator, GoiDan
 from .helper_caller import HelperCallerLoginError, HelperCallerSession, canonical_account_key
+from .i18n import translate_game_term
 from .tasks.logistics import (
     TRANSFER_WEAPONS_DATA,
     ArmyTransferOrder,
@@ -896,7 +897,8 @@ class AccountSession:
             if isinstance(r_perf, dict) and r_perf.get("ret", -1) == 0:
                 bonus = str(r_perf.get("bonus", "") or "")
                 m = re.search(r"获得：([^×<\n]+)", bonus)
-                item_name = m.group(1).strip() if m else (bonus.strip() or "Vật phẩm")
+                raw_item = m.group(1).strip() if m else bonus.strip()
+                item_name = translate_game_term(raw_item) if raw_item else "Vật phẩm"
                 self.append_log("building", f"🧭 Thám bảo tự động: Nhận được {item_name}")
                 resp2 = self.gateway.call("Common.ashx", 140, {"lAction": "0", "lParam": "0", "_": ""})
                 if isinstance(resp2, dict) and resp2.get("ret", -1) == 0:
@@ -1485,6 +1487,8 @@ class AccountSession:
         else:
             for t in self.profile.research.techs:
                 tid = int(t.get("id", 0))
+                if tid in TECH_NAMES:
+                    t["name"] = TECH_NAMES[tid]
                 if tid in levels:
                     t["current_level"] = levels[tid]
         self.profile.research.city_id = cid
@@ -1595,7 +1599,7 @@ class AccountSession:
             TechPlan(
                 tech_id=int(t["id"]),
                 target_level=int(t.get("target_level", 20)),
-                name=t.get("name", ""),
+                name=TECH_NAMES.get(int(t["id"])) or t.get("name", ""),
                 enabled=True,
             )
             for t in r_prof.techs
@@ -1809,7 +1813,8 @@ class AccountSession:
                             succ += 1
                             bonus = str(r1.get("bonus", "") or "")
                             m = re.search(r"获得：([^×<\n]+)", bonus)
-                            item = m.group(1).strip() if m else (bonus.strip() or "Vật phẩm")
+                            raw_item = m.group(1).strip() if m else bonus.strip()
+                            item = translate_game_term(raw_item) if raw_item else "Vật phẩm"
                             self.append_log("building", f"🧭 Thám bảo lượt {idx}/{turns}: Nhận được {item}")
                         else:
                             self.append_log("building", f"❌ Thám bảo lượt {idx}/{turns} thất bại.")

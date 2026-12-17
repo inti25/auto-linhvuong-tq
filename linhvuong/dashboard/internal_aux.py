@@ -9,6 +9,8 @@ import tkinter as tk
 from tkinter import messagebox as _default_messagebox, ttk
 from typing import Any, Callable, Optional
 
+from ..gui import set_app_icon
+from ..i18n import translate_game_term
 from ..market import (
     CityMarketCache,
     ResourceMonitorSettings,
@@ -250,8 +252,8 @@ class InternalAuxMixin:
         box_options = [
             "1: 民生之囊 - Dân Sinh Bảo Nang",
             "6: 民生之幡 - Dân Sinh Bảo Phiên",
-            "11: 民生之匣 - Dân Sinh Chi Hạp",
-            "16: 民生之椟 - Dân Sinh Chi Độc",
+            "11: 民生之匣 - Dân Sinh Bảo Hạp",
+            "16: 民生之椟 - Dân Sinh Bảo Độc",
             "24: 民生之鼎 - Dân Sinh Bảo Đỉnh",
             "35: 白金资源礼盒 - Bạch Kim Tài Nguyên Lễ Hộp",
         ]
@@ -1273,9 +1275,10 @@ class InternalAuxMixin:
             bonus = str(resp.get("bonus", "") or "")
             match = re.search(r"获得：([^×<\n]+)", bonus)
             if match:
-                item_name = match.group(1).strip()
+                item_name = translate_game_term(match.group(1).strip())
             else:
-                item_name = bonus.strip() or "Vật phẩm"
+                raw_bonus = bonus.strip()
+                item_name = translate_game_term(raw_bonus) if raw_bonus else "Vật phẩm"
             return True, item_name
         except Exception:
             return False, ""

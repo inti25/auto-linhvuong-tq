@@ -149,8 +149,8 @@ def test_research_task_real_server_format_and_university_detection():
     )
     gw = GatewayClient(57, server, sleep=lambda s: None)
     plans = [
-        TechPlan(tech_id=1, target_level=12, name="种植技巧 - làm thực"),
-        TechPlan(tech_id=2, target_level=10, name="冶炼技巧 - rèn sắt"),
+        TechPlan(tech_id=1, target_level=12, name="种植技巧 - Trồng Trọt"),
+        TechPlan(tech_id=2, target_level=10, name="冶炼技巧 - Rèn Sắt"),
     ]
     task = ResearchTask(gw, city_id=15230, plans=plans, auto_art_of_war=False)
     

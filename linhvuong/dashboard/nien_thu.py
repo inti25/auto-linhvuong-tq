@@ -70,17 +70,17 @@ class NienThuMixin:
         row3.pack(fill="x", pady=(2, 0))
 
         self.nt_speedup_march_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Tốc hành quân đi (速行军)", variable=self.nt_speedup_march_var).pack(
+        ttk.Checkbutton(row3, text="Tốc Hành Quân đi", variable=self.nt_speedup_march_var).pack(
             side="left", padx=(0, 12)
         )
 
         self.nt_speedup_return_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Tốc hành quân về (速行军)", variable=self.nt_speedup_return_var).pack(
+        ttk.Checkbutton(row3, text="Tốc Hành Quân về", variable=self.nt_speedup_return_var).pack(
             side="left", padx=(0, 12)
         )
 
         self.nt_stop_jade_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Dừng khi có 玉兔呈祥", variable=self.nt_stop_jade_var).pack(
+        ttk.Checkbutton(row3, text="Dừng khi có Ngọc Thỏ Trình Tường", variable=self.nt_stop_jade_var).pack(
             side="left", padx=(0, 12)
         )
 

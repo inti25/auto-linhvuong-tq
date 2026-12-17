@@ -175,7 +175,7 @@ class TaskRunnerThread(threading.Thread):
 
                     if res in ("all_buildings_completed", "nien_thu_jade_obtained", "completed"):
                         self._log(
-                            "🎉 Đã nhận 玉兔呈祥 — Hoàn tất Auto Niên Thú!"
+                            "🎉 Đã nhận Ngọc Thỏ Trình Tường — Hoàn tất Auto Niên Thú!"
                             if res == "nien_thu_jade_obtained"
                             else "🎉 Toàn bộ công trình quy hoạch đã hoàn tất!"
                         )

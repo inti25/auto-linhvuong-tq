@@ -280,14 +280,14 @@ def test_dispatch_attack_alert_formats_html_log_and_web_event():
         )
         assert ok is True
         assert len(logs) == 1
-        assert "[NPC] 鲜卑部队 (185, -135)" in logs[0]
+        assert "[NPC] Quân đội Tiên Ti (185, -135)" in logs[0]
         assert len(web_evs) == 1
         assert web_evs[0]["kind"] == "attack"
         assert web_evs[0]["stage"] == "initial"
         mock_tg.assert_called_once()
         tg_msg = mock_tg.call_args[1]["message"]
         assert "Q2 &lt;Main&gt;" in tg_msg
-        assert "鲜卑部队" in tg_msg
+        assert "Quân đội Tiên Ti" in tg_msg
 
 
 def test_runtime_and_web_attack_check_endpoint(tmp_path, monkeypatch):

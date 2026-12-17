@@ -403,7 +403,7 @@ class NienThuTask:
         if self.stop_on_jade:
             found_jade, count = has_ngoc_tho_jade(self.ctx.gateway)
             if found_jade:
-                self._notify(f"🎉 ĐÃ CÓ 玉兔呈祥 ({count})! Dừng Auto Niên Thú.")
+                self._notify(f"🎉 ĐÃ CÓ Ngọc Thỏ Trình Tường ({count})! Dừng Auto Niên Thú.")
                 if self.on_completed:
                     self.on_completed()
                 return "nien_thu_jade_obtained"

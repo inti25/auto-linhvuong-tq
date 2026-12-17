@@ -21,6 +21,8 @@ from typing import Any, Callable, Optional, Set, Tuple
 
 import requests
 
+from .i18n import translate_npc_troop_name
+
 logger = logging.getLogger("linhvuong.notifications")
 _ = platform.system()  # Warm platform uname cache before tests patch subprocess.Popen
 
@@ -565,7 +567,8 @@ def dispatch_attack_alert(
         target_label = f"{b_prefix} {b_name}{b_coords}"
 
         is_pvp = bool(getattr(attack, "is_pvp", False))
-        src_name = str(getattr(attack, "source_name", "") or "Quân địch")
+        raw_src = str(getattr(attack, "source_name", "") or "Quân địch")
+        src_name = translate_npc_troop_name(raw_src) if not is_pvp else raw_src
         sx = int(getattr(attack, "source_x", 0) or 0)
         sy = int(getattr(attack, "source_y", 0) or 0)
         atk_name = str(getattr(attack, "attacker_name", "") or "").strip()

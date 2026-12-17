@@ -450,7 +450,7 @@ def test_classify_item_role_and_fetch_equipment_inventory():
     assert inv.free_items[("van", 2)][0].level == 12
     assert inv.free_items[("vo", 3)][0].level == 15
     assert inv.equipped_by_general[10][1].item_id == 104
-    assert inv.equipped_by_general[10][1].short_label == "武侯纶巾 (Lv.8)"
+    assert inv.equipped_by_general[10][1].short_label == "Vũ Hầu Luân Cân (Lv.8)"
 
 
 def test_configure_equipment_priority_role_separation_and_upgrade():
@@ -578,12 +578,12 @@ def test_configure_equipment_reassign_existing_and_unequip_mode():
 def test_configure_equipment_stacked_item_split_and_failed_item_eviction():
     """Làm mới item_id mới khi mặc stack > 1 và loại bỏ món lỗi khỏi pool để không lặp lỗi."""
     # Kiểm tra các mã đã bổ sung từ Dipan.SanGuo.Config.js (Arm)
-    assert get_item_display_name(1103) == "光荣头盔"
-    assert get_item_display_name(2101) == "梅花亮银枪"
-    assert get_item_display_name(2205) == "精钢扇"
-    assert get_item_display_name(3208) == "锦绣珠袍"
-    assert get_item_display_name(4120) == "祥瑞金牛"
-    assert get_item_display_name(4213) == "白石"
+    assert get_item_display_name(1103) == "Quang Vinh Đầu Khôi"
+    assert get_item_display_name(2101) == "Mai Hoa Lượng Ngân Thương"
+    assert get_item_display_name(2205) == "Tinh Cương Phiến"
+    assert get_item_display_name(3208) == "Cẩm Tú Châu Bào"
+    assert get_item_display_name(4120) == "Tường Thụy Kim Ngưu"
+    assert get_item_display_name(4213) == "Bạch Thạch"
 
     # 1. Server tách item_id mới cho phần dư khi mặc trang bị stack > 1
     c1 = _make_city(100, "ThanhA")
@@ -1079,15 +1079,15 @@ def test_equipment_item_stat_parsing_and_log_label():
     inv = fetch_equipment_inventory(gw)
     vo_wp = inv.free_items[("vo", 2)][0]
     assert (vo_wp.stat1, vo_wp.stat2, vo_wp.stat3, vo_wp.politics) == (50, 10, 30, 30)
-    assert vo_wp.short_label == "方天画戟 (Lv.8)"
-    assert vo_wp.log_label("132") == "方天画戟 (Lv.8 | SM+50, TL+30, NN+10)"
+    assert vo_wp.short_label == "Phương Thiên Họa Kích (Lv.8)"
+    assert vo_wp.log_label("132") == "Phương Thiên Họa Kích (Lv.8 | SM+50, TL+30, NN+10)"
 
     van_wp = inv.equipped_by_general[10][2]
     assert (van_wp.stat1, van_wp.stat2, van_wp.stat3, van_wp.politics) == (15, 40, 20, 20)
-    assert van_wp.log_label("213") == "文曲星羽扇 (Lv.10 | Mưu+40, Mị+15, Nội+20)"
+    assert van_wp.log_label("213") == "Văn Khúc Tinh Vũ Phiến (Lv.10 | Mưu+40, Mị+15, Nội+20)"
 
     plain = EquipmentItem(item_id=1, equip_type=1, item_type_id=1104, level=3)
-    assert plain.log_label("132") == "精铁头盔 (Lv.3)"
+    assert plain.log_label("132") == "Tinh Thiết Đầu Khôi (Lv.3)"
 
 
 def test_configure_equipment_vo_stat_priority_and_non_reassign_swap():

@@ -661,7 +661,7 @@ class Dashboard(
             if status in (TaskStatus.STOPPED, TaskStatus.COMPLETED):
                 self.nt_start_btn.configure(text="▶️ Bắt đầu Niên Thú", style="Success.TButton")
                 if hasattr(self, "nt_status_var"):
-                    label = "Đã hoàn tất (玉兔呈祥)" if status == TaskStatus.COMPLETED else "Đã dừng"
+                    label = "Đã hoàn tất (Ngọc Thỏ Trình Tường)" if status == TaskStatus.COMPLETED else "Đã dừng"
                     self.nt_status_var.set(label)
             elif status == TaskStatus.PAUSED_CAPTCHA:
                 self.nt_start_btn.configure(text="▶️ Bắt đầu Niên Thú", style="Success.TButton")

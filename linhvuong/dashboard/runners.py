@@ -71,7 +71,7 @@ class GoiDanAutoRunner(BaseTaskRunner):
                     res = self.task.run_once()
                     self.log(f"Lượt {cycle}: Kết quả -> {res}")
                     if res == "call_failed:236":
-                        self.log("⚠️ Máy chủ chưa mở sự kiện Gọi Vong Linh (mã lỗi 236: 当前没有相关活动). Tạm dừng nhiệm vụ Gọi Man.")
+                        self.log("⚠️ Máy chủ chưa mở sự kiện Gọi Vong Linh (mã lỗi 236: Hiện không có hoạt động liên quan). Tạm dừng nhiệm vụ Gọi Man.")
                         self.status_cb("Sự kiện chưa mở")
                         break
                     elif res == "call_failed:90":

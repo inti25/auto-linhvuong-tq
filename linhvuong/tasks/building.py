@@ -64,10 +64,10 @@ BUILDING_NAMES = {
 
 RESOURCE_BOX_NAMES = {
     24: "民生之鼎 - Dân Sinh Bảo Đỉnh",
-    16: "民生之椟 - Dân Sinh Chi Độc",
-    11: "民生之匣 - Dân Sinh Chi Hạp",
+    16: "民生之椟 - Dân Sinh Bảo Độc",
+    11: "民生之匣 - Dân Sinh Bảo Hạp",
     6: "民生之幡 - Dân Sinh Bảo Phiên",
-    1: "民生之囊 - Dân Sinh Chi Nang",
+    1: "民生之囊 - Dân Sinh Bảo Nang",
     35: "白金资源礼盒 - Bạch Kim Tài Nguyên Lễ Hộp",
 }
 
@@ -81,7 +81,7 @@ CHEST_MAPPING: dict[str, Any] = {
     "民生之匣 - Dân Sinh Bảo Hạp": 11,
     "民生之椟 - Dân Sinh Bảo Độc": 16,
     "民生之鼎 - Dân Sinh Bảo Đỉnh": 24,
-    "白金资源礼盒 - Bạch Kim Tư Nguyên Lễ Hạp": 35,
+    "白金资源礼盒 - Bạch Kim Tài Nguyên Lễ Hộp": 35,
     "古器之囊 - Cổ Khí Bảo Nang": 2,
     "古器之幡 - Cổ Khí Bảo Phiên": 7,
     "古器之匣 - Cổ Khí Bảo Hạp": 12,

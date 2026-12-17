@@ -318,7 +318,7 @@ def test_nien_thu_task_stops_immediately_when_stop_on_jade_finds_5001():
 
     assert engine.get_status("nien_thu") == TaskStatus.COMPLETED
     assert completed_cb == [True]
-    assert any("5001" in m or "玉兔呈祥" in m for m in logs)
+    assert any("5001" in m or "Ngọc Thỏ Trình Tường" in m for m in logs)
 
 
 def test_nien_thu_task_uses_world_chat_picks_idle_general_and_caps_speedup():

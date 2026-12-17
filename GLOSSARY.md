@@ -268,16 +268,16 @@ _Avoid_: Cân bằng cấp, level balance, round-robin
 
 
 **Đạo Cụ Tài Nguyên**:
-Vật phẩm dạng hòm/rương/đỉnh trong túi đồ của người chơi, khi mở sẽ cung cấp một lượng lớn tài nguyên xây dựng (Gỗ, Đá, Sắt, Lúa). Điển hình: Dân Sinh Bảo Đỉnh (ID: 24), Dân Sinh Chi Độc (ID: 16), Dân Sinh Chi Hạp (ID: 11), Dân Sinh Bảo Phiên (ID: 6), Dân Sinh Chi Nang (ID: 1), Bạch Kim Tài Nguyên Lễ Hộp (ID: 35).
-_Avoid_: Hộp quà, bùa tài nguyên, resource chest
+Vật phẩm dạng hòm/rương/đỉnh trong túi đồ của người chơi, khi mở sẽ cung cấp một lượng lớn tài nguyên xây dựng (Gỗ, Đá, Sắt, Lúa). Điển hình: Dân Sinh Bảo Đỉnh (ID: 24), Dân Sinh Bảo Độc (ID: 16), Dân Sinh Bảo Hạp (ID: 11), Dân Sinh Bảo Phiên (ID: 6), Dân Sinh Bảo Nang (ID: 1), Bạch Kim Tài Nguyên Lễ Hộp (ID: 35).
+_Avoid_: Hộp quà, bùa tài nguyên, Dân Sinh Chi Độc/Hạp/Nang, resource chest
 
 **Tự Động Mở Rương**:
 Cơ chế tự động gửi lệnh mở đạo cụ tài nguyên qua API `Common.ashx?id=48` (`lBoxID`) ngay khi phát hiện căn cứ không đủ tài nguyên để tiến hành nâng cấp hoặc hạ cấp công trình.
 _Avoid_: Cắn rương, auto open box
 
 **Rương Đạo Cụ**:
-Các vật phẩm dạng túi/phiên/hạp/độc/đỉnh trong túi đồ của người chơi được mở qua `Common.ashx?id=48` (`lBoxID`), bao gồm rương tài nguyên Dân Sinh (1, 6, 11, 16, 24), Bạch Kim Tư Nguyên Lễ Hạp (35), Cổ Khí (2, 7, 12, 17, 25, 73), Thần Vũ (3, 8, 13, 21, 26), Thiên Túc (4, 27), Phúc Khoán (5, 10, 15, 23, 28), Quân Giới Bổ Cấp (44, 72), Ngự Tứ Bảo Hạp (53), Long Phi Rương (75) và Thiên Mệnh Rương (76).
-_Avoid_: Rương thường, box item
+Các vật phẩm dạng túi/phiên/hạp/độc/đỉnh trong túi đồ của người chơi được mở qua `Common.ashx?id=48` (`lBoxID`), bao gồm rương tài nguyên Dân Sinh (1, 6, 11, 16, 24), Bạch Kim Tài Nguyên Lễ Hộp (35), Cổ Khí (2, 7, 12, 17, 25, 73), Thần Vũ (3, 8, 13, 21, 26), Thiên Túc (4, 27), Phúc Khoán (5, 10, 15, 23, 28), Quân Giới Bổ Cấp (44, 72), Ngự Tứ Bảo Hạp (53), Long Phi Rương (75) và Thiên Mệnh Rương (76).
+_Avoid_: Rương thường, Bạch Kim Tư Nguyên Lễ Hạp, box item
 
 **Lễ Bao Đặc Biệt**:
 Các gói lễ bao sự kiện đặc biệt mở qua `OPT.ashx?id=69` với `type=33`, `param2=0`, `paytype=1` và mã định danh gói truyền ở `param1` (`222`: Kim Bích Huy Hoàng Lễ Bao, `221`: Vạn Phu Mạc Khai Lễ Bao, `346`: Dược Mã Dương Đao Lễ Bao, `347`: Hổ Cứ Nhất Phương Lễ Bao).
@@ -554,6 +554,10 @@ _Avoid_: Đào Tạo Tướng (dành cho Điểm Tướng Đài & Tụ Hiền L�
 **Luân Phiên Ô Gọi Man**:
 Cơ chế trong **Gọi Man** chọn ngẫu nhiên không lặp theo chu kỳ một ô trống khác nhau sát **Thành** cho mỗi lượt kéo **Man Thường**, ưu tiên các ô liền kề sát vách trước khi mở rộng khi thiếu ô trống.
 _Avoid_: Kéo 1 ô cố định, random mù, xoay vòng cố định
+
+**Ngọc Thỏ Trình Tường**:
+Vật phẩm phần thưởng sự kiện thu thập từ hoạt động săn Niên Thú, làm mốc điều kiện tùy chọn để tự động dừng chiến dịch Niên Thú ngay khi sở hữu.
+_Avoid_: 玉兔呈祥, thỏ ngọc, vật phẩm Niên Thú
 
 
 ## Danh Mục Công Trình (Nhà)
