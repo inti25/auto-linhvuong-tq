@@ -16,7 +16,11 @@ from ..tasks.base import TaskContext
 from ..tasks.binh_man import MAN_TARGET_OPTIONS, BinhMan
 from ..tasks.morale import MoraleTrainer as _DefaultMoraleTrainer
 from ..tasks.thao_phat import TargetArmy
-from ..troops import ArmyProvisioner
+from ..troops import (
+    ArmyProvisioner,
+    format_morale_blocked_generals,
+    partition_morale_blocked_generals,
+)
 from .runners import BinhManAutoRunner
 from .shared import (
     BG,
@@ -1318,9 +1322,16 @@ class BinhManMixin:
                             on_log=lambda m: self.after(0, self._append_bm_log, f"   {prefix}{m}"),
                         )
                     if target_army.total > 0 and auto_recruit:
+                        recruitable_gens, blocked_gens = partition_morale_blocked_generals(sel_gens, city_gens)
+                        if blocked_gens:
+                            self.after(
+                                0,
+                                self._append_bm_log,
+                                f"⏳ {prefix}Bỏ qua biên chế cho {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                            )
                         comfort_attempted: set[int] = set()
                         exhausted_cities: set[int] = set()
-                        for gid in sel_gens:
+                        for gid in recruitable_gens:
                             army = current_armies.get(gid)
                             adj_res = prov.adjust_troops(
                                 base_id=city_id,
@@ -1404,7 +1415,14 @@ class BinhManMixin:
                         )
 
                 if target_army.total > 0 and fresh_roster is not None:
-                    for gid in sel_gens:
+                    recruitable_gens, blocked_gens = partition_morale_blocked_generals(sel_gens, camp_gens)
+                    if blocked_gens:
+                        self.after(
+                            0,
+                            self._append_bm_log,
+                            f"⏳ {prefix}Bỏ qua bổ sung/điều quân cho {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                        )
+                    for gid in recruitable_gens:
                         army = current_armies.get(gid)
                         adj_res = prov.adjust_troops(
                             base_id=camp_id,
@@ -1436,7 +1454,7 @@ class BinhManMixin:
                         else current_armies
                     )
                     def_gens = []
-                    for gid in sel_gens:
+                    for gid in recruitable_gens:
                         a = rechecked_armies.get(gid)
                         inf = a.infantry if a else 0
                         cav = a.cavalry if a else 0

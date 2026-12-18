@@ -178,7 +178,7 @@ _Avoid_: Queue xây, slot xây
 Danh sách các Kỹ Thuật Đại Học được tích chọn và xếp thứ tự ưu tiên nâng cấp tự động.
 
 **Ngưỡng An Toàn**:
-Trong Bình Man được tách thành hai ngưỡng độc lập theo `%` (`0` = tắt): **Thể Lực An Toàn** (`stamina_threshold`, mặc định `30%` — chờ hồi phục thể lực tại chỗ khi có tướng dưới ngưỡng) và **Ngưỡng Quân An Toàn** (`army_threshold`, mặc định `30%` — ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân ở Chế độ 1 hoặc giữ quân tại Thành khi chưa đạt ngưỡng, giữ tương thích ngược trường `threshold` cũ). Riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và Luyện Sĩ Khí đạt ngưỡng mới xuất quân.
+Trong Bình Man được tách thành hai ngưỡng độc lập theo `%` (`0` = tắt): **Thể Lực An Toàn** (`stamina_threshold`, mặc định `30%` — chờ hồi phục thể lực tại chỗ khi có tướng dưới ngưỡng) và **Ngưỡng Quân An Toàn** (`army_threshold`, mặc định `30%` — ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân ở Chế độ 1 hoặc giữ quân tại Thành khi chưa đạt ngưỡng, giữ tương thích ngược trường `threshold` cũ). Riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và đạt **Sĩ Khí Tối Thiểu** mới xuất quân.
 _Avoid_: Mức an toàn, return threshold
 
 **Thời Gian Đóng Băng**:
@@ -201,6 +201,10 @@ _Avoid_: Buff morale hàng loạt, train sĩ khí đa thành, nâng sĩ khí hà
 Khoảng thời gian (tính bằng giây) một Võ tướng đang trong tiến trình nâng sĩ khí máy chủ (`upgrading_time > 0`); trong thời gian này cấm gửi thêm lệnh nâng để tránh phát sinh mã lỗi 40 hoặc bị hệ thống máy chủ nhận diện tự động hóa.
 _Avoid_: Timer sĩ khí, thời gian nâng dở
 
+**Sĩ Khí Tối Thiểu**:
+Ngưỡng sĩ khí hiện tại thấp nhất cho phép **Võ tướng xuất kích** ra trận ở Bình Man và Gọi Man, tách biệt với mục tiêu trần `100` của **Luyện Sĩ Khí** và cho phép xuất quân ngay khi sĩ khí hiện tại đạt ngưỡng kể cả lúc tướng còn đang **Đếm Ngược Luyện Sĩ Khí**.
+_Avoid_: Sĩ khí mục tiêu (khi dùng để chặn xuất quân), min morale, trần luyện sĩ khí
+
 **Giãn Cách Vi Mô**:
 Khoảng trễ ngẫu nhiên (100ms - 250ms) chèn giữa các lệnh `OPT.ashx?id=47` gửi lên máy chủ trong cùng một nhịp kích hoạt đồng loạt nhằm phân tán gói tin và bảo vệ tài khoản khỏi cơ chế phát hiện bot theo tần suất.
 _Avoid_: Sleep cứng, spam request
@@ -214,7 +218,7 @@ Quân số mục tiêu theo từng binh chủng (Bộ binh, Kỵ binh, Cung th�
 _Avoid_: Mức lính mục tiêu, target army, biên chế cố định
 
 **Biên Chế Quân Tự Động**:
-Quy trình chuẩn bị quân lực trước khi xuất kích (Thảo Phạt, Bình Man, Gọi Man): trị thương Võ tướng, chiêu mộ tân binh tại Thành hoặc lấy từ quân đồn trú sẵn có tại Doanh trại để bù theo Định Mức Biên Chế, sau đó Luyện Sĩ Khí đạt ngưỡng tối thiểu.
+Quy trình chuẩn bị quân lực trước khi xuất kích (Thảo Phạt, Bình Man, Gọi Man): trị thương Võ tướng, chiêu mộ tân binh tại Thành hoặc lấy từ quân đồn trú sẵn có tại Doanh trại để bù theo Định Mức Biên Chế, sau đó ưu tiên **Luyện Sĩ Khí** về `100` (hoặc đạt ngưỡng mục tiêu) và kiểm tra **Sĩ Khí Tối Thiểu**.
 _Avoid_: Bổ sung lính, refill lính, auto recruit
 
 **Biên Chế Từng Phần**:

@@ -2982,4 +2982,111 @@ def test_web_troop_count_inputs_accommodate_large_numbers():
             assert int(inline_w.group(1)) >= 105, f"#{input_id} inline width quá hẹp: {tag}"
 
 
+def test_manual_binhman_and_goidan_provision_skips_upgrading_generals_and_trains_to_100(tmp_path, monkeypatch):
+    import time
+    from linhvuong.profile import BaseBinhManConfig
+    from linhvuong.roster import Army
+    import linhvuong.runtime as rt_mod
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="manuser", password="pw")
+
+    city = City(id=1001, name="Thành Mẹ", type="Thành", pos_x=10, pos_y=10, level=10)
+    camp = City(id=-2001, name="Trại 1", type="Doanh trại", pos_x=20, pos_y=20, level=1)
+    # G10 đang luyện sĩ khí dở (up_t=120, morale=96 >= 95), G11 rảnh (up_t=0, morale=96 >= 95)
+    g10 = General(id=10, name="Quan Vũ", role="vo", level=10, morale=96, stamina=100, stamina_max=100, status=0, upgrading_time=120)
+    g11 = General(id=11, name="Trương Phi", role="vo", level=10, morale=96, stamina=100, stamina_max=100, status=0, upgrading_time=0)
+    roster = Roster(
+        cities=[city],
+        camps=[camp],
+        _generals={-2001: [g10, g11], 1001: [g10, g11]},
+        _armies={10: Army(500, 0, 0), 11: Army(500, 0, 0)},
+    )
+    sess.roster = roster
+    monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: roster)
+    monkeypatch.setattr(sess, "reload_roster", lambda: None)
+
+    adjust_calls = []
+    parent_calls = []
+    opt47_calls = []
+
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "heal_general", lambda self, bid, gid: False)
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "check_recruits", lambda self, cid: 5000)
+
+    def _fake_adjust(self, base_id, general_id, **_kw):
+        adjust_calls.append((base_id, general_id))
+        return []
+
+    def _fake_parent(self, camp_id, parent_city_id, general_ids, target_army, **kw):
+        parent_calls.append({"camp_id": camp_id, "general_ids": list(general_ids)})
+        return True
+
+    def _fake_gw_call(ep, aid, payload=None, **_kw):
+        if ep == "Common.ashx" and aid == 76:
+            cid_req = int((payload or {}).get("cid", 0))
+            return {
+                "ret": 0,
+                "list": [[
+                    cid_req,
+                    "Base",
+                    [
+                        [10, "Quan Vũ", 0, "", 0, 500, 0, 0, 0, 96, 120, 200],
+                        [11, "Trương Phi", 0, "", 0, 500, 0, 0, 0, 96, 0, 200],
+                    ],
+                ]],
+            }
+        if ep == "OPT.ashx" and aid == 47:
+            opt47_calls.append(dict(payload or {}))
+        return {"ret": 0}
+
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "adjust_troops", _fake_adjust)
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "provision_camp_generals_with_parent_city", _fake_parent)
+    monkeypatch.setattr(sess.gateway, "call", _fake_gw_call)
+
+    # 1. Bình Man (Doanh trại): bỏ qua G10 (up_t=120) ở adjust_troops & điều về Thành mẹ, chỉ luyện +4 cho G11
+    sess.profile.binh_man.bases["-2001"] = BaseBinhManConfig(
+        enabled=True,
+        mode=1,
+        parent_city_id="1001",
+        generals=[10, 11],
+        target_infantry="1000",
+        auto_recruit=True,
+        auto_morale=True,
+        min_morale="95",
+    )
+    sess.adjust_binhman_troops(base_id=-2001)
+    deadline = time.monotonic() + 2.0
+    while len(opt47_calls) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.05)
+
+    assert adjust_calls == [(-2001, 11)]
+    assert parent_calls == [{"camp_id": -2001, "general_ids": [11]}]
+    assert len(opt47_calls) == 1
+    assert opt47_calls[0]["lGeneralID"] == "11" and opt47_calls[0]["lAddPoint"] == "4"
+
+    # 2. Gọi Man: bỏ qua G10 (up_t=120) ở adjust_troops, chỉ luyện +4 cho G11
+    adjust_calls.clear()
+    opt47_calls.clear()
+    sess.profile.goi_dan.city_id = 1001
+    sess.profile.goi_dan.generals = [10, 11]
+    sess.profile.goi_dan.target_infantry = "1000"
+    sess.profile.goi_dan.auto_recruit = True
+    sess.profile.goi_dan.auto_morale = True
+    sess.profile.goi_dan.min_morale = "95"
+
+    sess.adjust_goidan_troops()
+    deadline = time.monotonic() + 2.0
+    while len(opt47_calls) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.05)
+
+    assert adjust_calls == [(1001, 11)]
+    assert len(opt47_calls) == 1
+    assert opt47_calls[0]["lGeneralID"] == "11" and opt47_calls[0]["lAddPoint"] == "4"
+
+    wm.graceful_shutdown()
+
+
 

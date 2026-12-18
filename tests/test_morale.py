@@ -497,4 +497,109 @@ def test_morale_trainer_fails_safely_when_api76_errors_after_3_retries():
     assert not any("OPT.ashx?id=47" in c[0] for c in server.calls)
 
 
+def test_adjust_squad_morale_trains_to_100_while_allowing_march_at_min_morale():
+    """ADR-0058: Luôn ưu tiên nâng sĩ khí về 100, nhưng chỉ chặn khi cur_m < min_morale."""
+    class MockGen:
+        def __init__(self, gid, name, morale, up_t):
+            self.id = gid
+            self.name = name
+            self.morale = morale
+            self.upgrading_time = up_t
+
+    def _make_trainer(opt_ret=0):
+        opt_calls = []
+
+        def _cb(ep, d):
+            if "OPT.ashx" in ep:
+                opt_calls.append(dict(d))
+            return MagicMock(status_code=200, json=lambda: {"ret": opt_ret})
+
+        srv = FakeServer(step_callback=_cb)
+        gw = GatewayClient(53, srv, sleep=lambda s: None)
+        return MoraleTrainer(gw, poll_interval=0.001), opt_calls
+
+    # 1. cur_m = 95, min_morale = 95, up_t = 0 -> bấm +5 lên 100 VÀ sẵn sàng xuất quân ngay
+    trainer, calls = _make_trainer()
+    logs = []
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101],
+        target_morale=95,
+        base_gens={101: MockGen(101, "G1", 95, 0)},
+        on_notify=logs.append,
+    )
+    assert ready is True
+    assert reasons == []
+    assert len(calls) == 1
+    assert calls[0]["lAddPoint"] == "5"
+
+    # 2. cur_m = 90, min_morale = 95, up_t = 0 -> bấm +10 (hướng tới 100, không phải +5) VÀ chờ
+    trainer, calls = _make_trainer()
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101],
+        target_morale=95,
+        base_gens={101: MockGen(101, "G1", 90, 0)},
+    )
+    assert ready is False
+    assert len(reasons) == 1
+    assert len(calls) == 1
+    assert calls[0]["lAddPoint"] == "10"
+
+    # 3. cur_m = 96, min_morale = 95, up_t = 120 -> KHÔNG gọi OPT 47 (chống lỗi 40) VÀ sẵn sàng xuất quân
+    trainer, calls = _make_trainer()
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101],
+        target_morale=95,
+        base_gens={101: MockGen(101, "G1", 96, 120)},
+    )
+    assert ready is True
+    assert reasons == []
+    assert calls == []
+
+    # 4. cur_m = 95, min_morale = 95, up_t = 0 nhưng OPT 47 lỗi ret=15 -> cảnh báo nhưng vẫn xuất quân
+    trainer, calls = _make_trainer(opt_ret=15)
+    logs = []
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101],
+        target_morale=95,
+        base_gens={101: MockGen(101, "G1", 95, 0)},
+        on_notify=logs.append,
+    )
+    assert ready is True
+    assert reasons == []
+    assert len(calls) == 1
+    assert any("Mã lỗi 15" in m for m in logs)
+
+    # 5. Đội hỗn hợp: A(95, 0) + B(85, 0), min_morale = 95 -> kích hoạt đồng thời A(+5) và B(+10), trả False vì B
+    trainer, calls = _make_trainer()
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101, 102],
+        target_morale=95,
+        base_gens={
+            101: MockGen(101, "G1", 95, 0),
+            102: MockGen(102, "G2", 85, 0),
+        },
+    )
+    assert ready is False
+    assert len(reasons) == 1
+    assert {int(c["lGeneralID"]): c["lAddPoint"] for c in calls} == {101: "5", 102: "10"}
+
+    # 6. min_morale = 0, cur_m = 80, up_t = 0 -> vẫn kích hoạt +10 lên 100 và cho xuất quân ngay
+    trainer, calls = _make_trainer()
+    ready, reasons = trainer.adjust_squad_morale(
+        base_id=1001,
+        general_ids=[101],
+        target_morale=0,
+        base_gens={101: MockGen(101, "G1", 80, 0)},
+    )
+    assert ready is True
+    assert reasons == []
+    assert len(calls) == 1
+    assert calls[0]["lAddPoint"] == "10"
+
+
 

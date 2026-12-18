@@ -30,7 +30,16 @@ from ..helper_caller import HelperCallerLoginError
 from ..locks import LockReason
 from ..roster import Army, fetch_roster
 from ..scan import Target
-from ..troops import ArmyProvisioner, TargetArmy, has_population_shortage
+from ..troops import (
+    ArmyProvisioner,
+    MoraleBlockedGeneral,
+    TargetArmy,
+    apply_adjust_troops_result,
+    check_morale_blocked_troop_prep,
+    get_morale_blocked_general,
+    has_population_shortage,
+    has_troop_deficit,
+)
 from ..world_map_index import WorldMapIndex, get_world_map_index
 from .base import (
     RET_CAPTCHA_REQUIRED,
@@ -832,6 +841,8 @@ class GoiDan:
         comfort_attempted: set[int] = set()
         exhausted_cities: set[int] = set()
         for gid in self.generals:
+            if get_morale_blocked_general(city_gens, gid) is not None:
+                continue
             if self.target_army and self.target_army.total > 0 and self.auto_recruit and self.city_id:
                 cur_army = current_armies.get(gid)
                 self.provisioner.adjust_troops(
@@ -1015,20 +1026,20 @@ class GoiDan:
                             on_log=self.ctx.notify,
                         )
 
+                    post_armies: dict[int, Optional[Army]] = dict(current_armies)
                     troops_added = False
                     troops_shortage = False
+                    recruit_blocked_by_morale: list[MoraleBlockedGeneral] = []
                     comfort_attempted: set[int] = set()
                     exhausted_cities: set[int] = set()
                     for gid in self.generals:
-                        g = city_gens.get(gid)
-                        if (
-                            self.auto_recruit
-                            and self.target_army
-                            and self.target_army.total > 0
-                            and roster
-                            and not (g and g.upgrading_time > 0)
-                        ):
+                        if self.auto_recruit and self.target_army and self.target_army.total > 0 and roster:
                             cur_army = current_armies.get(gid)
+                            blocked_gen = get_morale_blocked_general(city_gens, gid)
+                            if blocked_gen is not None:
+                                if has_troop_deficit(cur_army, self.target_army):
+                                    recruit_blocked_by_morale.append(blocked_gen)
+                                continue
                             adj_res = self.provisioner.adjust_troops(
                                 base_id=self.city_id,
                                 general_id=gid,
@@ -1045,10 +1056,11 @@ class GoiDan:
                             if added_for_gid > 0:
                                 added_troops[gid] = added_for_gid
                                 troops_added = True
+                                post_armies[gid] = apply_adjust_troops_result(cur_army, adj_res)
                             if has_population_shortage(adj_res):
                                 troops_shortage = True
 
-                    # Luyện sĩ khí đồng loạt và chờ hoàn tất đếm ngược trước khi quét/gọi mục tiêu (ADR-0032)
+                    # Luyện sĩ khí đồng loạt về 100 và mở cổng xuất quân theo Sĩ Khí Tối Thiểu (ADR-0058)
                     if self.auto_morale and city_gens:
                         trainer = MoraleTrainer(self.ctx.gateway)
                         ready, wait_reasons = trainer.adjust_squad_morale(
@@ -1062,6 +1074,18 @@ class GoiDan:
                         )
                         if not ready:
                             return "waiting_morale"
+
+                        blocked_prep_status = check_morale_blocked_troop_prep(
+                            self.generals,
+                            post_armies,
+                            city_gens,
+                            recruit_blocked_by_morale,
+                            self.even_troops,
+                            action_label="gọi/xuất quân",
+                            on_log=self.ctx.notify,
+                        )
+                        if blocked_prep_status is not None:
+                            return blocked_prep_status
 
                     if self.auto_recruit and troops_shortage:
                         if self.ctx.notify:

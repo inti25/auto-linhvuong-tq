@@ -9,6 +9,7 @@ from ..gateway import GatewayClient, call_read_api
 from .base import CaptchaRequired
 
 logger = logging.getLogger("linhvuong.tasks.morale")
+MAX_MORALE = 100
 
 
 def _dispatch_on_step(cb: Optional[Callable], cur: int, tgt: int, msg: str = "") -> None:
@@ -559,17 +560,21 @@ class MoraleTrainer:
         stop_event: Optional[threading.Event] = None,
         refresh_from_server: bool = False,
     ) -> tuple[bool, list[str]]:
-        """Kiểm tra và kích hoạt nâng sĩ khí đồng loạt cho toàn bộ đạo quân trong 1 bước chu kỳ (run_once).
+        """Kiểm tra và kích hoạt luyện sĩ khí đồng loạt cho toàn bộ đạo quân trong 1 bước chu kỳ (run_once).
 
-        - Kích hoạt song song OPT.ashx?id=47 cho TẤT CẢ võ tướng có upgrading_time == 0 và current_morale < target_morale.
+        - `target_morale` đóng vai trò **Sĩ Khí Tối Thiểu** (ngưỡng mở cổng xuất quân);
+          hệ thống luôn ưu tiên kích hoạt OPT.ashx?id=47 để luyện về MAX_MORALE (100) cho TẤT CẢ
+          võ tướng có upgrading_time == 0 và current_morale < MAX_MORALE.
         - Giữa các lượt gọi lệnh kích hoạt có khoảng trễ vi mô ngẫu nhiên 100ms - 250ms chống bot.
         - Tuyệt đối không gửi lệnh nếu tướng đang có upgrading_time > 0 (chặn đứng mã lỗi 40).
+        - Chỉ chặn xuất quân (wait_reasons) khi có tướng có sĩ khí hiện tại < target_morale (hoặc lỗi đọc API 76);
+          nếu mọi tướng đã đạt target_morale (kể cả khi đang upgrading_time > 0), trả về ready=True.
         - Trả về (is_all_ready, wait_reasons).
         """
         if not general_ids:
             return True, []
 
-        target_morale = min(100, max(1, target_morale))
+        min_morale = min(MAX_MORALE, max(0, int(target_morale)))
         wait_reasons: list[str] = []
 
         # Chỉ đọc lại API 76 nếu caller yêu cầu làm mới hoặc base_gens chưa đủ/chưa tin cậy thông tin
@@ -615,18 +620,25 @@ class MoraleTrainer:
                     on_notify(f"⚠️ [Sĩ khí] {msg}")
                 continue
 
-            if cur_m >= target_morale and up_t == 0:
+            if cur_m >= MAX_MORALE:
                 continue
 
             if up_t > 0:
-                msg = f"Tướng {gname} đang đếm ngược nâng sĩ khí ({up_t}s)"
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚔️ [Sĩ khí] Tướng {gname} đang đếm ngược luyện sĩ khí ({cur_m}/{MAX_MORALE}, còn {up_t}s) "
+                            f"nhưng đã đạt tối thiểu ({min_morale}), sẵn sàng xuất quân."
+                        )
+                    continue
+                msg = f"Tướng {gname} đang đếm ngược luyện sĩ khí ({up_t}s)"
                 wait_reasons.append(msg)
                 if on_notify:
                     on_notify(f"⏳ {msg}...")
                 continue
 
-            # up_t == 0 và cur_m < target_morale -> kích hoạt nâng sĩ khí (+10 điểm)
-            add_point = min(10, target_morale - cur_m)
+            # up_t == 0 và cur_m < MAX_MORALE -> ưu tiên kích hoạt luyện sĩ khí về MAX_MORALE (+10 điểm/nhịp)
+            add_point = min(10, MAX_MORALE - cur_m)
             payload = {
                 "lAddPoint": str(add_point),
                 "lGeneralID": str(gid),
@@ -639,21 +651,35 @@ class MoraleTrainer:
                 raise CaptchaRequired()
 
             if ret == 0:
-                msg = f"Tướng {gname} (sĩ khí {cur_m}/{target_morale}) bắt đầu nâng sĩ khí (+{add_point})"
-                wait_reasons.append(msg)
-                if on_notify:
-                    on_notify(f"⏳ [Sĩ khí] {msg}...")
                 # Giãn cách vi mô ngẫu nhiên 100ms - 250ms giữa các request
                 if self.poll_interval >= 0.1:
-                    time.sleep(random.uniform(0.1, 0.25))
+                    self.sleep_fn(random.uniform(0.1, 0.25))
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚔️ [Sĩ khí] Tướng {gname} (sĩ khí {cur_m}/{MAX_MORALE}) bắt đầu luyện (+{add_point}), "
+                            f"đã đạt tối thiểu ({min_morale}) để xuất quân."
+                        )
+                else:
+                    msg = f"Tướng {gname} (sĩ khí {cur_m}/{MAX_MORALE}) bắt đầu luyện sĩ khí (+{add_point})"
+                    wait_reasons.append(msg)
+                    if on_notify:
+                        on_notify(f"⏳ [Sĩ khí] {msg}...")
             else:
                 err_msg = f"Máy chủ phản hồi mã lỗi {ret}"
                 if ret == 15:
                     err_msg = "Mã lỗi 15: Thiếu tài nguyên (lúa/vàng)"
-                msg = f"Tướng {gname} nâng sĩ khí thất bại ({err_msg})"
-                wait_reasons.append(msg)
-                if on_notify:
-                    on_notify(f"❌ [Sĩ khí] {msg}")
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚠️ [Sĩ khí] Tướng {gname} luyện sĩ khí thất bại ({err_msg}), "
+                            f"nhưng sĩ khí hiện tại ({cur_m} >= {min_morale}) vẫn đủ xuất quân."
+                        )
+                else:
+                    msg = f"Tướng {gname} luyện sĩ khí thất bại ({err_msg})"
+                    wait_reasons.append(msg)
+                    if on_notify:
+                        on_notify(f"❌ [Sĩ khí] {msg}")
 
         is_all_ready = (len(wait_reasons) == 0)
         return is_all_ready, wait_reasons

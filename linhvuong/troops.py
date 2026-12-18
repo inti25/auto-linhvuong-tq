@@ -30,6 +30,11 @@ SOLDIER_TYPE_NAMES = {
     2: "Kỵ binh",
     3: "Cung binh",
 }
+SOLDIER_TYPE_ATTRS = {
+    1: "infantry",
+    2: "cavalry",
+    3: "archers",
+}
 
 _EXTRA_WEAPON_VI_NAMES: dict[int, str] = {
     153: "Đông dương đao (Cường hóa)",
@@ -178,6 +183,165 @@ class TargetArmy:
     @property
     def total(self) -> int:
         return self.infantry + self.cavalry + self.archers
+
+
+@dataclass(frozen=True)
+class MoraleBlockedGeneral:
+    """Võ tướng đang trong Đếm Ngược Luyện Sĩ Khí nên chưa thể biên chế hoặc điều quân."""
+
+    general_id: int
+    name: str
+    upgrading_time: int
+
+
+def get_morale_blocked_general(
+    base_gens: Optional[dict[int, Any]],
+    general_id: int,
+) -> Optional[MoraleBlockedGeneral]:
+    """Trả về thông tin tướng nếu đang Đếm Ngược Luyện Sĩ Khí (`upgrading_time > 0`)."""
+    if not base_gens:
+        return None
+    g = base_gens.get(int(general_id))
+    if g is None:
+        return None
+    up_t = int(getattr(g, "upgrading_time", 0) or 0)
+    if up_t <= 0:
+        return None
+    name = getattr(g, "name", str(general_id)) or str(general_id)
+    return MoraleBlockedGeneral(general_id=int(general_id), name=name, upgrading_time=up_t)
+
+
+def format_morale_blocked_generals(items: list[MoraleBlockedGeneral]) -> str:
+    """Định dạng danh sách tướng đang Đếm Ngược Luyện Sĩ Khí để ghi nhật ký."""
+    return ", ".join(f"{item.name} ({item.upgrading_time}s)" for item in items)
+
+
+def partition_morale_blocked_generals(
+    general_ids: list[int],
+    base_gens: Optional[dict[int, Any]],
+) -> tuple[list[int], list[MoraleBlockedGeneral]]:
+    """Tách danh sách tướng thành (khả_dụng, đang_đếm_ngược_luyện_sĩ_khí)."""
+    ready: list[int] = []
+    blocked: list[MoraleBlockedGeneral] = []
+    for gid in general_ids:
+        b = get_morale_blocked_general(base_gens, gid)
+        if b is not None:
+            blocked.append(b)
+        else:
+            ready.append(gid)
+    return ready, blocked
+
+
+def has_troop_deficit(army: Optional[Army], target_army: Optional[TargetArmy]) -> bool:
+    """Kiểm tra quân số hiện tại có thiếu hụt ở ít nhất một binh chủng so với TargetArmy hay không."""
+    if target_army is None or target_army.total <= 0:
+        return False
+    if army is None:
+        return True
+    return (
+        army.infantry < target_army.infantry
+        or army.cavalry < target_army.cavalry
+        or army.archers < target_army.archers
+    )
+
+
+def apply_adjust_troops_result(
+    army: Optional[Army],
+    adj_res: Optional[list[tuple[int, int, bool, int]]],
+) -> Optional[Army]:
+    """Cộng dồn số quân vừa biên chế thành công vào bản ghi Army cục bộ."""
+    if not adj_res:
+        return army
+    counts = {
+        "infantry": army.infantry if army else 0,
+        "cavalry": army.cavalry if army else 0,
+        "archers": army.archers if army else 0,
+    }
+    changed = False
+    for stype, diff, succ, _ in adj_res:
+        attr = SOLDIER_TYPE_ATTRS.get(stype)
+        if succ and diff > 0 and attr:
+            counts[attr] += diff
+            changed = True
+    return Army(**counts) if changed else army
+
+
+def find_morale_blocked_balance_generals(
+    general_ids: list[int],
+    current_armies: dict[int, Optional[Army]],
+    base_gens: Optional[dict[int, Any]],
+) -> list[MoraleBlockedGeneral]:
+    """Trả về các tướng đang kẹt Đếm Ngược Luyện Sĩ Khí nếu đạo quân đang lệch binh lực (>1)."""
+    if not base_gens:
+        return []
+
+    eligible: list[int] = []
+    seen: set[int] = set()
+    for raw_gid in general_ids:
+        gid = int(raw_gid)
+        if gid in seen:
+            continue
+        seen.add(gid)
+        g = base_gens.get(gid)
+        if (
+            g is not None
+            and current_armies.get(gid) is not None
+            and getattr(g, "role", "vo") == "vo"
+            and getattr(g, "status", 0) == 0
+        ):
+            eligible.append(gid)
+
+    if len(eligible) < 2:
+        return []
+
+    blocked = [
+        b
+        for gid in eligible
+        if (b := get_morale_blocked_general(base_gens, gid)) is not None
+    ]
+    if not blocked:
+        return []
+
+    for attr in SOLDIER_TYPE_ATTRS.values():
+        counts = [getattr(current_armies[gid], attr) for gid in eligible]
+        if max(counts) - min(counts) > 1:
+            return blocked
+    return []
+
+
+def check_morale_blocked_troop_prep(
+    general_ids: list[int],
+    post_armies: dict[int, Optional[Army]],
+    base_gens: Optional[dict[int, Any]],
+    recruit_blocked: list[MoraleBlockedGeneral],
+    even_troops: bool,
+    action_label: str = "xuất quân",
+    on_log: Optional[Callable[[str], None]] = None,
+) -> Optional[str]:
+    """Kiểm tra chốt chờ hết Đếm Ngược Luyện Sĩ Khí cho Biên Chế Quân Tự Động và San Đều Quân."""
+    if recruit_blocked:
+        if on_log:
+            details = format_morale_blocked_generals(recruit_blocked)
+            on_log(
+                f"⏳ [Biên chế] Đang chờ hoàn tất Đếm Ngược Luyện Sĩ Khí ({details}) "
+                f"để bổ sung đủ Định Mức Biên Chế trước khi {action_label}..."
+            )
+        return "waiting_troops"
+
+    if even_troops:
+        balance_blocked = find_morale_blocked_balance_generals(
+            general_ids, post_armies, base_gens
+        )
+        if balance_blocked:
+            if on_log:
+                details = format_morale_blocked_generals(balance_blocked)
+                on_log(
+                    f"⏳ [San đều quân] Đạo quân đang lệch binh lực và chờ hết Đếm Ngược Luyện Sĩ Khí ({details}) "
+                    f"để san đều trước khi {action_label}..."
+                )
+            return "waiting_troops"
+
+    return None
 
 
 def _weighted_morale(n_cur: int, m_cur: float, x: int, m_in: float) -> float:

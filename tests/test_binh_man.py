@@ -1255,7 +1255,7 @@ def test_binh_man_mode_city_provisions_and_trains_morale_while_waiting_stamina()
     assert opt47_1[0]["lAddPoint"] == "10"
     assert not any(k == "OPT.ashx?id=53" for k, _ in server.calls)
 
-    # Lượt 2: Quân đủ 20000, sĩ khí đạt 95, thể lực vẫn 25/100 < 30% -> chờ hồi thể lực
+    # Lượt 2: Quân đủ 20000, sĩ khí đạt 95 (< 100), thể lực vẫn 25/100 < 30% -> ưu tiên nâng sĩ khí lên 100 và vẫn chờ hồi thể lực
     server.calls.clear()
     alerts.clear()
     c32["list"][0][4][0][7] = 95
@@ -1267,7 +1267,10 @@ def test_binh_man_mode_city_provisions_and_trains_morale_while_waiting_stamina()
     out2 = task.run_once()
     assert out2 == "waiting_stamina"
     assert any("Thể lực" in a for a in alerts)
-    assert not any(k in ("OPT.ashx?id=6", "OPT.ashx?id=47", "OPT.ashx?id=53") for k, _ in server.calls)
+    opt47_2 = [d for k, d in server.calls if k == "OPT.ashx?id=47"]
+    assert len(opt47_2) == 1
+    assert opt47_2[0]["lAddPoint"] == "5"
+    assert not any(k in ("OPT.ashx?id=6", "OPT.ashx?id=53") for k, _ in server.calls)
 
     # Lượt 3: Thể lực hồi lên 35/100 >= 30% -> xuất kích
     server.calls.clear()
@@ -2057,5 +2060,236 @@ def test_binh_man_skips_provisioning_when_c76_fails_preventing_over_provision():
         assert out == "waiting_troops"
         assert not any(k in ("OPT.ashx?id=6", "OPT.ashx?id=39", "OPT.ashx?id=41") for k, _ in server.calls)
         assert any("Common.ashx?id=76" in msg for msg in logs)
+
+
+def test_binh_man_trains_to_100_and_marches_when_above_min_morale():
+    from linhvuong.troops import TargetArmy
+
+    mid = mid_from_coords(10, 10)
+
+    def _make_server(morale: int, up_t: int, cav: int, gid2_cav: int = None):
+        gens_32 = [[10, "Tướng 1", "", 2, 0, 0, 10, morale, 240, 240, up_t]]
+        gens_76 = [[10, "Tướng 1", 0, "", 0, 0, cav, 0, 0, morale, up_t, 500]]
+        if gid2_cav is not None:
+            gens_32.append([11, "Tướng 2", "", 2, 0, 0, 10, morale, 240, 240, 0])
+            gens_76.append([11, "Tướng 2", 0, "", 0, 0, gid2_cav, 0, 0, morale, 0, 500])
+        return FakeServer(
+            map_views={mid: {"npc_tent": [man(10, 11, 404, 7)]}},
+            handlers={
+                "Common.ashx?id=32": {"ret": 0, "list": [[1001, "Thành", 10, 10, gens_32]]},
+                "Common.ashx?id=76": {"ret": 0, "list": [[1001, "Thành", gens_76]]},
+                "Common.ashx?id=27": {"ret": 0, "list": [[1001, "Thành", 10000]]},
+                "OPT.ashx?id=31": {"ret": 0},
+                "OPT.ashx?id=41": {"ret": 0},
+                "OPT.ashx?id=6": {"ret": 0},
+                "OPT.ashx?id=39": {"ret": 0},
+                "OPT.ashx?id=47": {"ret": 0},
+                "OPT.ashx?id=53": {"ret": 0},
+            },
+        )
+
+    # 1. Thành (mode=2): 95/100, up_t=0, đủ quân -> nâng +5 TRƯỚC khi OPT 53 rồi xuất quân ngay
+    srv1 = _make_server(morale=95, up_t=0, cav=1000)
+    ctx1, _ = ctx_for(srv1)
+    t1 = BinhMan(
+        ctx1, generals=[10], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        auto_recruit=True, auto_morale=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t1.run_once() == "attacked"
+    api_seq = [k for k, _ in srv1.calls]
+    assert "OPT.ashx?id=47" in api_seq and "OPT.ashx?id=53" in api_seq
+    assert api_seq.index("OPT.ashx?id=47") < api_seq.index("OPT.ashx?id=53")
+    assert [d for k, d in srv1.calls if k == "OPT.ashx?id=47"][0]["lAddPoint"] == "5"
+
+    # 2. Thành (mode=2): 96/100, up_t=120, đủ quân -> không gọi OPT 47, xuất quân ngay
+    srv2 = _make_server(morale=96, up_t=120, cav=1000)
+    ctx2, _ = ctx_for(srv2)
+    t2 = BinhMan(
+        ctx2, generals=[10], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        auto_recruit=True, auto_morale=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t2.run_once() == "attacked"
+    assert not any(k == "OPT.ashx?id=47" for k, _ in srv2.calls)
+    assert any(k == "OPT.ashx?id=53" for k, _ in srv2.calls)
+
+    # 3. Thành (mode=2): 96/100, up_t=120, thiếu quân (600/1000, vẫn trên army_threshold=30%) -> chờ biên chế đủ
+    srv3 = _make_server(morale=96, up_t=120, cav=600)
+    ctx3, _ = ctx_for(srv3)
+    t3 = BinhMan(
+        ctx3, generals=[10], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        army_threshold=30, auto_recruit=True, auto_morale=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t3.run_once() == "waiting_troops"
+    assert not any(k == "OPT.ashx?id=53" for k, _ in srv3.calls)
+
+    # 4. Doanh trại (mode=1): 96/100, up_t=120, quân 600/1000 (>= army_threshold=30%) -> xuất quân ngay
+    srv4 = FakeServer(
+        map_views={mid: {"npc_tent": [man(10, 11, 404, 7)]}},
+        handlers={
+            "Common.ashx?id=32": {"ret": 0, "list": [[-501, "Trại", 10, 10, [[10, "Tướng 1", "", 2, 0, 0, 10, 96, 240, 240, 120]]]]},
+            "Common.ashx?id=76": {"ret": 0, "list": [[-501, "Trại", [[10, "Tướng 1", 0, "", 0, 0, 600, 0, 0, 96, 120, 500]]]]},
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=6": {"ret": 53},
+            "OPT.ashx?id=47": {"ret": 0},
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx4, _ = ctx_for(srv4)
+    t4 = BinhMan(
+        ctx4, generals=[10], origin=(10, 10), radius=5, man_types=[7],
+        mode=1, camp_id=-501, parent_city_id=1001, target_army=TargetArmy(cavalry=1000),
+        army_threshold=30, auto_recruit=True, auto_morale=True, even_troops=False,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t4.run_once() == "attacked"
+    assert not any(k == "OPT.ashx?id=47" for k, _ in srv4.calls)
+    assert any(k == "OPT.ashx?id=53" for k, _ in srv4.calls)
+
+    # 5a. even_troops=True: lệch quân (1000 vs 400) và tướng 1 đang up_t=120, auto_recruit=False -> waiting_troops
+    srv5a = _make_server(morale=96, up_t=120, cav=1000, gid2_cav=400)
+    ctx5a, _ = ctx_for(srv5a)
+    t5a = BinhMan(
+        ctx5a, generals=[10, 11], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        auto_recruit=False, auto_morale=True, even_troops=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t5a.run_once() == "waiting_troops"
+    assert not any(k == "OPT.ashx?id=53" for k, _ in srv5a.calls)
+    # Tướng 11 rảnh vẫn được kích hoạt nâng +4 lên 100
+    opt47_5a = [d for k, d in srv5a.calls if k == "OPT.ashx?id=47"]
+    assert len(opt47_5a) == 1 and opt47_5a[0]["lGeneralID"] == "11" and opt47_5a[0]["lAddPoint"] == "4"
+
+    # 5b. even_troops=True + auto_recruit=True: tướng 2 (400) được bù +600 thành 1000 == tướng 1 (1000) -> xuất quân ngay
+    srv5b = _make_server(morale=96, up_t=120, cav=1000, gid2_cav=400)
+    ctx5b, _ = ctx_for(srv5b)
+    t5b = BinhMan(
+        ctx5b, generals=[10, 11], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        auto_recruit=True, auto_morale=True, even_troops=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t5b.run_once() == "attacked"
+    assert any(k == "OPT.ashx?id=53" for k, _ in srv5b.calls)
+
+
+def test_binh_man_camp_retreat_wait_skips_morale_and_auto_morale_false_unchanged():
+    from linhvuong.troops import TargetArmy
+
+    mid = mid_from_coords(10, 10)
+
+    # 1. Doanh trại cần rút về Thành mẹ (tướng 10 còn 200/1000 < 30%) nhưng tướng 10 đang up_t=120,
+    #    tướng 11 rảnh (up_t=0, morale=80) -> waiting_troops, KHÔNG gọi OPT 50 và KHÔNG gọi OPT 47 cho tướng 11!
+    srv1 = FakeServer(
+        map_views={mid: {"npc_tent": [man(10, 11, 404, 7)]}},
+        handlers={
+            "Common.ashx?id=32": {
+                "ret": 0,
+                "list": [[
+                    -501, "Trại", 10, 10,
+                    [
+                        [10, "Tướng 1", "", 2, 0, 0, 10, 96, 240, 240, 120],
+                        [11, "Tướng 2", "", 2, 0, 0, 10, 80, 240, 240, 0],
+                    ],
+                ]],
+            },
+            "Common.ashx?id=76": {
+                "ret": 0,
+                "list": [[
+                    -501, "Trại",
+                    [
+                        [10, "Tướng 1", 0, "", 0, 0, 200, 0, 0, 96, 120, 500],
+                        [11, "Tướng 2", 0, "", 0, 0, 1000, 0, 0, 80, 0, 500],
+                    ],
+                ]],
+            },
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=6": {"ret": 53},
+            "OPT.ashx?id=47": {"ret": 0},
+            "OPT.ashx?id=50": {"ret": 0},
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx1, _ = ctx_for(srv1)
+    t1 = BinhMan(
+        ctx1, generals=[10, 11], origin=(10, 10), radius=5, man_types=[7],
+        mode=1, camp_id=-501, parent_city_id=1001, target_army=TargetArmy(cavalry=1000),
+        army_threshold=30, auto_recruit=True, auto_morale=True, min_morale=95,
+        sleep_fn=lambda s: None,
+    )
+    assert t1.run_once() == "waiting_troops"
+    assert not any(k in ("OPT.ashx?id=47", "OPT.ashx?id=50", "OPT.ashx?id=53") for k, _ in srv1.calls)
+
+    # 2. auto_morale=False với tướng đang up_t=120, quân 600/1000 (>= 30%) -> giữ hành vi cũ, không gọi OPT 47, xuất quân ngay
+    srv2 = FakeServer(
+        map_views={mid: {"npc_tent": [man(10, 11, 404, 7)]}},
+        handlers={
+            "Common.ashx?id=32": {
+                "ret": 0,
+                "list": [[1001, "Thành", 10, 10, [[10, "Tướng 1", "", 2, 0, 0, 10, 80, 240, 240, 120]]]],
+            },
+            "Common.ashx?id=76": {
+                "ret": 0,
+                "list": [[1001, "Thành", [[10, "Tướng 1", 0, "", 0, 0, 600, 0, 0, 80, 120, 500]]]],
+            },
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=47": {"ret": 0},
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    ctx2, _ = ctx_for(srv2)
+    t2 = BinhMan(
+        ctx2, generals=[10], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        army_threshold=30, auto_recruit=True, auto_morale=False, even_troops=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t2.run_once() == "attacked"
+    assert not any(k == "OPT.ashx?id=47" for k, _ in srv2.calls)
+    assert any(k == "OPT.ashx?id=53" for k, _ in srv2.calls)
+
+    # 3. recover_in_city: bỏ qua OPT 6 cho tướng đang up_t=120, vẫn bổ sung cho tướng rảnh
+    srv3 = FakeServer(
+        handlers={
+            "Common.ashx?id=32": {
+                "ret": 0,
+                "list": [[
+                    1001, "Thành", 10, 10,
+                    [
+                        [10, "Tướng 1", "", 2, 0, 0, 10, 96, 240, 240, 120],
+                        [11, "Tướng 2", "", 2, 0, 0, 10, 96, 240, 240, 0],
+                    ],
+                ]],
+            },
+            "Common.ashx?id=76": {
+                "ret": 0,
+                "list": [[
+                    1001, "Thành",
+                    [
+                        [10, "Tướng 1", 0, "", 0, 0, 500, 0, 0, 96, 120, 500],
+                        [11, "Tướng 2", 0, "", 0, 0, 500, 0, 0, 96, 0, 500],
+                    ],
+                ]],
+            },
+            "Common.ashx?id=27": {"ret": 0, "list": [[1001, "Thành", 5000]]},
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=6": {"ret": 0},
+            "OPT.ashx?id=47": {"ret": 0},
+        },
+    )
+    ctx3, _ = ctx_for(srv3)
+    t3 = BinhMan(
+        ctx3, generals=[10, 11], origin=(10, 10), radius=5, man_types=[7],
+        mode=2, city_id=1001, target_army=TargetArmy(cavalry=1000),
+        auto_recruit=True, auto_morale=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    t3.recover_in_city()
+    opt6_gids = {int(d["lGeneralID"]) for k, d in srv3.calls if k == "OPT.ashx?id=6"}
+    assert opt6_gids == {11}
+    opt47_gids = {int(d["lGeneralID"]) for k, d in srv3.calls if k == "OPT.ashx?id=47"}
+    assert opt47_gids == {11}
 
 

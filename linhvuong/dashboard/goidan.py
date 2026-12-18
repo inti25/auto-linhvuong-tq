@@ -19,6 +19,7 @@ from ..tasks.binh_man import MAN_TARGET_OPTIONS
 from ..tasks.goi_dan import VONG_LINH, DestTileRotator, GoiDan
 from ..tasks.morale import MoraleTrainer as _DefaultMoraleTrainer
 from ..tasks.thao_phat import ERROR_MESSAGES, TargetArmy
+from ..troops import format_morale_blocked_generals, partition_morale_blocked_generals
 from ..battle import ATTACK_ACTION_COMBO_OPTIONS
 from ..world_map_index import get_world_map_index, reset_world_map_index
 from .runners import GoiDanAutoRunner
@@ -829,10 +830,17 @@ class GoiDanMixin:
                         )
 
                     if target_army.total > 0 and auto_recruit and fresh_roster is not None:
+                        recruitable_gens, blocked_gens = partition_morale_blocked_generals(sel_gens, city_gens)
+                        if blocked_gens:
+                            self.after(
+                                0,
+                                self._append_gd_log,
+                                f"   ⏳ [Biên chế] Bỏ qua {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                            )
                         comfort_attempted: set[int] = set()
                         exhausted_cities: set[int] = set()
                         total_needed = 0
-                        for gid in sel_gens:
+                        for gid in recruitable_gens:
                             army = current_armies.get(gid)
                             cur_inf = army.infantry if army else 0
                             cur_cav = army.cavalry if army else 0
@@ -861,7 +869,7 @@ class GoiDanMixin:
                                     err_desc = ERROR_MESSAGES.get(b_ret, f"Mã lỗi: {b_ret}")
                                     self.after(0, self._append_gd_log, f"   [Chiêu mộ] ⚠️ Chiêu mộ thất bại ({err_desc})")
 
-                        for gid in sel_gens:
+                        for gid in recruitable_gens:
                             g = city_gens.get(gid)
                             gname = g.name if g else str(gid)
                             cur_army = current_armies.get(gid)

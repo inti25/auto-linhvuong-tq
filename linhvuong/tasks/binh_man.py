@@ -26,7 +26,17 @@ from ..generals import auto_swap_low_stamina_tacticians
 from ..locks import TargetLocks
 from ..roster import Army, fetch_roster
 from ..scan import BasePeer, Target
-from ..troops import ArmyProvisioner, TargetArmy, has_population_shortage
+from ..troops import (
+    ArmyProvisioner,
+    MoraleBlockedGeneral,
+    TargetArmy,
+    apply_adjust_troops_result,
+    check_morale_blocked_troop_prep,
+    format_morale_blocked_generals,
+    get_morale_blocked_general,
+    has_population_shortage,
+    has_troop_deficit,
+)
 from .base import (
     RET_CAPTCHA_REQUIRED,
     RET_OK,
@@ -482,6 +492,8 @@ class BinhMan:
         comfort_attempted: set[int] = set()
         exhausted_cities: set[int] = set()
         for gid in self.generals:
+            if get_morale_blocked_general(city_gens, gid) is not None:
+                continue
             if self.target_army and self.target_army.total > 0 and self.auto_recruit:
                 cur_army = current_armies.get(gid)
                 adj_res = self.provisioner.adjust_troops(
@@ -625,20 +637,20 @@ class BinhMan:
                             on_log=self.ctx.notify,
                         )
 
+                    post_armies: dict[int, Optional[Army]] = dict(current_armies)
                     troops_added = False
                     troops_shortage = False
+                    recruit_blocked_by_morale: list[MoraleBlockedGeneral] = []
                     comfort_attempted: set[int] = set()
                     exhausted_cities: set[int] = set()
                     for gid in self.generals:
-                        g = base_gens.get(gid)
-                        if (
-                            self.auto_recruit
-                            and self.target_army
-                            and self.target_army.total > 0
-                            and roster
-                            and not (g and g.upgrading_time > 0)
-                        ):
+                        if self.auto_recruit and self.target_army and self.target_army.total > 0 and roster:
                             cur_army = current_armies.get(gid)
+                            blocked_gen = get_morale_blocked_general(base_gens, gid)
+                            if blocked_gen is not None:
+                                if is_city and has_troop_deficit(cur_army, self.target_army):
+                                    recruit_blocked_by_morale.append(blocked_gen)
+                                continue
                             # Thành thì cho phép mua tân binh (auto_recruit=True), Doanh trại chỉ rút đồn trú (auto_recruit=False)
                             adj_res = self.provisioner.adjust_troops(
                                 base_id=self.origin_id,
@@ -656,6 +668,7 @@ class BinhMan:
                             if added_for_gid > 0:
                                 added_troops[gid] = added_for_gid
                                 troops_added = True
+                                post_armies[gid] = apply_adjust_troops_result(cur_army, adj_res)
                             if is_city and has_population_shortage(adj_res):
                                 troops_shortage = True
 
@@ -682,11 +695,19 @@ class BinhMan:
                             if (cur_total / self.target_army.total) * 100.0 < self.army_threshold:
                                 needs_camp_army_retreat = True
                                 break
-                        if needs_camp_army_retreat and not any(
-                            base_gens[gid].upgrading_time > 0
-                            for gid in self.generals
-                            if gid in base_gens
-                        ):
+                        if needs_camp_army_retreat:
+                            blocked_retreat = [
+                                b
+                                for gid in self.generals
+                                if (b := get_morale_blocked_general(base_gens, gid)) is not None
+                            ]
+                            if blocked_retreat:
+                                if self.ctx.notify:
+                                    details = format_morale_blocked_generals(blocked_retreat)
+                                    self.ctx.notify(
+                                        f"⏳ [Quân lực] Cần hồi binh về Thành mẹ nhưng đang chờ hết Đếm Ngược Luyện Sĩ Khí ({details})..."
+                                    )
+                                return "waiting_troops"
                             self.retreat_to_safety(roster=None if (troops_added or troops_balanced) else roster)
                             return "retreated_below_threshold"
 
@@ -703,6 +724,18 @@ class BinhMan:
                         )
                         if not ready:
                             return "waiting_morale"
+
+                        blocked_prep_status = check_morale_blocked_troop_prep(
+                            self.generals,
+                            post_armies,
+                            base_gens,
+                            recruit_blocked_by_morale,
+                            self.even_troops,
+                            action_label="xuất quân",
+                            on_log=self.ctx.notify,
+                        )
+                        if blocked_prep_status is not None:
+                            return blocked_prep_status
 
                     if is_city and self.auto_recruit and troops_shortage:
                         if self.ctx.notify:

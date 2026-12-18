@@ -174,7 +174,11 @@ from .tasks.civil_leveling import (
     parse_target_level,
     run_civil_leveling_cycle,
 )
-from .troops import ArmyProvisioner
+from .troops import (
+    ArmyProvisioner,
+    format_morale_blocked_generals,
+    partition_morale_blocked_generals,
+)
 from .world_chat import STATE_VI_NAMES
 from .world_map_index import get_world_map_index, reset_world_map_index
 
@@ -2876,10 +2880,18 @@ class AccountSession:
                         )
                     troops_added = False
                     if target_army.total > 0 and gd.auto_recruit:
+                        recruitable_gens, blocked_gens = partition_morale_blocked_generals(
+                            list(gd.generals), city_gens
+                        )
+                        if blocked_gens:
+                            self.append_log(
+                                "goidan",
+                                f"⏳ [Biên chế] Bỏ qua {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                            )
                         comfort_attempted: set[int] = set()
                         exhausted_cities: set[int] = set()
                         needed = 0
-                        for gid in gd.generals:
+                        for gid in recruitable_gens:
                             a = current_armies.get(gid)
                             needed += max(0, target_army.infantry - (a.infantry if a else 0))
                             needed += max(0, target_army.cavalry - (a.cavalry if a else 0))
@@ -2899,7 +2911,7 @@ class AccountSession:
                                     comfort_attempted=comfort_attempted,
                                     on_log=lambda m: self.append_log("goidan", m),
                                 )
-                        for gid in gd.generals:
+                        for gid in recruitable_gens:
                             res = prov.adjust_troops(
                                 base_id=cid, general_id=gid, current_army=current_armies.get(gid),
                                 target_army=target_army, auto_recruit=True,
@@ -3114,7 +3126,15 @@ class AccountSession:
                         comfort_attempted: set[int] = set()
                         exhausted_cities: set[int] = set()
                         if target_army.total > 0:
-                            for gid in cfg.generals:
+                            recruitable_gens, blocked_gens = partition_morale_blocked_generals(
+                                list(cfg.generals), gens
+                            )
+                            if blocked_gens:
+                                self.append_log(
+                                    "binhman",
+                                    f"⏳ [{b.name}] Bỏ qua bổ sung/điều quân cho {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                                )
+                            for gid in recruitable_gens:
                                 res = prov.adjust_troops(
                                     base_id=b.id, general_id=gid, current_army=current_armies.get(gid),
                                     target_army=target_army, auto_recruit=(cfg.mode == 2 and cfg.auto_recruit),
@@ -3125,7 +3145,7 @@ class AccountSession:
                                 )
                                 if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
                                     troops_added = True
-                            if cfg.mode == 1 and cfg.parent_city_id and str(cfg.parent_city_id).isdigit():
+                            if cfg.mode == 1 and cfg.parent_city_id and str(cfg.parent_city_id).isdigit() and recruitable_gens:
                                 post_armies = current_armies
                                 can_move_parent = True
                                 if troops_added:
@@ -3146,7 +3166,7 @@ class AccountSession:
                                 if can_move_parent:
                                     prov.provision_camp_generals_with_parent_city(
                                         camp_id=b.id, parent_city_id=int(cfg.parent_city_id),
-                                        general_ids=list(cfg.generals), target_army=target_army,
+                                        general_ids=recruitable_gens, target_army=target_army,
                                         current_armies=post_armies,
                                         min_morale=min_morale,
                                         on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),

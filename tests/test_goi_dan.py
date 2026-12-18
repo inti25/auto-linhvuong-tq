@@ -2501,6 +2501,158 @@ def test_runtime_and_dashboard_share_goidan_dest_rotator_across_task_creations(t
     assert ui_task2.dest_rotator is holder._goidan_dest_rotator
 
 
+def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
+    from linhvuong.troops import TargetArmy
+
+    mid = mid_from_coords(2, 2)
+
+    def _make_server(morale: int, up_t: int, inf: int, gid2_inf: int = None):
+        gens_32 = [[50, "Gen 50", "", 2, 0, 0, 4, morale, 240, 240, up_t]]
+        gens_76 = [[50, "Gen 50", 0, "", 0, inf, 0, 0, 0, morale, up_t, 200]]
+        if gid2_inf is not None:
+            gens_32.append([51, "Gen 51", "", 2, 0, 0, 4, morale, 240, 240, 0])
+            gens_76.append([51, "Gen 51", 0, "", 0, gid2_inf, 0, 0, 0, morale, 0, 200])
+        srv = FakeServer(
+            map_views={mid: {"npc_tent": []}},
+            handlers={
+                "City.ashx?id=50": {"ret": 0},
+                "Common.ashx?id=32": {"ret": 0, "list": [[123, "City", 2, 2, gens_32]]},
+                "Common.ashx?id=76": {"ret": 0, "list": [[123, "City", gens_76]]},
+                "Common.ashx?id=27": {"ret": 0, "list": [[123, "City", 10000]]},
+                "OPT.ashx?id=31": {"ret": 0},
+                "OPT.ashx?id=41": {"ret": 0},
+                "OPT.ashx?id=6": {"ret": 0},
+                "OPT.ashx?id=39": {"ret": 0},
+                "OPT.ashx?id=47": {"ret": 0},
+                "OPT.ashx?id=53": {"ret": 0},
+            },
+        )
+        srv.handlers["OPT.ashx?id=69"] = (
+            lambda: srv.map_views.update({mid: {"npc_tent": [man(2, 2, 999, VONG_LINH)]}}) or {"ret": 0}
+        )
+        return srv
+
+    # 1. 95/100, up_t=0, đủ quân -> nâng +5 TRƯỚC OPT 69 & OPT 53 rồi gọi & đánh ngay
+    srv1 = _make_server(morale=95, up_t=0, inf=1000)
+    ctx1, _ = ctx_for(srv1)
+    t1 = GoiDan(
+        ctx1, generals=[50], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t1.run_once() == "called_and_attacked"
+    api_seq = [k for k, _ in srv1.calls]
+    assert api_seq.index("OPT.ashx?id=47") < api_seq.index("OPT.ashx?id=69") < api_seq.index("OPT.ashx?id=53")
+    assert [d for k, d in srv1.calls if k == "OPT.ashx?id=47"][0]["lAddPoint"] == "5"
+
+    # 2. 96/100, up_t=120, đủ quân -> không gọi OPT 47, gọi & đánh ngay
+    srv2 = _make_server(morale=96, up_t=120, inf=1000)
+    ctx2, _ = ctx_for(srv2)
+    t2 = GoiDan(
+        ctx2, generals=[50], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t2.run_once() == "called_and_attacked"
+    assert not any(k == "OPT.ashx?id=47" for k, _ in srv2.calls)
+
+    # 3. 96/100, up_t=120, thiếu quân (600/1000) -> waiting_troops, không gọi OPT 69 hay OPT 53
+    srv3 = _make_server(morale=96, up_t=120, inf=600)
+    ctx3, _ = ctx_for(srv3)
+    t3 = GoiDan(
+        ctx3, generals=[50], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
+        min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t3.run_once() == "waiting_troops"
+    assert not any(k in ("OPT.ashx?id=69", "OPT.ashx?id=53") for k, _ in srv3.calls)
+
+    # 4. even_troops=True: lệch quân (1000 vs 400) và tướng 50 đang up_t=120, auto_recruit=False -> waiting_troops
+    srv4 = _make_server(morale=96, up_t=120, inf=1000, gid2_inf=400)
+    ctx4, _ = ctx_for(srv4)
+    t4 = GoiDan(
+        ctx4, generals=[50, 51], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=False, auto_morale=True,
+        even_troops=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t4.run_once() == "waiting_troops"
+    assert not any(k in ("OPT.ashx?id=69", "OPT.ashx?id=53") for k, _ in srv4.calls)
+
+
+def test_goi_dan_auto_morale_false_unchanged_and_recover_skips_upgrading():
+    from linhvuong.troops import TargetArmy
+
+    mid = mid_from_coords(2, 2)
+
+    # 1. auto_morale=False với tướng đang up_t=120 -> giữ hành vi cũ, không gọi OPT 47, gọi & đánh bình thường
+    srv1 = FakeServer(
+        map_views={mid: {"npc_tent": []}},
+        handlers={
+            "City.ashx?id=50": {"ret": 0},
+            "Common.ashx?id=32": {
+                "ret": 0,
+                "list": [[123, "City", 2, 2, [[50, "Gen 50", "", 2, 0, 0, 4, 80, 240, 240, 120]]]],
+            },
+            "Common.ashx?id=76": {
+                "ret": 0,
+                "list": [[123, "City", [[50, "Gen 50", 0, "", 0, 600, 0, 0, 0, 80, 120, 200]]]],
+            },
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=47": {"ret": 0},
+            "OPT.ashx?id=53": {"ret": 0},
+        },
+    )
+    srv1.handlers["OPT.ashx?id=69"] = (
+        lambda: srv1.map_views.update({mid: {"npc_tent": [man(2, 2, 999, VONG_LINH)]}}) or {"ret": 0}
+    )
+    ctx1, _ = ctx_for(srv1)
+    t1 = GoiDan(
+        ctx1, generals=[50], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=False,
+        even_troops=True, min_morale=95, sleep_fn=lambda s: None,
+    )
+    assert t1.run_once() == "called_and_attacked"
+    assert not any(k == "OPT.ashx?id=47" for k, _ in srv1.calls)
+
+    # 2. recover_generals: bỏ qua OPT 6 cho tướng đang up_t=120, vẫn bổ sung cho tướng rảnh
+    srv2 = FakeServer(
+        handlers={
+            "Common.ashx?id=32": {
+                "ret": 0,
+                "list": [[
+                    123, "City", 2, 2,
+                    [
+                        [50, "Gen 50", "", 2, 0, 0, 4, 96, 240, 240, 120],
+                        [51, "Gen 51", "", 2, 0, 0, 4, 96, 240, 240, 0],
+                    ],
+                ]],
+            },
+            "Common.ashx?id=76": {
+                "ret": 0,
+                "list": [[
+                    123, "City",
+                    [
+                        [50, "Gen 50", 0, "", 0, 500, 0, 0, 0, 96, 120, 200],
+                        [51, "Gen 51", 0, "", 0, 500, 0, 0, 0, 96, 0, 200],
+                    ],
+                ]],
+            },
+            "Common.ashx?id=27": {"ret": 0, "list": [[123, "City", 5000]]},
+            "OPT.ashx?id=31": {"ret": 0},
+            "OPT.ashx?id=6": {"ret": 0},
+        },
+    )
+    ctx2, _ = ctx_for(srv2)
+    t2 = GoiDan(
+        ctx2, generals=[50, 51], origin=(2, 2), radius=5, city_id=123,
+        target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
+        sleep_fn=lambda s: None,
+    )
+    t2.recover_generals()
+    opt6_gids = {int(d["lGeneralID"]) for k, d in srv2.calls if k == "OPT.ashx?id=6"}
+    assert opt6_gids == {51}
+
+
 
 
 
