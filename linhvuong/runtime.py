@@ -4446,6 +4446,7 @@ class AccountSession:
 
     def resume_tasks(self, task_names: list[str]) -> list[str]:
         started = []
+        seen: set[str] = set()
         actions = {
             "building": self.start_building,
             "research": self.start_research,
@@ -4462,9 +4463,12 @@ class AccountSession:
         }
         for name in task_names:
             norm_name = "goiman" if name == "goidan" else name
+            if norm_name in seen:
+                continue
             fn = actions.get(norm_name)
             if not fn:
                 continue
+            seen.add(norm_name)
             try:
                 fn()
                 started.append(norm_name)
@@ -4970,7 +4974,7 @@ class WorkspaceManager:
                 restored.append(key)
                 tasks_to_start = list(_normalize_auto_start_tasks(acc.get("auto_start_tasks")))
                 if acc.get("auto_resume", True) and entry.get("auto_resume", True):
-                    for tname in saved_state.get(key, {}).get("running_tasks", []):
+                    for tname in _normalize_auto_start_tasks(saved_state.get(key, {}).get("running_tasks", [])):
                         if tname not in tasks_to_start:
                             tasks_to_start.append(tname)
                 if tasks_to_start:

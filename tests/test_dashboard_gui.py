@@ -4352,6 +4352,58 @@ def test_dashboard_civil_leveling_dialog_and_profile_roundtrip(tmp_path):
         dash.destroy()
 
 
+def test_dashboard_loads_legacy_goi_dan_profile_json_and_saves_goi_man(tmp_path):
+    import json
+
+    dash = safe_dashboard()
+    try:
+        dash._loaded(dummy_roster())
+        legacy_file = tmp_path / "auto_profile_legacy.json"
+        legacy_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "goi_dan": {
+                        "city_id": 15230,
+                        "radius": "13",
+                        "interval": "18",
+                        "target_types": [8, 9],
+                        "generals": [417506],
+                        "target_infantry": "2200",
+                        "even_troops": True,
+                        "caller_enabled": True,
+                        "caller_username": "alt_old",
+                        "scan_full_map": False,
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        ok, msg = dash._load_unified_profile(legacy_file)
+        assert ok is True
+        assert "Gọi Man" in msg
+        assert dash.gm_radius_var.get() == "13"
+        assert dash.gm_interval_var.get() == "18"
+        assert set(dash.gm_target_dropdown.get_selected()) == {8, 9}
+        assert dash.gm_target_inf_var.get() == "2200"
+        assert dash.gm_even_troops_var.get() is True
+        assert dash.gm_caller_enabled_var.get() is True
+        assert dash.gm_caller_user_var.get() == "alt_old"
+        assert dash.gm_scan_full_map_var.get() is False
+
+        out_file = tmp_path / "auto_profile_saved.json"
+        dash._save_unified_profile(out_file)
+        saved = json.loads(out_file.read_text(encoding="utf-8"))
+        assert "goi_man" in saved
+        assert "goi_dan" not in saved
+        assert saved["goi_man"]["radius"] == "13"
+        assert saved["goi_man"]["caller_username"] == "alt_old"
+    finally:
+        dash.destroy()
+
+
 
 
 

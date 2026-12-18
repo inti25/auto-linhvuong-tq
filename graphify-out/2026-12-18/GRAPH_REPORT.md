@@ -1,13 +1,13 @@
 # Graph Report - auto-linhvuong-tq  (2026-12-18)
 
 ## Corpus Check
-- 290 files · ~408,079 words
+- 290 files · ~408,060 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 11 file(s) not represented in the graph (top: (none) 3, .spec 2, .example 1)
 
 ## Summary
-- 4976 nodes · 14055 edges · 254 communities (190 shown, 64 thin omitted)
-- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 1652 edges (avg confidence: 0.87)
+- 4976 nodes · 14050 edges · 254 communities (190 shown, 64 thin omitted)
+- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 1649 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
@@ -253,7 +253,7 @@
 - 0057: Từ điển Việt hóa nội bộ chọn lọc cho Trang bị tướng và Thuật ngữ game
 
 ## God Nodes (most connected - your core abstractions)
-1. `GatewayClient` - 321 edges
+1. `GatewayClient` - 320 edges
 2. `AccountSession` - 174 edges
 3. `CaptchaRequired` - 141 edges
 4. `create_app()` - 137 edges
@@ -269,12 +269,12 @@
   tests/test_thao_phat.py → linhvuong/troops.py
 - `_finish()` --indirect_call--> `roster()`  [INFERRED]
   linhvuong/dashboard/civil_leveling_dialog.py → tests/test_roster.py
-- `test_runtime_and_dashboard_share_goiman_dest_rotator_across_task_creations()` --uses--> `GoiManMixin`  [INFERRED]
-  tests/test_goi_man.py → linhvuong/dashboard/goiman.py
-- `test_engine_prunes_city_not_found_from_building_task_list()` --uses--> `TaskStatus`  [INFERRED]
-  tests/test_base_sync.py → linhvuong/engine.py
-- `test_notification_config_attack_fields_backward_compat()` --uses--> `Profile`  [INFERRED]
-  tests/test_attack_monitor.py → linhvuong/profile.py
+- `acquire_gateway()` --calls--> `HelperCallerLoginError`  [EXTRACTED]
+  tests/test_goi_man.py → linhvuong/helper_caller.py
+- `test_binh_man_recover_in_city_does_not_recruit_when_army_already_sufficient()` --uses--> `TargetArmy`  [INFERRED]
+  tests/test_binh_man.py → linhvuong/troops.py
+- `test_binh_man_recover_in_city_refills_only_missing_troops()` --uses--> `TargetArmy`  [INFERRED]
+  tests/test_binh_man.py → linhvuong/troops.py
 
 ## Import Cycles
 - None detected.
@@ -354,7 +354,7 @@ Nodes (37): Army, has_equipment_shortage(), has_population_shortage(), TargetArm
 
 ### Community 13 - "Map Scanner & Target Locks"
 Cohesion: 0.06
-Nodes (32): TargetLocks, Scanner, fetch_point(), Target, attack(), TaskContext, ThaoPhat, fake_ctx() (+24 more)
+Nodes (31): TargetLocks, Scanner, fetch_point(), Target, attack(), TaskContext, ThaoPhat, fake_ctx() (+23 more)
 
 ### Community 14 - "Market Auto-Trade & Resource Cycle"
 Cohesion: 0.07
@@ -370,7 +370,7 @@ Nodes (30): BaseBinhManConfig, BinhManProfile, EquipProfile, GoiManProfile, Nien
 
 ### Community 17 - "GoiMan"
 Cohesion: 0.07
-Nodes (61): GoiMan, ctx_for(), FakeServer, man(), test_find_empty_mids_near_s1_s57_sparse_infos_falls_back_excluding_occupied(), test_find_empty_mids_near_supports_negative_coordinates(), test_goi_man_attacks_multiple_batches_for_more_than_3_generals(), test_goi_man_auto_morale_false_unchanged_and_recover_skips_upgrading() (+53 more)
+Nodes (56): GoiMan, ctx_for(), FakeServer, man(), test_find_empty_mids_near_s1_s57_sparse_infos_falls_back_excluding_occupied(), test_find_empty_mids_near_supports_negative_coordinates(), test_goi_man_attacks_multiple_batches_for_more_than_3_generals(), test_goi_man_auto_morale_false_unchanged_and_recover_skips_upgrading() (+48 more)
 
 ### Community 18 - "Dynamic Proxy Pool & Failover"
 Cohesion: 0.07
@@ -585,8 +585,8 @@ Cohesion: 0.12
 Nodes (10): _worker(), auto_swap_low_stamina_tacticians(), parse_stamina_threshold(), fetch_roster(), _resolve_missing_tacticians(), _worker(), _worker(), MoraleTrainer (+2 more)
 
 ### Community 76 - "DestTileRotator"
-Cohesion: 0.18
-Nodes (6): DestTileRotator, _ring_mids(), test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles(), test_dest_rotator_isolates_history_per_city_id(), test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate(), test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1()
+Cohesion: 0.12
+Nodes (12): DestTileRotator, _ring_mids(), test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles(), test_dest_rotator_isolates_history_per_city_id(), test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate(), test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1(), test_goi_man_ret209_source_error_does_not_consume_dest_tile(), test_goi_man_ret39_all_ring1_falls_back_to_ring2() (+4 more)
 
 ### Community 77 - "ADR 0022: Concurrent Multi City"
 Cohesion: 0.11
@@ -1065,7 +1065,7 @@ Cohesion: 0.50
 Nodes (3): 0057: Từ điển Việt hóa nội bộ chọn lọc cho Trang bị tướng và Thuật ngữ game, Consequences, Considered Options
 
 ## Knowledge Gaps
-- **186 isolated node(s):** `ADR-0038`, `ADR-0039`, `ADR-0016`, `ADR-0043`, `linhvuong` (+181 more)
+- **186 isolated node(s):** `linhvuong`, `ADR-0016`, `ADR-0038`, `ADR-0039`, `ADR-0043` (+181 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1642 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **64 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1073,15 +1073,15 @@ Nodes (3): 0057: Từ điển Việt hóa nội bộ chọn lọc cho Trang bị
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `GatewayClient` connect `GatewayClient` to `CaptchaRequired`, `Dashboard GUI & Shortage Models`, `ArmyWeaponTransferTask`, `generals.py`, `Gateway Client & Building Task`, `Civil Official Auto-Leveling`, `test_thao_phat.py`, `Army Roster & Troop Adjustment`, `Map Scanner & Target Locks`, `Market Auto-Trade & Resource Cycle`, `GoiMan`, `Dynamic Proxy Pool & Failover`, `Binh Man Combat Runner`, `World Map Index & Grid Search`, `Structured Logging & Retention`, `test_morale.py`, `Equipment Inventory Dialog UI`, `Tech Research Task & Plans`, `Roster`, `ArmyEquipmentUpgrader`, `Weapon Crafting & Perf Tests`, `training.py`, `linhvuong/enhance.py`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `ArmyProvisioner`, `Battle Module`, `Init Dashboard`, `_FakeSession`, `ProfileStore`, `armament.py`, `Building Tests`, `Enhance Tests`, `troops.py`, `Scan Tests`, `fetch_roster`, `notifications.py`, `ThaoPhatExecutor`, `test_nien_thu.py`, `.__init__`, `parse_boost_remaining_time`, `find_nien_thu_in_state`, `runtime.py`, `NienThuTask`, `Resp`, `.test_goiman_caller_login`, `Enhance Tests: Fetch Enhance`, `test_helper_caller_session_lifecycle_and_runner_stop`, `call_enhance_high`, `HelperCallerSession`, `test_fetch_roster_marks_unreliable_armies_when_c76_fails`, `test_fetch_roster_parses_stat123_and_skill_point_with_short_row_fallback`, `unittest_mock`?**
-  _High betweenness centrality (0.107) - this node is a cross-community bridge._
+  _High betweenness centrality (0.124) - this node is a cross-community bridge._
 - **Are the 68 inferred relationships involving `GatewayClient` (e.g. with `fetch_armament()` and `fetch_general_armament_state()`) actually correct?**
   _`GatewayClient` has 68 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `ADR-0038`, `ADR-0039`, `ADR-0016` to the rest of the system?**
+- **What connects `linhvuong`, `ADR-0016`, `ADR-0038` to the rest of the system?**
   _186 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `CaptchaRequired` be split into smaller, more focused modules?**
   _Cohesion score 0.07536231884057971 - nodes in this community are weakly interconnected._
-- **Why does `CaptchaRequired` connect `Tech Research Task & Plans` to `CaptchaRequired`, `ArmyWeaponTransferTask`, `generals.py`, `Roster Management & Tactician Swap`, `Workspace Manager & Web Auth`, `Gateway Client & Building Task`, `Civil Official Auto-Leveling`, `Army Roster & Troop Adjustment`, `Map Scanner & Target Locks`, `Market Auto-Trade & Resource Cycle`, `GoiMan`, `Binh Man Combat Runner`, `World Map Index & Grid Search`, `test_morale.py`, `attack_monitor.py`, `test_army_upgrade.py`, `ArmyEquipmentUpgrader`, `Weapon Crafting & Perf Tests`, `training.py`, `linhvuong/enhance.py`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `Equipment Enhancement Dashboard UI`, `ArmyProvisioner`, `.check_and_activate_boost`, `InternalAuxMixin`, `Engine Module`, `Web App`, `test_army_upgrade.py`, `armament.py`, `Building Tests`, `.has_reliable_armies`, `Enhance Tests`, `troops.py`, `BaseTaskRunner`, `notifications.py`, `._pull_man_to_city`, `test_nien_thu.py`, `parse_boost_remaining_time`, `TrainingDialogMixin`, `runtime.py`, `find_nien_thu_in_state`, `test_attack_monitor.py`, `._fetch_real_buildings_checked`, `Enhance Tests: Fetch Enhance`, `call_enhance_high`, `unittest_mock`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
+- **Why does `AccountSession` connect `AccountSession` to `create_app`, `generals.py`, `Workspace Manager & Web Auth`, `NotificationConfig`, `Automation Profile Schema`, `GoiMan`, `.get_aux_status`, `ArmyEquipmentUpgrader`, `._emit`, `Weapon Crafting & Perf Tests`, `Game Login & Session Auth`, `LogisticsTask`, `ArmyProvisioner`, `Engine Module`, `ProfileStore`, `Web App`, `.append_log`, `fetch_roster`, `DestTileRotator`, `.__init__`, `._handle_captcha`, `runtime.py`, `.test_goiman_caller_login`, `civil_priority_tier`, `profile.py`, `test_runtime_and_dashboard_share_goiman_dest_rotator_across_task_creations`?**
+  _High betweenness centrality (0.052) - this node is a cross-community bridge._
 - **Are the 14 inferred relationships involving `AccountSession` (e.g. with `AutomationEngine` and `TaskStatus`) actually correct?**
   _`AccountSession` has 14 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Dashboard GUI & Shortage Models` be split into smaller, more focused modules?**

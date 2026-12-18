@@ -1374,7 +1374,9 @@ class Profile:
         craft_raw = data.get("crafting") or data.get("weapon_crafting") or {}
 
         goi_man_raw = data.get("goi_man")
-        if goi_man_raw is None:
+        if not isinstance(goi_man_raw, dict) or (
+            not goi_man_raw and isinstance(data.get("goi_dan"), dict) and data["goi_dan"]
+        ):
             goi_man_raw = data.get("goi_dan", {})
 
         return cls(

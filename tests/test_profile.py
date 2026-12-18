@@ -173,25 +173,73 @@ def test_profile_binh_man_and_goi_man_generals_roundtrip():
     assert d["goi_man"]["generals"] == [417506, 417513]
 
 
-def test_profile_legacy_goi_dan_key_migrates_to_goi_man():
-    prof = Profile.from_dict(
-        {
-            "goi_dan": {
-                "city_id": 10254,
-                "target_types": [1, 2],
-                "generals": [6330],
-                "radius": "9",
-            }
-        }
-    )
-    assert prof.goi_man.city_id == 10254
-    assert prof.goi_man.target_types == [1, 2]
-    assert prof.goi_man.generals == [6330]
-    assert prof.goi_man.radius == "9"
-    d = prof.to_dict()
-    assert "goi_man" in d
-    assert "goi_dan" not in d
-    assert d["goi_man"]["city_id"] == 10254
+def test_profile_legacy_goi_dan_key_migrates_to_goi_man(tmp_path):
+    legacy_payload = {
+        "version": 1,
+        "goi_dan": {
+            "city_id": 10254,
+            "mode_idx": 2,
+            "radius": "9",
+            "auto_recover": False,
+            "interval": "15",
+            "target_type": 7,
+            "target_types": [7, 8],
+            "generals": [6330, 6331],
+            "target_infantry": "1200",
+            "target_cavalry": "800",
+            "target_archers": "400",
+            "auto_recruit": False,
+            "auto_morale": False,
+            "even_troops": True,
+            "min_morale": "92",
+            "auto_swap_tactician": True,
+            "min_tactician_stamina": "45",
+            "attack_action_mode": "fixed",
+            "action_combo_idx": 4,
+            "caller_enabled": True,
+            "caller_username": "helper_old",
+            "scan_full_map": False,
+        },
+    }
+    legacy_path = tmp_path / "auto_profile_old_53.json"
+    legacy_path.write_text(json.dumps(legacy_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    prof = ProfileStore.load(legacy_path)
+    gm = prof.goi_man
+    assert gm.city_id == 10254
+    assert gm.mode_idx == 2
+    assert gm.radius == "9"
+    assert gm.auto_recover is False
+    assert gm.interval == "15"
+    assert gm.target_type == 7
+    assert gm.target_types == [7, 8]
+    assert gm.generals == [6330, 6331]
+    assert gm.target_infantry == "1200"
+    assert gm.target_cavalry == "800"
+    assert gm.target_archers == "400"
+    assert gm.auto_recruit is False
+    assert gm.auto_morale is False
+    assert gm.even_troops is True
+    assert gm.min_morale == "92"
+    assert gm.auto_swap_tactician is True
+    assert gm.min_tactician_stamina == "45"
+    assert gm.attack_action_mode == "fixed"
+    assert gm.action_combo_idx == 4
+    assert gm.caller_enabled is True
+    assert gm.caller_username == "helper_old"
+    assert gm.scan_full_map is False
+
+    ProfileStore.save(prof, legacy_path)
+    saved_json = json.loads(legacy_path.read_text(encoding="utf-8"))
+    assert "goi_man" in saved_json
+    assert "goi_dan" not in saved_json
+    assert saved_json["goi_man"]["city_id"] == 10254
+    assert saved_json["goi_man"]["caller_username"] == "helper_old"
+
+    # Nếu bản ghi hỗn hợp có goi_man={} rỗng kèm goi_dan có dữ liệu -> vẫn ưu tiên dữ liệu goi_dan
+    merged = Profile.from_dict({"goi_man": {}, "goi_dan": {"city_id": 10254, "radius": "11"}})
+    assert merged.goi_man.city_id == 10254
+    assert merged.goi_man.radius == "11"
 
 
 def test_profile_binh_man_and_goi_man_army_provisioning_fields():

@@ -3098,4 +3098,124 @@ def test_manual_binhman_and_goiman_provision_skips_upgrading_generals_and_trains
     wm.graceful_shutdown()
 
 
+def test_legacy_save_files_backward_compat_profile_import_and_auto_restore(tmp_path, monkeypatch):
+    import json
+    import linhvuong.runtime as rt_mod
+    from linhvuong.paths import runtime_state_path, settings_path
+    from linhvuong.security import CredentialVault
+
+    _mock_offline(monkeypatch)
+    monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: _fake_roster())
+
+    # 1. Ghi sẵn 3 file save định dạng bản cũ: auto_profile_*.json ("goi_dan"),
+    #    gui_settings.json ("auto_start_tasks": ["goidan"]), runtime_state.json ("running_tasks": ["goidan"])
+    legacy_profile = {
+        "version": 1,
+        "goi_dan": {
+            "city_id": 1001,
+            "radius": "12",
+            "interval": "14",
+            "target_type": 7,
+            "target_types": [7, 8],
+            "generals": [1],
+            "target_infantry": "1500",
+            "even_troops": True,
+            "auto_swap_tactician": True,
+            "min_tactician_stamina": "40",
+            "caller_enabled": False,
+            "caller_username": "helper_old",
+            "scan_full_map": False,
+        },
+    }
+    (tmp_path / "auto_profile_legacyuser_53.json").write_text(
+        json.dumps(legacy_profile, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    settings_path(tmp_path).write_text(
+        json.dumps(
+            {
+                "last_account": "legacyuser @ S53",
+                "accounts": {
+                    "legacyuser @ S53": {
+                        "server": 53,
+                        "username": "legacyuser",
+                        "auto_resume": True,
+                        "auto_start_tasks": ["goidan"],
+                    }
+                },
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    runtime_state_path(tmp_path).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "accounts": {"legacyuser @ S53": {"running_tasks": ["goidan"]}},
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    vault = CredentialVault(data_dir=tmp_path, master_key="test-master-key")
+    vault.set_entry("legacyuser @ S53", "secret-pw", auto_resume=True)
+
+    # 2. Khởi tạo WorkspaceManager & chạy auto_restore_on_startup -> chỉ start_goiman đúng 1 lần
+    start_calls = []
+    monkeypatch.setattr(
+        rt_mod.AccountSession,
+        "start_goiman",
+        lambda self: start_calls.append(self.account_key),
+    )
+
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False, vault_key="test-master-key")
+    restore_res = wm.auto_restore_on_startup()
+    assert restore_res["restored_accounts"] == ["legacyuser @ S53"]
+    assert restore_res["resumed_tasks"]["legacyuser @ S53"] == ["goiman"]
+    assert start_calls == ["legacyuser @ S53"]
+
+    sess = wm.get_session("legacyuser @ S53")
+    assert sess.profile.goi_man.city_id == 1001
+    assert sess.profile.goi_man.radius == "12"
+    assert sess.profile.goi_man.interval == "14"
+    assert sess.profile.goi_man.target_types == [7, 8]
+    assert sess.profile.goi_man.generals == [1]
+    assert sess.profile.goi_man.target_infantry == "1500"
+    assert sess.profile.goi_man.even_troops is True
+    assert sess.profile.goi_man.auto_swap_tactician is True
+    assert sess.profile.goi_man.min_tactician_stamina == "40"
+    assert sess.profile.goi_man.caller_username == "helper_old"
+    assert sess.profile.goi_man.scan_full_map is False
+
+    # Kiểm tra resume_tasks trực tiếp với ["goiman", "goidan"] cũng không chạy trùng
+    start_calls.clear()
+    assert sess.resume_tasks(["goiman", "goidan"]) == ["goiman"]
+    assert start_calls == ["legacyuser @ S53"]
+
+    # Kiểm tra gui_settings.json đã chuẩn hóa auto_start_tasks sang ["goiman"]
+    saved_settings = json.loads(settings_path(tmp_path).read_text(encoding="utf-8"))
+    assert saved_settings["accounts"]["legacyuser @ S53"]["auto_start_tasks"] == ["goiman"]
+
+    # 3. Kiểm tra Web POST /profile/import với JSON bản cũ ("goi_dan")
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+    with TestClient(app) as client:
+        r_imp = client.post(
+            "/api/accounts/legacyuser%20%40%20S53/profile/import",
+            json={"goi_dan": {"city_id": 1001, "radius": "18", "target_types": [9, 10], "generals": [1]}},
+        )
+        assert r_imp.status_code == 200
+        imp_prof = r_imp.json()["profile"]
+        assert imp_prof["goi_man"]["radius"] == "18"
+        assert imp_prof["goi_man"]["target_types"] == [9, 10]
+        assert "goi_dan" not in imp_prof
+
+    persisted_prof = json.loads((tmp_path / "auto_profile_legacyuser_53.json").read_text(encoding="utf-8"))
+    assert persisted_prof["goi_man"]["radius"] == "18"
+    assert "goi_dan" not in persisted_prof
+
+    wm.graceful_shutdown()
+
+
 

@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "tests/test_goi_man.py": {
-    "mtime": 1797603876.2865307,
-    "seen": 1797603900.884925,
-    "ast_hash": "5293873bb84a53d0c98609b892f46ea6",
+    "mtime": 1797603986.7189307,
+    "seen": 1797603996.9602554,
+    "ast_hash": "42b17514f98eead0b1fe286d0cf6b9ae",
     "semantic_hash": ""
   }
 }

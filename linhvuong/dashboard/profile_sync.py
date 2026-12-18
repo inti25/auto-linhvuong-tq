@@ -304,7 +304,9 @@ class ProfileSyncMixin:
 
         # 4. Gọi Man & Vong Linh
         goi_man_raw = data.get("goi_man")
-        if goi_man_raw is None:
+        if not isinstance(goi_man_raw, dict) or (
+            not goi_man_raw and isinstance(data.get("goi_dan"), dict) and data["goi_dan"]
+        ):
             goi_man_raw = data.get("goi_dan")
         if isinstance(goi_man_raw, dict):
             self._apply_goi_man_profile_dict(goi_man_raw)
