@@ -138,7 +138,7 @@ from .tasks.building import (
 )
 from .tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
 from .tasks.di_trai import DiTrai
-from .tasks.goi_dan import VONG_LINH, DestTileRotator, GoiDan
+from .tasks.goi_man import VONG_LINH, DestTileRotator, GoiMan
 from .helper_caller import HelperCallerLoginError, HelperCallerSession, canonical_account_key
 from .i18n import translate_game_term
 from .tasks.logistics import (
@@ -189,7 +189,7 @@ RESUMABLE_TASKS = (
     "research",
     "thaophat",
     "binhman",
-    "goidan",
+    "goiman",
     "nienthu",
     "resource_monitor",
     "crafting",
@@ -204,7 +204,7 @@ AUTO_START_TASK_LABELS = (
     ("research", "🔬 Nghiên cứu"),
     ("thaophat", "⚔️ Thảo phạt"),
     ("binhman", "🏕️ Bình man"),
-    ("goidan", "🧛 Gọi man"),
+    ("goiman", "🧛 Gọi man"),
     ("nienthu", "🧧 Niên thú"),
     ("crafting", "🛡️ Chế tạo quân giới"),
     ("army_upgrade", "⬆️ Nâng cấp quân giới"),
@@ -221,6 +221,8 @@ def _normalize_auto_start_tasks(raw: Any) -> list[str]:
     out: list[str] = []
     for item in raw:
         name = str(item or "").strip()
+        if name == "goidan":
+            name = "goiman"
         if name in allowed and name not in out:
             out.append(name)
     return out
@@ -231,7 +233,7 @@ LOG_CHANNELS = (
     "logistics",
     "thaophat",
     "binhman",
-    "goidan",
+    "goiman",
     "battle",
     "nienthu",
     "crafting",
@@ -458,8 +460,8 @@ class AccountSession:
         self.data_dir = get_data_dir(data_dir)
         self._event_cb = event_cb
         self._workspace = workspace
-        self._goidan_caller_passwords: dict[str, str] = {}
-        self._goidan_dest_rotator = DestTileRotator()
+        self._goiman_caller_passwords: dict[str, str] = {}
+        self._goiman_dest_rotator = DestTileRotator()
         self._lock = threading.RLock()
 
         try:
@@ -747,6 +749,7 @@ class AccountSession:
         return auto_relogin
 
     def append_log(self, channel: str, msg: str) -> None:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         ts = time.strftime("%H:%M:%S")
         line = msg if msg.startswith("[") else f"[{ts}] {msg}"
@@ -758,11 +761,13 @@ class AccountSession:
         self._emit("log", {"channel": ch, "line": line})
 
     def get_logs(self, channel: str = "global") -> list[str]:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             return list(self.logs[ch])
 
     def clear_logs(self, channel: str = "global") -> None:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             self.logs[ch].clear()
@@ -791,7 +796,7 @@ class AccountSession:
             "research": "logistics",
             "thaophat": "thaophat",
             "binhman": "binhman",
-            "goidan": "goidan",
+            "goiman": "goiman",
             "nienthu": "nienthu",
             "civil_leveling": "civil_leveling",
         }
@@ -996,10 +1001,11 @@ class AccountSession:
         with self._lock:
             current = self.profile.to_dict()
             for key, val in patch.items():
-                if key in current and isinstance(current[key], dict) and isinstance(val, dict):
-                    merged = dict(current[key])
+                target_key = "goi_man" if key == "goi_dan" else key
+                if target_key in current and isinstance(current[target_key], dict) and isinstance(val, dict):
+                    merged = dict(current[target_key])
                     merged.update(val)
-                    if key == "notifications":
+                    if target_key == "notifications":
                         for canonical, alias in (
                             ("desktop_enabled", "notify_desktop_toast"),
                             ("sound_enabled", "notify_sound"),
@@ -1010,9 +1016,9 @@ class AccountSession:
                                 merged[alias] = merged[canonical]
                             elif alias in val and canonical not in val:
                                 merged[canonical] = merged[alias]
-                    current[key] = merged
+                    current[target_key] = merged
                 else:
-                    current[key] = val
+                    current[target_key] = val
             self.profile = Profile.from_dict(current)
             if self.roster and self.roster.bases:
                 self.profile.sync_with_bases(self.roster.bases)
@@ -1124,8 +1130,8 @@ class AccountSession:
             "civil_leveling_status": self._civil_leveling_status,
             "civil_leveling_city_statuses": dict(self._civil_leveling_city_statuses),
             "nien_thu_announcement": self._nien_thu_ann,
-            "goidan_caller": self.get_goidan_caller_status(),
-            "goidan_map_index": self.get_goidan_map_index_status(),
+            "goiman_caller": self.get_goiman_caller_status(),
+            "goiman_map_index": self.get_goiman_map_index_status(),
             "incoming_attacks": self._attack_monitor.serialize_snapshot(),
         }
 
@@ -1135,7 +1141,7 @@ class AccountSession:
             "research": {"running": self.engine.is_running("research"), "status": self.engine.get_status("research")},
             "thaophat": {"running": self.engine.is_running("thaophat"), "status": self.engine.get_status("thaophat")},
             "binhman": {"running": self.engine.is_running("binhman"), "status": self.engine.get_status("binhman")},
-            "goidan": {"running": self.engine.is_running("goidan"), "status": self.engine.get_status("goidan")},
+            "goiman": {"running": self.engine.is_running("goiman"), "status": self.engine.get_status("goiman")},
             "nienthu": {"running": self.engine.is_running("nienthu"), "status": self.engine.get_status("nienthu")},
             "resource_monitor": {"running": self._res_monitor_running, "status": "Đang chạy..." if self._res_monitor_running else "Đã dừng"},
             "crafting": {"running": self._craft_running, "status": "Đang chạy..." if self._craft_running else "Đã dừng"},
@@ -1165,7 +1171,7 @@ class AccountSession:
             "research": "🔬 NC",
             "thaophat": "⚔️ TP",
             "binhman": "🏕️ BM",
-            "goidan": "🧛 GM",
+            "goiman": "🧛 GM",
             "nienthu": "🧧 NT",
             "resource_monitor": "📦 TN",
             "crafting": "🛡️ Rèn",
@@ -2549,12 +2555,12 @@ class AccountSession:
                     return sess.gateway
         return None
 
-    def _resolve_goidan_caller_password(self, username: str) -> str:
+    def _resolve_goiman_caller_password(self, username: str) -> str:
         usr = (username or "").strip()
         if not usr:
             return ""
         key = canonical_account_key(usr, self.server_id)
-        pwd = self._goidan_caller_passwords.get(key, "")
+        pwd = self._goiman_caller_passwords.get(key, "")
         if pwd:
             return pwd
         ws = getattr(self, "_workspace", None)
@@ -2576,11 +2582,11 @@ class AccountSession:
                     return ""
         return ""
 
-    def get_goidan_caller_status(self, username: Optional[str] = None) -> dict:
+    def get_goiman_caller_status(self, username: Optional[str] = None) -> dict:
         usr = (
             username
             if username is not None
-            else (self.profile.goi_dan.caller_username or "")
+            else (self.profile.goi_man.caller_username or "")
         ).strip()
         if not usr:
             return {
@@ -2592,7 +2598,7 @@ class AccountSession:
             }
         key = canonical_account_key(usr, self.server_id)
         reused = self._lookup_workspace_gateway(self.server_id, usr) is not None
-        has_ram = bool(self._goidan_caller_passwords.get(key))
+        has_ram = bool(self._goiman_caller_passwords.get(key))
         ws = getattr(self, "_workspace", None)
         vault = getattr(ws, "vault", None) if ws is not None else None
         has_vault = False
@@ -2609,7 +2615,7 @@ class AccountSession:
             "ready": bool(reused or has_ram or has_vault),
         }
 
-    def set_goidan_caller_credentials(
+    def set_goiman_caller_credentials(
         self,
         username: str,
         password: str = "",
@@ -2620,14 +2626,14 @@ class AccountSession:
             raise ValueError("Vui lòng nhập tên Tài Khoản Gọi Hộ.")
         key = canonical_account_key(usr, self.server_id)
         if password:
-            self._goidan_caller_passwords[key] = password
+            self._goiman_caller_passwords[key] = password
 
         ws = getattr(self, "_workspace", None)
         vault = getattr(ws, "vault", None) if ws is not None else None
         if save_to_vault is True:
             if not vault or not vault.is_unlocked():
                 raise VaultError("Két Mật Khẩu Mã Hóa chưa được mở khóa.")
-            eff_pwd = password or self._resolve_goidan_caller_password(usr)
+            eff_pwd = password or self._resolve_goiman_caller_password(usr)
             if not eff_pwd:
                 raise ValueError(f"Vui lòng nhập mật khẩu cho Tài Khoản Gọi Hộ '{usr}' để lưu vào Két.")
             managed_acc = ws.accounts.get(key) if ws is not None else None
@@ -2638,11 +2644,11 @@ class AccountSession:
             if not managed_acc:
                 vault.remove_entry(key)
 
-        status = self.get_goidan_caller_status(usr)
+        status = self.get_goiman_caller_status(usr)
         self._emit("aux_updated", self.get_aux_status())
         return status
 
-    def get_goidan_map_index_status(self) -> dict:
+    def get_goiman_map_index_status(self) -> dict:
         if self.server_id <= 0:
             return {
                 "server_id": 0,
@@ -2655,18 +2661,18 @@ class AccountSession:
             }
         return get_world_map_index(self.server_id, data_dir=self.data_dir).status_dict()
 
-    def reset_goidan_map_index(self) -> dict:
+    def reset_goiman_map_index(self) -> dict:
         if self.server_id <= 0:
-            return self.get_goidan_map_index_status()
+            return self.get_goiman_map_index_status()
         info = reset_world_map_index(self.server_id, data_dir=self.data_dir)
         self.append_log(
-            "goidan",
+            "goiman",
             f"🔄 Đã xóa Chỉ Mục Bản Đồ Máy Chủ S{self.server_id}. Lượt Gọi Man tới sẽ lập lại chỉ mục.",
         )
         self._emit("aux_updated", self.get_aux_status())
         return info
 
-    def _on_goidan_caller_alert(self, alert_type: str, msg: str) -> None:
+    def _on_goiman_caller_alert(self, alert_type: str, msg: str) -> None:
         self._emit(
             "notification",
             {
@@ -2676,20 +2682,20 @@ class AccountSession:
             },
         )
 
-    def _build_goidan_caller_provider(self) -> Optional[HelperCallerSession]:
-        gd = self.profile.goi_dan
-        if not gd.caller_enabled:
+    def _build_goiman_caller_provider(self) -> Optional[HelperCallerSession]:
+        gm = self.profile.goi_man
+        if not gm.caller_enabled:
             return None
-        target_types = list(gd.target_types) if gd.target_types else [gd.target_type or VONG_LINH]
+        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or VONG_LINH]
         if any(int(t) == VONG_LINH for t in target_types):
             raise ValueError(
                 "Chế độ Tài Khoản Gọi Hộ chỉ hỗ trợ Man Thường (Cấp 1–10), không hỗ trợ Vong Linh (301)."
             )
-        usr = (gd.caller_username or "").strip()
+        usr = (gm.caller_username or "").strip()
         if not usr:
             raise ValueError("Đã bật Tài Khoản Gọi Hộ nhưng chưa nhập tên tài khoản.")
         existing_gw = self._lookup_workspace_gateway(self.server_id, usr)
-        pwd = self._resolve_goidan_caller_password(usr)
+        pwd = self._resolve_goiman_caller_password(usr)
         if existing_gw is None and not pwd:
             raise ValueError(
                 f"Chưa có mật khẩu cho Tài Khoản Gọi Hộ '{usr}'. Vui lòng nhập mật khẩu hoặc lưu Két."
@@ -2703,10 +2709,10 @@ class AccountSession:
             proxy_pass=self.proxy_pass,
             proxy_pool=self.proxy_pool,
             session_lookup=self._lookup_workspace_gateway,
-            notify=lambda m: self.append_log("goidan", m),
+            notify=lambda m: self.append_log("goiman", m),
         )
 
-    def test_goidan_caller_login(
+    def test_goiman_caller_login(
         self,
         username: str,
         password: str = "",
@@ -2716,8 +2722,8 @@ class AccountSession:
         if not usr:
             raise ValueError("Vui lòng nhập tên Tài Khoản Gọi Hộ.")
         if password or save_to_vault is not None:
-            self.set_goidan_caller_credentials(usr, password=password, save_to_vault=save_to_vault)
-        pwd = self._resolve_goidan_caller_password(usr)
+            self.set_goiman_caller_credentials(usr, password=password, save_to_vault=save_to_vault)
+        pwd = self._resolve_goiman_caller_password(usr)
         provider = HelperCallerSession(
             server_id=self.server_id,
             username=usr,
@@ -2727,40 +2733,40 @@ class AccountSession:
             proxy_pass=self.proxy_pass,
             proxy_pool=self.proxy_pool,
             session_lookup=self._lookup_workspace_gateway,
-            notify=lambda m: self.append_log("goidan", m),
+            notify=lambda m: self.append_log("goiman", m),
         )
         info = provider.test_connection()
         if info["reused_session"]:
-            self.append_log("goidan", f"✅ Tài Khoản Gọi Hộ '{usr}' đang đăng nhập sẵn — sẵn sàng dùng lại phiên.")
+            self.append_log("goiman", f"✅ Tài Khoản Gọi Hộ '{usr}' đang đăng nhập sẵn — sẵn sàng dùng lại phiên.")
         else:
-            self.append_log("goidan", f"✅ Kiểm tra đăng nhập Tài Khoản Gọi Hộ '{usr}' thành công!")
-        status = self.get_goidan_caller_status(usr)
+            self.append_log("goiman", f"✅ Kiểm tra đăng nhập Tài Khoản Gọi Hộ '{usr}' thành công!")
+        status = self.get_goiman_caller_status(usr)
         self._emit("aux_updated", self.get_aux_status())
         return {**info, "status": status}
 
-    def _create_goidan_task(self) -> GoiDan:
-        gd = self.profile.goi_dan
-        cid = gd.city_id or self._default_city_id()
+    def _create_goiman_task(self) -> GoiMan:
+        gm = self.profile.goi_man
+        cid = gm.city_id or self._default_city_id()
         if not cid:
             raise ValueError("Vui lòng chọn thành trì Gọi Man.")
-        if not gd.generals:
+        if not gm.generals:
             raise ValueError("Vui lòng chọn ít nhất 1 võ tướng xuất kích Gọi Man.")
         city = self.roster.base_by_id(cid)
-        target_types = list(gd.target_types) if gd.target_types else [gd.target_type or 301]
+        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or 301]
         first_t = target_types[0]
-        mode = "vong_linh" if first_t == 301 else "dan"
-        caller_provider = self._build_goidan_caller_provider()
+        mode = "vong_linh" if first_t == 301 else "man"
+        caller_provider = self._build_goiman_caller_provider()
         scanner = Scanner(
             self.gateway, self.shared_target_locks, delay=0.0, sleep=lambda _s: None,
             map_cache_ttl=4.0, capitals_cache_ttl=300.0,
         )
-        ctx = TaskContext(self.gateway, scanner, self.shared_target_locks, notify=lambda m: self.append_log("goidan", m))
+        ctx = TaskContext(self.gateway, scanner, self.shared_target_locks, notify=lambda m: self.append_log("goiman", m))
         target_army = TargetArmy(
-            infantry=max(0, _safe_int(gd.target_infantry, 0)),
-            cavalry=max(0, _safe_int(gd.target_cavalry, 0)),
-            archers=max(0, _safe_int(gd.target_archers, 0)),
+            infantry=max(0, _safe_int(gm.target_infantry, 0)),
+            cavalry=max(0, _safe_int(gm.target_cavalry, 0)),
+            archers=max(0, _safe_int(gm.target_archers, 0)),
         )
-        scan_full_map = bool(getattr(gd, "scan_full_map", True))
+        scan_full_map = bool(getattr(gm, "scan_full_map", True))
         map_index = (
             get_world_map_index(self.server_id, data_dir=self.data_dir)
             if scan_full_map and self.server_id > 0
@@ -2771,90 +2777,90 @@ class AccountSession:
             for b in (self.roster.bases if self.roster else [])
             if b.id != cid and (b.pos_x, b.pos_y) != (0, 0)
         ]
-        return GoiDan(
+        return GoiMan(
             ctx=ctx,
-            generals=list(gd.generals),
+            generals=list(gm.generals),
             origin=(city.pos_x, city.pos_y) if city else (0, 0),
-            radius=max(1, _safe_int(gd.radius, 5)),
+            radius=max(1, _safe_int(gm.radius, 5)),
             mode=mode,
             target_type=first_t,
             target_types=target_types,
             city_id=cid,
-            auto_recover=gd.auto_recover,
+            auto_recover=gm.auto_recover,
             refill_amount=500,
             sleep_fn=time.sleep,
-            combat_config=self._build_combat_config(gd.action_combo_idx),
+            combat_config=self._build_combat_config(gm.action_combo_idx),
             on_battle_found=lambda bid: setattr(self, "_battle_id", bid),
             on_battle_state=self._on_battle_state,
             target_army=target_army,
-            auto_recruit=gd.auto_recruit,
-            auto_morale=gd.auto_morale,
-            min_morale=max(0, min(100, _safe_int(gd.min_morale, 95))),
-            auto_swap_tactician=bool(getattr(gd, "auto_swap_tactician", False)),
-            min_tactician_stamina=parse_stamina_threshold(getattr(gd, "min_tactician_stamina", "30")),
+            auto_recruit=gm.auto_recruit,
+            auto_morale=gm.auto_morale,
+            min_morale=max(0, min(100, _safe_int(gm.min_morale, 95))),
+            auto_swap_tactician=bool(getattr(gm, "auto_swap_tactician", False)),
+            min_tactician_stamina=parse_stamina_threshold(getattr(gm, "min_tactician_stamina", "30")),
             caller_provider=caller_provider,
-            caller_username=gd.caller_username,
-            on_caller_alert=self._on_goidan_caller_alert,
-            even_troops=bool(getattr(gd, "even_troops", False)),
+            caller_username=gm.caller_username,
+            on_caller_alert=self._on_goiman_caller_alert,
+            even_troops=bool(getattr(gm, "even_troops", False)),
             scan_full_map=scan_full_map,
             world_map_index=map_index,
             extra_origins=extra_origins,
             on_map_index_progress=lambda _st: self._emit("aux_updated", self.get_aux_status()),
-            dest_rotator=self._goidan_dest_rotator,
+            dest_rotator=self._goiman_dest_rotator,
         )
 
-    def start_goidan(self) -> None:
-        task = self._create_goidan_task()
-        interval = max(3.0, _safe_float(self.profile.goi_dan.interval, 10.0))
-        self.engine.start("goidan", task, interval=interval, jitter=2.0)
+    def start_goiman(self) -> None:
+        task = self._create_goiman_task()
+        interval = max(3.0, _safe_float(self.profile.goi_man.interval, 10.0))
+        self.engine.start("goiman", task, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
 
-    def stop_goidan(self) -> None:
-        self.engine.stop("goidan")
+    def stop_goiman(self) -> None:
+        self.engine.stop("goiman")
         self._emit("status_changed", self.get_status_snapshot())
 
-    def run_goidan_once(self) -> None:
-        task = self._create_goidan_task()
+    def run_goiman_once(self) -> None:
+        task = self._create_goiman_task()
 
         def _worker():
             try:
                 res = task.run_once()
-                self.append_log("goidan", f"⚡ Kết quả chạy 1 lượt Gọi Man: {res}")
+                self.append_log("goiman", f"⚡ Kết quả chạy 1 lượt Gọi Man: {res}")
             except CaptchaRequired:
                 self._handle_captcha("Gọi Man gặp Captcha (mã 110).")
             except Exception as exc:
-                self.append_log("goidan", f"❌ Lỗi chạy 1 lượt Gọi Man: {exc}")
+                self.append_log("goiman", f"❌ Lỗi chạy 1 lượt Gọi Man: {exc}")
             finally:
                 task.close()
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def adjust_goidan_troops(self) -> None:
-        gd = self.profile.goi_dan
-        cid = gd.city_id or self._default_city_id()
-        if not cid or not gd.generals:
+    def adjust_goiman_troops(self) -> None:
+        gm = self.profile.goi_man
+        cid = gm.city_id or self._default_city_id()
+        if not cid or not gm.generals:
             raise ValueError("Vui lòng chọn thành và võ tướng Gọi Man.")
         target_army = TargetArmy(
-            infantry=max(0, _safe_int(gd.target_infantry, 0)),
-            cavalry=max(0, _safe_int(gd.target_cavalry, 0)),
-            archers=max(0, _safe_int(gd.target_archers, 0)),
+            infantry=max(0, _safe_int(gm.target_infantry, 0)),
+            cavalry=max(0, _safe_int(gm.target_cavalry, 0)),
+            archers=max(0, _safe_int(gm.target_archers, 0)),
         )
-        min_morale = max(0, min(100, _safe_int(gd.min_morale, 95)))
-        auto_swap_tac = bool(getattr(gd, "auto_swap_tactician", False))
-        min_tac_stam = parse_stamina_threshold(getattr(gd, "min_tactician_stamina", "30"))
-        even_troops = bool(getattr(gd, "even_troops", False))
+        min_morale = max(0, min(100, _safe_int(gm.min_morale, 95)))
+        auto_swap_tac = bool(getattr(gm, "auto_swap_tactician", False))
+        min_tac_stam = parse_stamina_threshold(getattr(gm, "min_tactician_stamina", "30"))
+        even_troops = bool(getattr(gm, "even_troops", False))
 
         def _worker():
             try:
-                self.append_log("goidan", "⚔️ Bắt đầu biên chế Gọi Man & Luyện sĩ khí...")
+                self.append_log("goiman", "⚔️ Bắt đầu biên chế Gọi Man & Luyện sĩ khí...")
                 prov = ArmyProvisioner(self.gateway, sleep_fn=time.sleep)
                 with self.shared_target_locks.base_provision_lock(cid):
-                    for gid in gd.generals:
+                    for gid in gm.generals:
                         prov.heal_general(cid, gid)
                     fresh = fetch_roster(self.gateway, only_base_ids=[cid])
                     if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
                         self.append_log(
-                            "goidan",
+                            "goiman",
                             "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
                         )
                         return
@@ -2864,28 +2870,28 @@ class AccountSession:
                             gateway=self.gateway,
                             roster=fresh,
                             base_id=cid,
-                            general_ids=list(gd.generals),
+                            general_ids=list(gm.generals),
                             min_stamina_pct=min_tac_stam,
-                            on_log=lambda m: self.append_log("goidan", m),
+                            on_log=lambda m: self.append_log("goiman", m),
                         )
-                    current_armies = {gid: fresh.army_of(gid) for gid in gd.generals}
+                    current_armies = {gid: fresh.army_of(gid) for gid in gm.generals}
                     troops_balanced = False
                     if even_troops:
                         current_armies, troops_balanced = prov.balance_troops(
                             base_id=cid,
-                            general_ids=list(gd.generals),
+                            general_ids=list(gm.generals),
                             current_armies=current_armies,
                             base_gens=city_gens,
-                            on_log=lambda m: self.append_log("goidan", m),
+                            on_log=lambda m: self.append_log("goiman", m),
                         )
                     troops_added = False
-                    if target_army.total > 0 and gd.auto_recruit:
+                    if target_army.total > 0 and gm.auto_recruit:
                         recruitable_gens, blocked_gens = partition_morale_blocked_generals(
-                            list(gd.generals), city_gens
+                            list(gm.generals), city_gens
                         )
                         if blocked_gens:
                             self.append_log(
-                                "goidan",
+                                "goiman",
                                 f"⏳ [Biên chế] Bỏ qua {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
                             )
                         comfort_attempted: set[int] = set()
@@ -2900,7 +2906,7 @@ class AccountSession:
                             avail = prov.check_recruits(cid)
                             if avail is None:
                                 self.append_log(
-                                    "goidan",
+                                    "goiman",
                                     "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
                                 )
                                 return
@@ -2909,31 +2915,31 @@ class AccountSession:
                                     cid,
                                     needed - avail,
                                     comfort_attempted=comfort_attempted,
-                                    on_log=lambda m: self.append_log("goidan", m),
+                                    on_log=lambda m: self.append_log("goiman", m),
                                 )
                         for gid in recruitable_gens:
                             res = prov.adjust_troops(
                                 base_id=cid, general_id=gid, current_army=current_armies.get(gid),
                                 target_army=target_army, auto_recruit=True,
-                                on_log=lambda m: self.append_log("goidan", m),
+                                on_log=lambda m: self.append_log("goiman", m),
                                 comfort_attempted=comfort_attempted,
                                 exhausted_cities=exhausted_cities,
                                 apply_min_batch_guard=False,
                             )
                             if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
                                 troops_added = True
-                    if gd.auto_morale:
+                    if gm.auto_morale:
                         MoraleTrainer(self.gateway).adjust_squad_morale(
-                            base_id=cid, general_ids=list(gd.generals), target_morale=min_morale,
-                            base_gens=city_gens, on_notify=lambda m: self.append_log("goidan", m),
+                            base_id=cid, general_ids=list(gm.generals), target_morale=min_morale,
+                            base_gens=city_gens, on_notify=lambda m: self.append_log("goiman", m),
                             refresh_from_server=troops_added or troops_balanced,
                         )
-                self.append_log("goidan", "🏁 Hoàn tất biên chế Gọi Man!")
+                self.append_log("goiman", "🏁 Hoàn tất biên chế Gọi Man!")
                 self.reload_roster()
             except CaptchaRequired:
                 self._handle_captcha("Đổi Mưu sĩ Gọi Man gặp Captcha (mã 110).")
             except Exception as exc:
-                self.append_log("goidan", f"❌ Lỗi biên chế Gọi Man: {exc}")
+                self.append_log("goiman", f"❌ Lỗi biên chế Gọi Man: {exc}")
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -4445,7 +4451,7 @@ class AccountSession:
             "research": self.start_research,
             "thaophat": self.start_thaophat,
             "binhman": self.start_binhman,
-            "goidan": self.start_goidan,
+            "goiman": self.start_goiman,
             "nienthu": self.start_nienthu,
             "resource_monitor": self.start_resource_monitor,
             "crafting": self.start_crafting,
@@ -4455,12 +4461,13 @@ class AccountSession:
             "civil_leveling": self.start_civil_leveling,
         }
         for name in task_names:
-            fn = actions.get(name)
+            norm_name = "goiman" if name == "goidan" else name
+            fn = actions.get(norm_name)
             if not fn:
                 continue
             try:
                 fn()
-                started.append(name)
+                started.append(norm_name)
             except Exception as exc:
                 self.append_log("global", f"⚠️ Không thể tự động khôi phục tác vụ '{name}': {exc}")
         return started

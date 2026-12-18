@@ -17,17 +17,17 @@ Hai ràng buộc giao thức và vận hành trên nhánh Server < 58 khiến th
    - Tài khoản chính vẫn thực hiện kiểm tra rảnh, đổi mưu sĩ, trị thương/biên chế, luyện sĩ khí, kiểm tra ngưỡng an toàn và kiểm tra Man sẵn có sát thành (`<= 6 ô`) trước khi yêu cầu Tài Khoản Gọi Hộ tiêu thụ đạo cụ.
 2. **Abstraction & vòng đời phiên (`linhvuong/helper_caller.py`)**:
    - Đóng gói việc cung cấp `GatewayClient` gọi hộ qua `HelperCallerSession`, nhận tùy chọn `session_lookup` để tái sử dụng phiên đã đăng nhập cùng `(server_id, username)` trong `WorkspaceManager` (tránh double-login đá cookie) hoặc tự mở phiên `requests.Session` + `GatewayClient` độc lập có `auto_relogin` và kế thừa cấu hình Proxy của tài khoản chính.
-   - Khi tác vụ kết thúc (`AutomationEngine`, `GoiDanAutoRunner`, hoặc chạy 1 lượt), `GoiDan.close()` chỉ đóng phiên độc lập do nó mở, tuyệt đối không đóng phiên tái sử dụng của workspace.
+   - Khi tác vụ kết thúc (`AutomationEngine`, `GoiManAutoRunner`, hoặc chạy 1 lượt), `GoiMan.close()` chỉ đóng phiên độc lập do nó mở, tuyệt đối không đóng phiên tái sử dụng của workspace.
    - Không gọi `City.ashx?id=50` với `main_city_id` lên gateway của Tài Khoản Gọi Hộ.
 3. **Bảo mật thông tin đăng nhập (ADR-0039)**:
-   - `GoiDanProfile` chỉ lưu `caller_enabled` và `caller_username` trong `auto_profile_*.json`, loại bỏ mọi khóa mật khẩu plaintext khi đọc/ghi.
+   - `GoiManProfile` chỉ lưu `caller_enabled` và `caller_username` trong `auto_profile_*.json`, loại bỏ mọi khóa mật khẩu plaintext khi đọc/ghi.
    - Mật khẩu Tài Khoản Gọi Hộ chỉ giữ trong RAM của phiên chạy, và tùy chọn lưu mã hóa vào `CredentialVault` dưới khóa chuẩn `{caller_username} @ S{server_id}`. Khi lưu từ Gọi Man cho tài khoản chưa có trong `accounts`, đặt `auto_resume=False` để tránh tự động khởi chạy như một phiên tài khoản độc lập khi khởi động lại server.
 4. **Chính sách xử lý lỗi không fallback**:
    - Khi Tài Khoản Gọi Hộ gặp hết đạo cụ (`ret=90`), Captcha (`ret=110/73` → `caller_captcha`), hoặc lỗi đăng nhập (`caller_login_failed`), vòng lặp Gọi Man dừng ngay và phát thông báo rõ tên Tài Khoản Gọi Hộ; tuyệt đối không fallback sang tiêu thụ đạo cụ của tài khoản chính và không khóa `captcha_required` toàn cục của tài khoản chính.
 5. **Đồng bộ Desktop Tkinter & Web Dashboard (ADR-0042)**:
-   - Cung cấp cấu hình Tài Khoản Gọi Hộ đồng nhất trên cả tab Gọi Man của Desktop Tkinter (`linhvuong/dashboard/goidan.py`) và Web Dashboard (`linhvuong/web/static/app.js` + endpoints `/tasks/goidan/caller/credentials`, `/tasks/goidan/caller/test`).
+   - Cung cấp cấu hình Tài Khoản Gọi Hộ đồng nhất trên cả tab Gọi Man của Desktop Tkinter (`linhvuong/dashboard/goiman.py`) và Web Dashboard (`linhvuong/web/static/app.js` + endpoints `/tasks/goiman/caller/credentials`, `/tasks/goiman/caller/test`).
 
 ## Hệ quả
 
 - Tài khoản chính và Tài Khoản Gọi Hộ phối hợp khép kín chu trình kéo Man – đánh – biên chế – luyện sĩ khí trên cùng một máy chủ Server < 58 mà không làm lộ mật khẩu plaintext hay đá phiên cookie đang mở.
-- Giao diện trừu tượng `caller_gateway` / `caller_provider` tách biệt việc lấy phiên gọi hộ khỏi logic `GoiDan`, cho phép mở rộng sang danh sách nhiều Tài Khoản Gọi Hộ xoay vòng về sau mà không phải viết lại lõi tác vụ.
+- Giao diện trừu tượng `caller_gateway` / `caller_provider` tách biệt việc lấy phiên gọi hộ khỏi logic `GoiMan`, cho phép mở rộng sang danh sách nhiều Tài Khoản Gọi Hộ xoay vòng về sau mà không phải viết lại lõi tác vụ.

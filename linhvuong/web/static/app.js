@@ -48,7 +48,7 @@
     auxSyncedAt: 0,
     auxTimer: null,
     enhanceUi: {},
-    gdCallerPassByKey: {},
+    gmCallerPassByKey: {},
   };
 
   const $ = (id) => document.getElementById(id);
@@ -417,7 +417,7 @@
     { id: "resource_monitor", label: "📦 Tài Nguyên" },
     { id: "thaophat", label: "⚔️ Thảo phạt" },
     { id: "binhman", label: "🏕️ Bình man" },
-    { id: "goidan", label: "🧛 Gọi man" },
+    { id: "goiman", label: "🧛 Gọi man" },
     { id: "nienthu", label: "🧧 Niên thú" },
     { id: "crafting", label: "🛡️ Chế tạo quân giới" },
     { id: "army_upgrade", label: "⬆️ Nâng cấp quân giới" },
@@ -651,7 +651,7 @@
       logistics: "log-internal",
       thaophat: "log-thaophat",
       binhman: "log-binhman",
-      goidan: "log-goidan",
+      goiman: "log-goiman",
       battle: "log-battle",
       nienthu: "log-nienthu",
       tactician: "log-tactician",
@@ -833,21 +833,21 @@
     if (typeof renderCivilLevelingModalBody === "function" && $("cl-tbody")) renderCivilLevelingModalBody();
     const ntSt = $("nt-status-lbl");
     if (ntSt) ntSt.textContent = ntStatusText();
-    const gdCallerSt = $("gd-caller-status");
-    if (gdCallerSt) {
-      const callerAux = aux.goidan_caller || {};
-      const callerUsr = $("gd-caller-user")?.value ?? state.snapshot?.profile?.goi_dan?.caller_username ?? "";
-      gdCallerSt.textContent = formatGdCallerStatusText(callerAux, callerUsr);
-      gdCallerSt.style.color = callerAux.ready ? "#4ade80" : "var(--muted)";
+    const gmCallerSt = $("gm-caller-status");
+    if (gmCallerSt) {
+      const callerAux = aux.goiman_caller || {};
+      const callerUsr = $("gm-caller-user")?.value ?? state.snapshot?.profile?.goi_man?.caller_username ?? "";
+      gmCallerSt.textContent = formatGmCallerStatusText(callerAux, callerUsr);
+      gmCallerSt.style.color = callerAux.ready ? "#4ade80" : "var(--muted)";
     }
-    const gdMapIdxSt = $("gd-map-index-status");
-    if (gdMapIdxSt) {
-      gdMapIdxSt.textContent = formatGdMapIndexStatusText(aux.goidan_map_index || {});
+    const gmMapIdxSt = $("gm-map-index-status");
+    if (gmMapIdxSt) {
+      gmMapIdxSt.textContent = formatGmMapIndexStatusText(aux.goiman_map_index || {});
     }
     if (typeof updateEnhanceAuxDom === "function") updateEnhanceAuxDom(aux);
   }
 
-  function formatGdMapIndexStatusText(idx) {
+  function formatGmMapIndexStatusText(idx) {
     const sid = Number(idx?.server_id || 0);
     if (!sid) return "Chỉ mục bản đồ: chưa kết nối";
     const active = Number(idx.active_chunks || 0);
@@ -858,7 +858,7 @@
     return `Chỉ mục S${sid}: chưa lập (tối đa ${total.toLocaleString("vi-VN")} ô)`;
   }
 
-  function formatGdCallerStatusText(callerAux, username) {
+  function formatGmCallerStatusText(callerAux, username) {
     const usr = String(callerAux?.username || username || "").trim();
     if (!usr) return "Chưa nhập tài khoản";
     if (callerAux?.reused_session) return "🔗 Đang dùng phiên sẵn có";
@@ -891,7 +891,7 @@
     bindBtn("btn-tgl-resmon", t.resource_monitor?.running, "⏹️ Dừng Tài Nguyên", "▶️ Tài Nguyên");
     bindBtn("btn-tgl-tp", t.thaophat?.running, "⏹️ Dừng Thảo Phạt", "▶️ Bắt đầu Thảo Phạt");
     bindBtn("btn-tgl-bm", t.binhman?.running, "⏹️ Dừng Bình Man", "▶️ Bắt đầu Bình Man");
-    bindBtn("btn-tgl-gd", t.goidan?.running, "⏹️ Dừng Gọi Man", "▶️ Bắt đầu Gọi Man");
+    bindBtn("btn-tgl-gm", t.goiman?.running, "⏹️ Dừng Gọi Man", "▶️ Bắt đầu Gọi Man");
     bindBtn("btn-tgl-nt", t.nienthu?.running, "⏹️ Dừng Niên Thú", "▶️ Bắt đầu Niên Thú");
     bindBtn("btn-tgl-craft", t.crafting?.running, "⏹️ Dừng Chế Tạo", "▶️ Chạy Chế Tạo");
     bindBtn("btn-tgl-army-upgrade", t.army_upgrade?.running, "⏹️ Dừng", "▶️ Bắt đầu");
@@ -1008,7 +1008,7 @@
       internal: renderInternalTab,
       thaophat: renderThaoPhatTab,
       binhman: renderBinhManTab,
-      goidan: renderGoiDanTab,
+      goiman: renderGoiManTab,
       overview: renderOverviewTab,
       battle: renderBattleTab,
       nienthu: renderNienThuTab,
@@ -2267,15 +2267,15 @@
   }
 
   // TAB 4: GỌI MAN & VONG LINH
-  function renderGoiDanTab(root) {
+  function renderGoiManTab(root) {
     const snap = state.snapshot;
-    const gd = snap.profile.goi_dan;
-    const callerAux = snap.aux?.goidan_caller || {};
-    const mapIndexAux = snap.aux?.goidan_map_index || {};
-    const scanFullMap = gd.scan_full_map !== false;
-    const draftPass = state.gdCallerPassByKey[state.currentKey] || "";
+    const gm = snap.profile.goi_man || {};
+    const callerAux = snap.aux?.goiman_caller || {};
+    const mapIndexAux = snap.aux?.goiman_map_index || {};
+    const scanFullMap = gm.scan_full_map !== false;
+    const draftPass = state.gmCallerPassByKey[state.currentKey] || "";
     const cities = snap.roster.cities?.length ? snap.roster.cities : (snap.roster.bases || []);
-    const cid = gd.city_id || cities[0]?.id || 0;
+    const cid = gm.city_id || cities[0]?.id || 0;
     const gens = (snap.roster.generals || []).filter((g) => g.city_id === cid && g.role === "vo");
     const manOpts = [{ id: 301, label: "301: Vong Linh (Bùa 268)" }, ...(state.meta?.man_targets || [])];
     const actOpts = state.meta?.attack_action_options || [];
@@ -2283,99 +2283,99 @@
     root.innerHTML = `
       <div class="card">
         <div class="form-row">
-          <label>Thành trì <select id="gd-city">${cities.map((c) => `<option value="${c.id}" ${c.id === cid ? "selected" : ""}>${esc(c.display_name)}</option>`).join("")}</select></label>
-          <label>Bán kính <input id="gd-rad" type="number" value="${esc(gd.radius)}" style="width:58px;" ${scanFullMap ? "disabled" : ""}/></label>
-          <label><input id="gd-full-map" type="checkbox" ${scanFullMap ? "checked" : ""}/> Quét toàn bản đồ</label>
-          <label>Chu kỳ <input id="gd-int" type="number" value="${esc(gd.interval)}" style="width:58px;"/>s</label>
-          <label>Chiêu <select id="gd-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(gd.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
-          <button id="btn-tgl-gd" class="btn-success btn-sm">▶️ Bắt đầu Gọi Man</button>
-          <button id="btn-gd-once" class="btn-sm">⚡ Chạy 1 Lượt</button>
+          <label>Thành trì <select id="gm-city">${cities.map((c) => `<option value="${c.id}" ${c.id === cid ? "selected" : ""}>${esc(c.display_name)}</option>`).join("")}</select></label>
+          <label>Bán kính <input id="gm-rad" type="number" value="${esc(gm.radius)}" style="width:58px;" ${scanFullMap ? "disabled" : ""}/></label>
+          <label><input id="gm-full-map" type="checkbox" ${scanFullMap ? "checked" : ""}/> Quét toàn bản đồ</label>
+          <label>Chu kỳ <input id="gm-int" type="number" value="${esc(gm.interval)}" style="width:58px;"/>s</label>
+          <label>Chiêu <select id="gm-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(gm.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+          <button id="btn-tgl-gm" class="btn-success btn-sm">▶️ Bắt đầu Gọi Man</button>
+          <button id="btn-gm-once" class="btn-sm">⚡ Chạy 1 Lượt</button>
         </div>
         <div class="form-row">
-          <label>Bộ <input id="gd-inf" class="input-troops" type="number" value="${esc(gd.target_infantry)}"/></label>
-          <label>Kỵ <input id="gd-cav" class="input-troops" type="number" value="${esc(gd.target_cavalry)}"/></label>
-          <label>Cung <input id="gd-arc" class="input-troops" type="number" value="${esc(gd.target_archers)}"/></label>
-          <button id="btn-gd-prov" class="btn-sm">⚔️ Biên chế ngay</button>
-          <label><input id="gd-rec" type="checkbox" ${gd.auto_recruit ? "checked" : ""}/> Bù lính</label>
-          <label><input id="gd-even-troops" type="checkbox" ${gd.even_troops ? "checked" : ""}/> San đều quân</label>
-          <label><input id="gd-mor" type="checkbox" ${gd.auto_morale ? "checked" : ""}/> Sĩ khí ≥</label>
-          <input id="gd-minm" type="number" value="${esc(gd.min_morale)}" style="width:55px;"/>
+          <label>Bộ <input id="gm-inf" class="input-troops" type="number" value="${esc(gm.target_infantry)}"/></label>
+          <label>Kỵ <input id="gm-cav" class="input-troops" type="number" value="${esc(gm.target_cavalry)}"/></label>
+          <label>Cung <input id="gm-arc" class="input-troops" type="number" value="${esc(gm.target_archers)}"/></label>
+          <button id="btn-gm-prov" class="btn-sm">⚔️ Biên chế ngay</button>
+          <label><input id="gm-rec" type="checkbox" ${gm.auto_recruit ? "checked" : ""}/> Bù lính</label>
+          <label><input id="gm-even-troops" type="checkbox" ${gm.even_troops ? "checked" : ""}/> San đều quân</label>
+          <label><input id="gm-mor" type="checkbox" ${gm.auto_morale ? "checked" : ""}/> Sĩ khí ≥</label>
+          <input id="gm-minm" type="number" value="${esc(gm.min_morale)}" style="width:55px;"/>
         </div>
         <div class="form-row">
-          <label><input id="gd-swap-tac" type="checkbox" ${gd.auto_swap_tactician ? "checked" : ""}/> Tự động đổi mưu sĩ</label>
-          <label>Thể lực MS tối thiểu (%) <input id="gd-min-tac-stam" type="number" min="0" max="100" value="${esc(gd.min_tactician_stamina ?? "30")}" style="width:58px;"/></label>
+          <label><input id="gm-swap-tac" type="checkbox" ${gm.auto_swap_tactician ? "checked" : ""}/> Tự động đổi mưu sĩ</label>
+          <label>Thể lực MS tối thiểu (%) <input id="gm-min-tac-stam" type="number" min="0" max="100" value="${esc(gm.min_tactician_stamina ?? "30")}" style="width:58px;"/></label>
         </div>
         <div class="form-row">
-          <label><input id="gd-caller-en" type="checkbox" ${gd.caller_enabled ? "checked" : ""}/> Tài khoản gọi hộ</label>
-          <label>TK <input id="gd-caller-user" type="text" value="${esc(gd.caller_username || "")}" placeholder="Username cùng server" style="width:130px;"/></label>
-          <label>MK <input id="gd-caller-pass" type="password" value="${esc(draftPass)}" placeholder="${callerAux.ready ? "(Đã lưu sẵn)" : "Mật khẩu acc phụ"}" style="width:125px;"/></label>
-          <label><input id="gd-caller-vault" type="checkbox" ${callerAux.has_vault_password ? "checked" : ""}/> Lưu Két</label>
-          <button id="btn-gd-caller-test" type="button" class="btn-sm">🔑 Kiểm tra</button>
-          <span id="gd-caller-status" style="font-size:12px;color:${callerAux.ready ? "#4ade80" : "var(--muted)"};">${esc(formatGdCallerStatusText(callerAux, gd.caller_username))}</span>
+          <label><input id="gm-caller-en" type="checkbox" ${gm.caller_enabled ? "checked" : ""}/> Tài khoản gọi hộ</label>
+          <label>TK <input id="gm-caller-user" type="text" value="${esc(gm.caller_username || "")}" placeholder="Username cùng server" style="width:130px;"/></label>
+          <label>MK <input id="gm-caller-pass" type="password" value="${esc(draftPass)}" placeholder="${callerAux.ready ? "(Đã lưu sẵn)" : "Mật khẩu acc phụ"}" style="width:125px;"/></label>
+          <label><input id="gm-caller-vault" type="checkbox" ${callerAux.has_vault_password ? "checked" : ""}/> Lưu Két</label>
+          <button id="btn-gm-caller-test" type="button" class="btn-sm">🔑 Kiểm tra</button>
+          <span id="gm-caller-status" style="font-size:12px;color:${callerAux.ready ? "#4ade80" : "var(--muted)"};">${esc(formatGmCallerStatusText(callerAux, gm.caller_username))}</span>
         </div>
         <div class="form-row">
-          <button id="btn-gd-reset-map" type="button" class="btn-sm">🔄 Quét lại bản đồ</button>
-          <span id="gd-map-index-status" style="font-size:12px;color:var(--muted);">${esc(formatGdMapIndexStatusText(mapIndexAux))}</span>
+          <button id="btn-gm-reset-map" type="button" class="btn-sm">🔄 Quét lại bản đồ</button>
+          <span id="gm-map-index-status" style="font-size:12px;color:var(--muted);">${esc(formatGmMapIndexStatusText(mapIndexAux))}</span>
         </div>
         <div class="form-row" style="margin-bottom:0;">
           <span style="color:var(--muted);">Mục tiêu:</span>
-          ${manOpts.map((m) => `<label style="font-size:12px;"><input type="checkbox" class="gd-mtype" value="${m.id}" ${(gd.target_types || [301]).includes(m.id) ? "checked" : ""}/> ${esc(m.label)}</label>`).join("")}
+          ${manOpts.map((m) => `<label style="font-size:12px;"><input type="checkbox" class="gm-mtype" value="${m.id}" ${(gm.target_types || [301]).includes(m.id) ? "checked" : ""}/> ${esc(m.label)}</label>`).join("")}
         </div>
       </div>
       <div class="card">
         <div class="card-title">
           <span>Võ tướng xuất kích</span>
           <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <button id="btn-gd-gen-all" class="btn-sm">✅ Chọn tất cả</button>
-            <button id="btn-gd-gen-none" class="btn-sm">❌ Bỏ chọn tất cả</button>
-            <span id="gd-gen-count-lbl" style="font-size:12px;color:var(--accent);">Đã chọn: ${(gd.generals || []).filter((id) => gens.some((g) => g.id === id)).length} tướng (${(() => { const n = (gd.generals || []).filter((id) => gens.some((g) => g.id === id)).length; return n > 0 ? Math.ceil(n / 3) : 0; })()} đợt xuất kích)</span>
+            <button id="btn-gm-gen-all" class="btn-sm">✅ Chọn tất cả</button>
+            <button id="btn-gm-gen-none" class="btn-sm">❌ Bỏ chọn tất cả</button>
+            <span id="gm-gen-count-lbl" style="font-size:12px;color:var(--accent);">Đã chọn: ${(gm.generals || []).filter((id) => gens.some((g) => g.id === id)).length} tướng (${(() => { const n = (gm.generals || []).filter((id) => gens.some((g) => g.id === id)).length; return n > 0 ? Math.ceil(n / 3) : 0; })()} đợt xuất kích)</span>
           </span>
         </div>
-        <div class="table-wrap">${renderGeneralSelectTable(gens, gd.generals, "gd-gen")}</div>
+        <div class="table-wrap">${renderGeneralSelectTable(gens, gm.generals, "gm-gen")}</div>
       </div>
       <div class="card">
-        <div class="card-title"><span>Nhật ký Gọi Man</span><button id="btn-clr-gd" class="btn-sm">🗑️ Xóa</button></div>
-        <div id="log-goidan" class="log-box">${esc((snap.logs.goidan || []).join("\n"))}</div>
+        <div class="card-title"><span>Nhật ký Gọi Man</span><button id="btn-clr-gm" class="btn-sm">🗑️ Xóa</button></div>
+        <div id="log-goiman" class="log-box">${esc((snap.logs.goiman || []).join("\n"))}</div>
       </div>`;
 
-    const syncGd = () => {
-      const types = [...root.querySelectorAll(".gd-mtype:checked")].map((x) => Number(x.value));
-      const gids = [...root.querySelectorAll(".gd-gen-chk:checked")].map((x) => Number(x.dataset.gid));
-      const lbl = $("gd-gen-count-lbl");
+    const syncGm = () => {
+      const types = [...root.querySelectorAll(".gm-mtype:checked")].map((x) => Number(x.value));
+      const gids = [...root.querySelectorAll(".gm-gen-chk:checked")].map((x) => Number(x.dataset.gid));
+      const lbl = $("gm-gen-count-lbl");
       if (lbl) lbl.textContent = `Đã chọn: ${gids.length} tướng (${gids.length > 0 ? Math.ceil(gids.length / 3) : 0} đợt xuất kích)`;
       scheduleProfileSave({
-        goi_dan: {
-          city_id: Number($("gd-city").value),
-          radius: $("gd-rad").value,
-          interval: $("gd-int").value,
-          action_combo_idx: Number($("gd-act").value),
-          target_infantry: $("gd-inf").value,
-          target_cavalry: $("gd-cav").value,
-          target_archers: $("gd-arc").value,
-          auto_recruit: $("gd-rec").checked,
-          auto_recover: $("gd-rec").checked,
-          even_troops: $("gd-even-troops").checked,
-          auto_morale: $("gd-mor").checked,
-          min_morale: $("gd-minm").value,
-          auto_swap_tactician: $("gd-swap-tac").checked,
-          min_tactician_stamina: $("gd-min-tac-stam").value,
-          caller_enabled: $("gd-caller-en").checked,
-          caller_username: ($("gd-caller-user").value || "").trim(),
-          scan_full_map: $("gd-full-map").checked,
+        goi_man: {
+          city_id: Number($("gm-city").value),
+          radius: $("gm-rad").value,
+          interval: $("gm-int").value,
+          action_combo_idx: Number($("gm-act").value),
+          target_infantry: $("gm-inf").value,
+          target_cavalry: $("gm-cav").value,
+          target_archers: $("gm-arc").value,
+          auto_recruit: $("gm-rec").checked,
+          auto_recover: $("gm-rec").checked,
+          even_troops: $("gm-even-troops").checked,
+          auto_morale: $("gm-mor").checked,
+          min_morale: $("gm-minm").value,
+          auto_swap_tactician: $("gm-swap-tac").checked,
+          min_tactician_stamina: $("gm-min-tac-stam").value,
+          caller_enabled: $("gm-caller-en").checked,
+          caller_username: ($("gm-caller-user").value || "").trim(),
+          scan_full_map: $("gm-full-map").checked,
           target_types: types.length ? types : [301],
           target_type: types[0] || 301,
-          generals: [...root.querySelectorAll(".gd-gen-chk:checked")].map((x) => Number(x.dataset.gid)),
+          generals: [...root.querySelectorAll(".gm-gen-chk:checked")].map((x) => Number(x.dataset.gid)),
         },
       });
     };
-    const syncGdCallerCredentials = async ({ sendVault = false } = {}) => {
-      const usr = ($("gd-caller-user")?.value || "").trim();
-      const pwd = $("gd-caller-pass")?.value || "";
-      state.gdCallerPassByKey[state.currentKey] = pwd;
-      const saveVault = !!$("gd-caller-vault")?.checked;
+    const syncGmCallerCredentials = async ({ sendVault = false } = {}) => {
+      const usr = ($("gm-caller-user")?.value || "").trim();
+      const pwd = $("gm-caller-pass")?.value || "";
+      state.gmCallerPassByKey[state.currentKey] = pwd;
+      const saveVault = !!$("gm-caller-vault")?.checked;
       if (!usr) return null;
       if (!pwd && !sendVault) return null;
-      const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/caller/credentials`, {
+      const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goiman/caller/credentials`, {
         method: "POST",
         body: {
           username: usr,
@@ -2384,21 +2384,21 @@
         },
       });
       if (res.caller && state.snapshot?.aux) {
-        state.snapshot.aux.goidan_caller = res.caller;
+        state.snapshot.aux.goiman_caller = res.caller;
         renderAuxDomOnly();
       }
       return res;
     };
-    $("gd-city").onchange = () => { syncGd(); renderActiveTab(); };
-    $("gd-full-map").onchange = () => {
-      $("gd-rad").disabled = $("gd-full-map").checked;
-      syncGd();
+    $("gm-city").onchange = () => { syncGm(); renderActiveTab(); };
+    $("gm-full-map").onchange = () => {
+      $("gm-rad").disabled = $("gm-full-map").checked;
+      syncGm();
     };
-    $("btn-gd-reset-map").onclick = async () => {
+    $("btn-gm-reset-map").onclick = async () => {
       try {
-        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/map-index/reset`, { method: "POST" });
+        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goiman/map-index/reset`, { method: "POST" });
         if (res.map_index && state.snapshot?.aux) {
-          state.snapshot.aux.goidan_map_index = res.map_index;
+          state.snapshot.aux.goiman_map_index = res.map_index;
           renderAuxDomOnly();
         }
         showToast("Đã đặt lại chỉ mục", "Lượt Gọi Man tới sẽ lập lại Chỉ Mục Bản Đồ Máy Chủ.", "success");
@@ -2406,26 +2406,26 @@
         showToast("Lỗi", e.message, "error");
       }
     };
-    ["gd-rad", "gd-int", "gd-act", "gd-inf", "gd-cav", "gd-arc", "gd-rec", "gd-even-troops", "gd-mor", "gd-minm", "gd-swap-tac", "gd-min-tac-stam", "gd-caller-en", "gd-caller-user"].forEach((id) => ($(id).onchange = syncGd));
-    $("gd-caller-pass").oninput = () => { state.gdCallerPassByKey[state.currentKey] = $("gd-caller-pass").value || ""; };
-    $("gd-caller-pass").onchange = () => {
-      syncGdCallerCredentials({ sendVault: !!$("gd-caller-vault")?.checked }).catch((e) => showToast("Lỗi", e.message, "error"));
+    ["gm-rad", "gm-int", "gm-act", "gm-inf", "gm-cav", "gm-arc", "gm-rec", "gm-even-troops", "gm-mor", "gm-minm", "gm-swap-tac", "gm-min-tac-stam", "gm-caller-en", "gm-caller-user"].forEach((id) => ($(id).onchange = syncGm));
+    $("gm-caller-pass").oninput = () => { state.gmCallerPassByKey[state.currentKey] = $("gm-caller-pass").value || ""; };
+    $("gm-caller-pass").onchange = () => {
+      syncGmCallerCredentials({ sendVault: !!$("gm-caller-vault")?.checked }).catch((e) => showToast("Lỗi", e.message, "error"));
     };
-    $("gd-caller-vault").onchange = () => {
-      syncGdCallerCredentials({ sendVault: true }).catch((e) => showToast("Lỗi", e.message, "error"));
+    $("gm-caller-vault").onchange = () => {
+      syncGmCallerCredentials({ sendVault: true }).catch((e) => showToast("Lỗi", e.message, "error"));
     };
-    $("btn-gd-caller-test").onclick = async () => {
-      const usr = ($("gd-caller-user").value || "").trim();
-      const pwd = $("gd-caller-pass").value || "";
-      const saveVault = !!$("gd-caller-vault").checked;
+    $("btn-gm-caller-test").onclick = async () => {
+      const usr = ($("gm-caller-user").value || "").trim();
+      const pwd = $("gm-caller-pass").value || "";
+      const saveVault = !!$("gm-caller-vault").checked;
       try {
         await saveProfileImmediate(state.snapshot.profile);
-        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/caller/test`, {
+        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goiman/caller/test`, {
           method: "POST",
           body: { username: usr, password: pwd, save_to_vault: saveVault ? true : null },
         });
         if (res.status && state.snapshot?.aux) {
-          state.snapshot.aux.goidan_caller = res.status;
+          state.snapshot.aux.goiman_caller = res.status;
           renderAuxDomOnly();
         }
         showToast("Thành công", res.reused_session ? `Đang dùng lại phiên '${res.username}'.` : `Đăng nhập '${res.username}' thành công!`, "success");
@@ -2433,36 +2433,36 @@
         showToast("Kiểm tra thất bại", e.message, "error");
       }
     };
-    $("btn-gd-gen-all").onclick = () => { root.querySelectorAll(".gd-gen-chk").forEach((c) => (c.checked = true)); syncGd(); };
-    $("btn-gd-gen-none").onclick = () => { root.querySelectorAll(".gd-gen-chk").forEach((c) => (c.checked = false)); syncGd(); };
-    root.querySelectorAll(".gd-mtype, .gd-gen-chk").forEach((c) => (c.onchange = syncGd));
-    $("btn-tgl-gd").onclick = async () => {
-      if (!state.snapshot?.summary?.tasks?.goidan?.running && $("gd-caller-en")?.checked && ($("gd-caller-pass")?.value || $("gd-caller-vault")?.checked)) {
+    $("btn-gm-gen-all").onclick = () => { root.querySelectorAll(".gm-gen-chk").forEach((c) => (c.checked = true)); syncGm(); };
+    $("btn-gm-gen-none").onclick = () => { root.querySelectorAll(".gm-gen-chk").forEach((c) => (c.checked = false)); syncGm(); };
+    root.querySelectorAll(".gm-mtype, .gm-gen-chk").forEach((c) => (c.onchange = syncGm));
+    $("btn-tgl-gm").onclick = async () => {
+      if (!state.snapshot?.summary?.tasks?.goiman?.running && $("gm-caller-en")?.checked && ($("gm-caller-pass")?.value || $("gm-caller-vault")?.checked)) {
         try {
-          await syncGdCallerCredentials({ sendVault: !!$("gd-caller-vault")?.checked });
+          await syncGmCallerCredentials({ sendVault: !!$("gm-caller-vault")?.checked });
         } catch (e) {
           showToast("Lỗi", e.message, "error");
           return;
         }
       }
-      await toggleTask("goidan");
+      await toggleTask("goiman");
     };
-    $("btn-gd-once").onclick = async () => {
+    $("btn-gm-once").onclick = async () => {
       try {
-        if ($("gd-caller-en")?.checked && ($("gd-caller-pass")?.value || $("gd-caller-vault")?.checked)) {
-          await syncGdCallerCredentials({ sendVault: !!$("gd-caller-vault")?.checked });
+        if ($("gm-caller-en")?.checked && ($("gm-caller-pass")?.value || $("gm-caller-vault")?.checked)) {
+          await syncGmCallerCredentials({ sendVault: !!$("gm-caller-vault")?.checked });
         }
         await saveProfileImmediate(state.snapshot.profile);
-        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/once`, { method: "POST" });
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goiman/once`, { method: "POST" });
       } catch (e) {
         showToast("Lỗi", e.message, "error");
       }
     };
-    $("btn-gd-prov").onclick = async () => {
+    $("btn-gm-prov").onclick = async () => {
       await saveProfileImmediate(state.snapshot.profile);
-      api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goidan/provision`, { method: "POST" }).catch((e) => showToast("Lỗi", e.message, "error"));
+      api(`/api/accounts/${encodeURIComponent(state.currentKey)}/tasks/goiman/provision`, { method: "POST" }).catch((e) => showToast("Lỗi", e.message, "error"));
     };
-    $("btn-clr-gd").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/logs/clear`, { method: "POST", body: { channel: "goidan" } });
+    $("btn-clr-gm").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/logs/clear`, { method: "POST", body: { channel: "goiman" } });
   }
 
   // TAB 5: TỔNG QUAN & QUÂN ĐỘI

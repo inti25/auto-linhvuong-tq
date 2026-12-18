@@ -10,8 +10,8 @@ Trước đây, chỉ phân hệ Thảo Phạt sở hữu cơ chế **Biên Ch�
 
 ## Quyết định
 
-- **Dịch vụ miền dùng chung, lưu trữ hồ sơ độc lập theo tab**: Trích xuất nghiệp vụ Biên Chế Quân Tự Động (trị thương, kiểm tra kho tân binh, chiêu mộ kèm An Dân khi thiếu nhân khẩu, biên chế phần thiếu hụt `target - current > 0` không tước quân dư, và Luyện Sĩ Khí) thành module dùng chung cho Thảo Phạt, Bình Man và Gọi Man; `ThaoPhatProfile`, `BinhManProfile` và `GoiDanProfile` lưu độc lập các trường định mức và sĩ khí riêng.
-- **Mặc định an toàn binh chủng `0 / 0 / 0`**: `BinhManProfile` và `GoiDanProfile` khởi tạo mặc định `Bộ MT = 0`, `Kỵ MT = 0`, `Cung MT = 0` (khi cả ba bằng `0`, hệ thống giữ nguyên biên chế hiện có của tướng và chỉ trị thương/giữ sĩ khí).
+- **Dịch vụ miền dùng chung, lưu trữ hồ sơ độc lập theo tab**: Trích xuất nghiệp vụ Biên Chế Quân Tự Động (trị thương, kiểm tra kho tân binh, chiêu mộ kèm An Dân khi thiếu nhân khẩu, biên chế phần thiếu hụt `target - current > 0` không tước quân dư, và Luyện Sĩ Khí) thành module dùng chung cho Thảo Phạt, Bình Man và Gọi Man; `ThaoPhatProfile`, `BinhManProfile` và `GoiManProfile` lưu độc lập các trường định mức và sĩ khí riêng.
+- **Mặc định an toàn binh chủng `0 / 0 / 0`**: `BinhManProfile` và `GoiManProfile` khởi tạo mặc định `Bộ MT = 0`, `Kỵ MT = 0`, `Cung MT = 0` (khi cả ba bằng `0`, hệ thống giữ nguyên biên chế hiện có của tướng và chỉ trị thương/giữ sĩ khí).
 - **Bất đối xứng Thành vs Doanh trại**:
   - **Tại Thành** (Gọi Man và Bình Man Chế độ 2): Trước mỗi lượt xuất kích khi Võ tướng xuất kích rảnh rỗi, tự động trị thương, chiêu mộ tân binh tại chỗ bù đủ Định Mức Biên Chế và Luyện Sĩ Khí.
   - **Tại Doanh trại** (Bình Man Chế độ 1): Ở mỗi lượt thường chỉ bù từ quân đồn trú sẵn có tại Doanh trại (không gọi chiêu mộ tại trại và không hồi thành khi thiếu nhẹ). Chỉ khi **bất kỳ Võ tướng xuất kích nào** rơi xuống dưới **Ngưỡng An Toàn (%)** (xét cả tỷ lệ quân số trên `Tổng MT` và tỷ lệ thể lực) mới rút **đồng bộ toàn bộ đội Võ tướng xuất kích** về Thành mẹ để trị thương, chiêu mộ, biên chế đủ định mức, Luyện Sĩ Khí rồi điều ngược ra Doanh trại.

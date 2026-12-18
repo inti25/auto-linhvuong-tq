@@ -37,10 +37,10 @@ Nếu thực hiện cân bằng bằng cách rút quân thừa về kho qua `OPT
      `Trị thương (OPT.ashx?id=31)` → **San Đều Quân (`OPT.ashx?id=39`)** → `Biên Chế Quân Tự Động (OPT.ashx?id=6 / id=41)` → `Luyện Sĩ Khí (OPT.ashx?id=47)`.
    - Kết quả quân số cập nhật trong bộ nhớ (`current_armies`) từ `balance_troops()` phải được truyền thẳng sang `adjust_troops()`, tính toán nhu cầu tân binh, hồi quân Thành mẹ và kiểm tra **Ngưỡng An Toàn** để tránh dùng dữ liệu roster cũ gây chiêu mộ/biên chế dư thừa.
    - Khi có ít nhất một lượt chuyển quân xảy ra (`troops_balanced == True`), `MoraleTrainer` bắt buộc làm mới sĩ khí từ máy chủ (`refresh_from_server=True`).
-   - Cổng `needs_army_prep` trong `BinhMan.run_once()` và `GoiDan.run_once()` bao gồm cả `even_troops`, đảm bảo San Đều Quân vẫn hoạt động ngay cả khi **Định Mức Biên Chế** đặt `0 / 0 / 0` hoặc tắt tự động bổ sung lính.
+   - Cổng `needs_army_prep` trong `BinhMan.run_once()` và `GoiMan.run_once()` bao gồm cả `even_troops`, đảm bảo San Đều Quân vẫn hoạt động ngay cả khi **Định Mức Biên Chế** đặt `0 / 0 / 0` hoặc tắt tự động bổ sung lính.
 
 5. **Lưu trữ & đồng bộ Desktop / Web Dashboard (ADR-0042)**:
-   - Thêm tùy chọn `even_troops: bool = False` (mặc định tắt) vào `GoiDanProfile`, `BaseBinhManConfig` (cấu hình riêng từng Căn Cứ), và `BinhManProfile`.
+   - Thêm tùy chọn `even_troops: bool = False` (mặc định tắt) vào `GoiManProfile`, `BaseBinhManConfig` (cấu hình riêng từng Căn Cứ), và `BinhManProfile`.
    - Áp dụng đồng nhất trong cả vòng lặp tự động (`run_once()` / `recover_*`) lẫn nút thao tác thủ công `⚔️ Biên chế ngay` và `⚔️ Biên chế TẤT CẢ căn cứ` trên Desktop Tkinter và Web Dashboard.
 
 ## Hệ quả

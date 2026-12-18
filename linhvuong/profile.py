@@ -221,7 +221,7 @@ class ThaoPhatProfile:
 
 
 @dataclass
-class GoiDanProfile:
+class GoiManProfile:
     city_id: Optional[int] = None
     mode_idx: int = 0
     radius: str = "5"
@@ -246,7 +246,7 @@ class GoiDanProfile:
     scan_full_map: bool = True
 
     @classmethod
-    def from_dict(cls, data: dict) -> "GoiDanProfile":
+    def from_dict(cls, data: dict) -> "GoiManProfile":
         if not isinstance(data, dict):
             return cls()
         raw_types = data.get("target_types")
@@ -294,9 +294,6 @@ class GoiDanProfile:
             caller_username=str(data.get("caller_username", "") or "").strip(),
             scan_full_map=bool(data.get("scan_full_map", True)),
         )
-
-
-GoiManProfile = GoiDanProfile
 
 
 @dataclass
@@ -1132,7 +1129,7 @@ class Profile:
     research: ResearchProfile = field(default_factory=ResearchProfile)
     resource: ResourceProfile = field(default_factory=ResourceProfile)
     thao_phat: ThaoPhatProfile = field(default_factory=ThaoPhatProfile)
-    goi_dan: GoiDanProfile = field(default_factory=GoiDanProfile)
+    goi_man: GoiManProfile = field(default_factory=GoiManProfile)
     binh_man: BinhManProfile = field(default_factory=BinhManProfile)
     logistics: LogisticsProfile = field(default_factory=LogisticsProfile)
     ditrai: DiTraiProfile = field(default_factory=DiTraiProfile)
@@ -1306,7 +1303,7 @@ class Profile:
         for attr_name, section in (
             ("research.city_id", self.research),
             ("thao_phat.city_id", self.thao_phat),
-            ("goi_dan.city_id", self.goi_dan),
+            ("goi_man.city_id", self.goi_man),
         ):
             cur_val = section.city_id
             if cur_val is not None and cur_val not in valid_city_ids:
@@ -1376,13 +1373,17 @@ class Profile:
 
         craft_raw = data.get("crafting") or data.get("weapon_crafting") or {}
 
+        goi_man_raw = data.get("goi_man")
+        if goi_man_raw is None:
+            goi_man_raw = data.get("goi_dan", {})
+
         return cls(
             version=int(data.get("version", 1)),
             building=BuildingProfile.from_dict(bld_raw),
             research=ResearchProfile.from_dict(res_raw),
             resource=ResourceProfile.from_dict(data.get("resource", {})),
             thao_phat=ThaoPhatProfile.from_dict(data.get("thao_phat", {})),
-            goi_dan=GoiDanProfile.from_dict(data.get("goi_man") or data.get("goi_dan", {})),
+            goi_man=GoiManProfile.from_dict(goi_man_raw),
             binh_man=BinhManProfile.from_dict(data.get("binh_man", {})),
             logistics=LogisticsProfile.from_dict(data.get("logistics", {})),
             ditrai=DiTraiProfile.from_dict(data.get("ditrai", {})),

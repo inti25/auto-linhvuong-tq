@@ -790,7 +790,7 @@ def test_track_battle_boss_alert_format_and_deduplication():
     report = ctrl.track_battle(
         battle_id=9999,
         on_log=single_notify,
-        on_boss_alert=single_notify,  # cả 2 cùng trỏ tới 1 hàm như trong BinhMan / GoiDan
+        on_boss_alert=single_notify,  # cả 2 cùng trỏ tới 1 hàm như trong BinhMan / GoiMan
         leave_boss_last=True,
         sleep_fn=lambda s: None,
     )

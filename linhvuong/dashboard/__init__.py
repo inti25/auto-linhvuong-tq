@@ -4,7 +4,7 @@ Tích hợp 7 Tab toàn diện (ADR-0021 / codebase-design):
 - Tab 1: 🏛️ Nội Chính & Nghiên Cứu (Xây Dựng, Kỹ Thuật Đại Học, Tài Nguyên, Phụ Trợ, Di Trại).
 - Tab 2: ⚔️ Thảo Phạt Tự Động (8 chiến dịch dã ngoại, 5 tướng, vi điều khiển Boss slot 19).
 - Tab 3: 🏕️ Bình Man Đa Căn Cứ (Quét Man, dời Trại từng bước, Ngưỡng An Toàn).
-- Tab 4: 🧛 Gọi Dân & Vong Linh (Dân thường type=63 & Vong Linh type=33/bùa 268, tự hồi phục).
+- Tab 4: 🧛 Gọi Man & Vong Linh (Man Thường type=63 & Vong Linh type=33/bùa 268, tự hồi phục).
 - Tab 5: 🏰 Tổng quan & Quân đội (Roster, Thành trì, Tướng lĩnh, Luyện Sĩ Khí, Chế Tạo Quân Giới).
 - Tab 6: ⚔️ Chiến Trường & Mưu Lược.
 - Tab 7: 🧧 Sự kiện Niên Thú.
@@ -52,7 +52,7 @@ from ..roster import Army, City, General, Roster, fetch_roster, preserve_stale_a
 from ..tasks.base import CaptchaRequired
 from ..tasks.building import BuildingPlan, BuildingTask
 from ..tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
-from ..tasks.goi_dan import DestTileRotator
+from ..tasks.goi_man import DestTileRotator
 from ..tasks.logistics import ArmyTransferOrder, LogisticsTask
 from ..tasks.morale import MoraleTrainer
 from ..tasks.thao_phat import ThaoPhatAutoRunner, ThaoPhatExecutor
@@ -63,7 +63,7 @@ from .crafting import CraftingMixin
 from .ditrai import DiTraiMixin
 from .enhance import EnhanceMixin
 from .equip_dialog import EquipDialogMixin
-from .goidan import GoiDanMixin
+from .goiman import GoiManMixin
 from .internal_aux import InternalAuxMixin
 from .nien_thu import NienThuMixin
 from .overview import OverviewMixin
@@ -73,7 +73,7 @@ from .runners import (
     BaseTaskRunner,
     BinhManAutoRunner,
     BuildingAutoRunner,
-    GoiDanAutoRunner,
+    GoiManAutoRunner,
     ResearchAutoRunner,
 )
 from .shared import (
@@ -116,7 +116,7 @@ class Dashboard(
     InternalAuxMixin,
     ResearchMixin,
     ThaoPhatMixin,
-    GoiDanMixin,
+    GoiManMixin,
     BinhManMixin,
     DiTraiMixin,
     BattleMixin,
@@ -230,8 +230,8 @@ class Dashboard(
         self._pending_nt_generals: Optional[set[int]] = None
         self._tp_running = False
         self._tp_runner = None
-        self._gd_runner = None
-        self._goidan_dest_rotator = DestTileRotator()
+        self._gm_runner = None
+        self._goiman_dest_rotator = DestTileRotator()
         self._bm_runner = None
         self._ditrai_runner = None
         self._ditrai_stop_event = threading.Event()
@@ -247,8 +247,8 @@ class Dashboard(
         self._selected_building_cities: set[int] = set()
         self._selected_resource_cities: set[int] = set()
         self._research_city_id: Optional[int] = None
-        self._pending_gd_city_id: Optional[int] = None
-        self._pending_gd_generals: Optional[set[int]] = None
+        self._pending_gm_city_id: Optional[int] = None
+        self._pending_gm_generals: Optional[set[int]] = None
         self._pending_bm_generals: Optional[set[int]] = None
         self._current_bm_base_id: Optional[int] = None
         self.bm_base_configs: dict[int, BaseBinhManConfig] = {}
@@ -566,7 +566,7 @@ class Dashboard(
         # Tab 4: Gọi Man & Vong Linh
         t4 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t4, text="🧛 Vong Linh / Gọi Man")
-        self._build_goidan_tab(t4)
+        self._build_goiman_tab(t4)
 
         # Tab 5: Tổng quan & Quân đội
         t5 = tk.Frame(self.notebook, bg=BG)
@@ -722,7 +722,7 @@ class Dashboard(
             line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
             for attr in (
                 "tp_log_text",
-                "gd_log_text",
+                "gm_log_text",
                 "bm_log_text",
                 "dt_log_text",
                 "bld_log_text",
@@ -1104,7 +1104,7 @@ class Dashboard(
         city_items = [c.display_name for c in roster.cities]
         camps_items = [c.display_name for c in roster.camps] if roster.camps else all_base_items
 
-        for combo in (self.bld_city_combo, self.res_city_combo, self.bm_parent_city_combo, self.gd_city_combo, self.chest_city_combo):
+        for combo in (self.bld_city_combo, self.res_city_combo, self.bm_parent_city_combo, self.gm_city_combo, self.chest_city_combo):
             combo["values"] = city_items
             if city_items and (not combo.get() or combo.get() not in city_items):
                 combo.current(0)
@@ -1212,13 +1212,13 @@ class Dashboard(
 
         if city_items:
             self._fetch_city_buildings()
-            gd_cid = getattr(self, "_pending_gd_city_id", None)
-            if gd_cid is not None and hasattr(self, "gd_city_combo") and roster.cities:
+            gm_cid = getattr(self, "_pending_gm_city_id", None)
+            if gm_cid is not None and hasattr(self, "gm_city_combo") and roster.cities:
                 for idx, c in enumerate(roster.cities):
-                    if c.id == gd_cid:
-                        self.gd_city_combo.current(idx)
+                    if c.id == gm_cid:
+                        self.gm_city_combo.current(idx)
                         break
-            self._on_gd_city_selected()
+            self._on_gm_city_selected()
 
         if hasattr(self, "_on_tac_roster_updated"):
             self._on_tac_roster_updated()
@@ -1278,7 +1278,7 @@ class Dashboard(
                 self.after_cancel(self._training_countdown_after_id)
         except Exception:
             pass
-        for name in ("_tp_runner", "_gd_runner", "_bm_runner", "_bld_runner", "_res_runner"):
+        for name in ("_tp_runner", "_gm_runner", "_bm_runner", "_bld_runner", "_res_runner"):
             runner = getattr(self, name, None)
             try:
                 if runner is not None and hasattr(runner, "stop"):

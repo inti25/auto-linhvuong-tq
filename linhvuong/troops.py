@@ -2,7 +2,7 @@
 
 Trích xuất logic miền tập trung từ Thảo Phạt, phục vụ dùng chung cho:
 - Thảo Phạt (ThaoPhatExecutor)
-- Gọi Man (GoiDan / GoiMan)
+- Gọi Man (GoiMan)
 - Bình Man (BinhMan)
 - Giao diện Dashboard (Biên chế tức thời)
 """

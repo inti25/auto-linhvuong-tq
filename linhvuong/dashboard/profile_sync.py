@@ -124,20 +124,20 @@ class ProfileSyncMixin:
             "tp_min_morale_var",
             "tp_interval_var",
             # Gọi man / Vong linh
-            "gd_radius_var",
-            "gd_interval_var",
-            "gd_target_inf_var",
-            "gd_target_cav_var",
-            "gd_target_arc_var",
-            "gd_auto_recruit_var",
-            "gd_even_troops_var",
-            "gd_auto_morale_var",
-            "gd_min_morale_var",
-            "gd_auto_swap_tactician_var",
-            "gd_min_tactician_stamina_var",
-            "gd_action_mode_var",
-            "gd_caller_enabled_var",
-            "gd_caller_user_var",
+            "gm_radius_var",
+            "gm_interval_var",
+            "gm_target_inf_var",
+            "gm_target_cav_var",
+            "gm_target_arc_var",
+            "gm_auto_recruit_var",
+            "gm_even_troops_var",
+            "gm_auto_morale_var",
+            "gm_min_morale_var",
+            "gm_auto_swap_tactician_var",
+            "gm_min_tactician_stamina_var",
+            "gm_action_mode_var",
+            "gm_caller_enabled_var",
+            "gm_caller_user_var",
             # Bình man
             "bm_mode_var",
             "bm_interval_var",
@@ -201,8 +201,8 @@ class ProfileSyncMixin:
             "res_tn_box_combo",
             "tp_city_combo",
             "tp_mission_combo",
-            "gd_city_combo",
-            "gd_action_mode_combo",
+            "gm_city_combo",
+            "gm_action_mode_combo",
             "bm_city_combo",
             "bm_parent_city_combo",
             "bm_action_mode_combo",
@@ -219,15 +219,15 @@ class ProfileSyncMixin:
             if combo is not None and hasattr(combo, "bind"):
                 combo.bind("<<ComboboxSelected>>", self._schedule_auto_save, add="+")
 
-        if hasattr(self, "gd_target_dropdown") and self.gd_target_dropdown is not None:
-            orig_gd_cmd = self.gd_target_dropdown.command
+        if hasattr(self, "gm_target_dropdown") and self.gm_target_dropdown is not None:
+            orig_gm_cmd = self.gm_target_dropdown.command
 
-            def _gd_dd_cmd(sel, _orig=orig_gd_cmd):
+            def _gm_dd_cmd(sel, _orig=orig_gm_cmd):
                 if _orig:
                     _orig(sel)
                 self._schedule_auto_save()
 
-            self.gd_target_dropdown.command = _gd_dd_cmd
+            self.gm_target_dropdown.command = _gm_dd_cmd
 
         if hasattr(self, "bm_mantypes_dropdown") and self.bm_mantypes_dropdown is not None:
             orig_bm_cmd = self.bm_mantypes_dropdown.command
@@ -264,7 +264,7 @@ class ProfileSyncMixin:
             "research": self._collect_research_profile_dict(),
             "resource": self._collect_resource_profile_dict(),
             "thao_phat": self._collect_thao_phat_profile_dict(),
-            "goi_dan": self._collect_goi_dan_profile_dict(),
+            "goi_man": self._collect_goi_man_profile_dict(),
             "binh_man": self._collect_binh_man_profile_dict(),
             "logistics": self._collect_logistics_profile_dict(),
             "ditrai": self._collect_ditrai_profile_dict(),
@@ -302,9 +302,12 @@ class ProfileSyncMixin:
             self._apply_thao_phat_profile_dict(data["thao_phat"])
             loaded_sections.append("Thảo Phạt")
 
-        # 4. Gọi Dân & Vong Linh
-        if "goi_dan" in data and isinstance(data["goi_dan"], dict):
-            self._apply_goi_dan_profile_dict(data["goi_dan"])
+        # 4. Gọi Man & Vong Linh
+        goi_man_raw = data.get("goi_man")
+        if goi_man_raw is None:
+            goi_man_raw = data.get("goi_dan")
+        if isinstance(goi_man_raw, dict):
+            self._apply_goi_man_profile_dict(goi_man_raw)
             loaded_sections.append("Gọi Man")
 
         # 5. Bình Man

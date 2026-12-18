@@ -82,7 +82,7 @@ def test_dashboard_loaded_populates_camps_and_filters_martial_generals():
 
         # Comboboxes nhận căn cứ
         assert len(dash.tp_city_combo["values"]) == 3
-        assert len(dash.gd_city_combo["values"]) == 2  # Chỉ gọi dân ở Thành kiên cố
+        assert len(dash.gm_city_combo["values"]) == 2  # Chỉ gọi man ở Thành kiên cố
         assert len(dash.bm_parent_city_combo["values"]) == 2  # Căn cứ xuất phát (Thành cha)
         assert len(dash.bm_city_combo["values"]) == 1  # Doanh trại cần di dời
         assert len(dash.bld_city_combo["values"]) == 2  # Chỉ xây ở Thành kiên cố
@@ -231,7 +231,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash._set_res_target_lvl_all()
 
         dash.tp_min_army_var.set("7500")
-        dash.gd_radius_var.set("9")
+        dash.gm_radius_var.set("9")
 
         dash.bld_open_box_var.set(True)
         dash.bld_box_combo.current(1)
@@ -256,7 +256,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash.bld_box_fallback_var.set(True)
         dash.res_art_var.set(False)
         dash.tp_min_army_var.set("1000")
-        dash.gd_radius_var.set("3")
+        dash.gm_radius_var.set("3")
 
         # Nạp lại hồ sơ
         ok, msg = dash._load_unified_profile(prof_file)
@@ -281,7 +281,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
             assert int(dash.res_tree.item(iid, "values")[2]) == 18
 
         assert dash.tp_min_army_var.get() == "7500"
-        assert dash.gd_radius_var.get() == "9"
+        assert dash.gm_radius_var.get() == "9"
     finally:
         dash.destroy()
 
@@ -573,14 +573,14 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
     try:
         # 1. Kiểm tra giá trị mặc định của 5 biến interval
         assert dash.tp_interval_var.get() == "10"
-        assert dash.gd_interval_var.get() == "10"
+        assert dash.gm_interval_var.get() == "10"
         assert dash.bm_interval_var.get() == "15"
         assert dash.bld_interval_var.get() == "20"
         assert dash.res_interval_var.get() == "30"
 
         # 2. Thay đổi giá trị tùy chỉnh
         dash.tp_interval_var.set("8")
-        dash.gd_interval_var.set("12")
+        dash.gm_interval_var.set("12")
         dash.bm_interval_var.set("25")
         dash.bld_interval_var.set("18")
         dash.res_interval_var.set("45")
@@ -588,7 +588,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         # 3. Thu thập và kiểm tra profile dictionary
         profile = dash._collect_unified_profile()
         assert profile["thao_phat"]["interval"] == "8"
-        assert profile["goi_dan"]["interval"] == "12"
+        assert profile["goi_man"]["interval"] == "12"
         assert profile["binh_man"]["interval"] == "25"
         assert profile["building"]["interval"] == "18"
         assert profile["research"]["interval"] == "45"
@@ -599,7 +599,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         assert saved.exists()
 
         dash.tp_interval_var.set("10")
-        dash.gd_interval_var.set("10")
+        dash.gm_interval_var.set("10")
         dash.bm_interval_var.set("15")
         dash.bld_interval_var.set("20")
         dash.res_interval_var.set("30")
@@ -608,7 +608,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         ok, msg = dash._load_unified_profile(prof_file)
         assert ok is True
         assert dash.tp_interval_var.get() == "8"
-        assert dash.gd_interval_var.get() == "12"
+        assert dash.gm_interval_var.get() == "12"
         assert dash.bm_interval_var.get() == "25"
         assert dash.bld_interval_var.get() == "18"
         assert dash.res_interval_var.get() == "45"
@@ -1916,18 +1916,18 @@ def test_dashboard_goi_man_target_level_options():
     dash = safe_dashboard()
     try:
         # Kiểm tra danh sách 11 cấp độ (1..10 + Vong Linh)
-        assert len(dash.gd_target_options) == 11
-        assert dash.gd_target_options[0] == (301, "Vong Linh (ID 301)")
-        assert dash.gd_target_options[7] == (7, "Cấp 7 - Hung Nô")
-        assert dash.gd_target_options[10] == (10, "Cấp 10 - Hổ Báo Kỵ")
+        assert len(dash.gm_target_options) == 11
+        assert dash.gm_target_options[0] == (301, "Vong Linh (ID 301)")
+        assert dash.gm_target_options[7] == (7, "Cấp 7 - Hung Nô")
+        assert dash.gm_target_options[10] == (10, "Cấp 10 - Hổ Báo Kỵ")
 
         # Chọn Cấp 7 - Hung Nô (index 7)
-        dash.gd_mode_combo.current(7)
-        assert dash._get_gd_target_type() == 7
+        dash.gm_mode_combo.current(7)
+        assert dash._get_gm_target_type() == 7
 
         # Chọn Vong Linh (index 0)
-        dash.gd_mode_combo.current(0)
-        assert dash._get_gd_target_type() == 301
+        dash.gm_mode_combo.current(0)
+        assert dash._get_gm_target_type() == 301
     finally:
         dash.destroy()
 
@@ -1936,16 +1936,16 @@ def test_dashboard_multiselect_dropdown_sync():
     dash = safe_dashboard()
     try:
         # 1. Gọi Man MultiSelect
-        assert hasattr(dash, "gd_target_dropdown")
-        dash.gd_target_dropdown.set_selected([7, 8, 301])
-        selected_gd = set(dash.gd_target_dropdown.get_selected())
-        assert selected_gd == {7, 8, 301}
+        assert hasattr(dash, "gm_target_dropdown")
+        dash.gm_target_dropdown.set_selected([7, 8, 301])
+        selected_gm = set(dash.gm_target_dropdown.get_selected())
+        assert selected_gm == {7, 8, 301}
 
-        dash.gd_target_dropdown.deselect_all()
-        assert dash.gd_target_dropdown.get_selected() == []
+        dash.gm_target_dropdown.deselect_all()
+        assert dash.gm_target_dropdown.get_selected() == []
 
-        dash.gd_target_dropdown.select_all()
-        assert len(dash.gd_target_dropdown.get_selected()) == 11
+        dash.gm_target_dropdown.select_all()
+        assert len(dash.gm_target_dropdown.get_selected()) == 11
 
         # 2. Bình Man MultiSelect
         assert hasattr(dash, "bm_mantypes_dropdown")
@@ -1955,21 +1955,21 @@ def test_dashboard_multiselect_dropdown_sync():
 
         # 3. Profile collect & apply sync
         profile = dash._collect_unified_profile()
-        assert profile["goi_dan"]["target_types"] == [val for val, _ in dash.gd_target_options]
+        assert profile["goi_man"]["target_types"] == [val for val, _ in dash.gm_target_options]
         assert profile["binh_man"]["target_types"] == [7, 8, 9, 10]
 
         # Thay đổi dữ liệu và nạp lại
         dash._apply_unified_profile({
-            "goi_dan": {"target_types": [7, 8]},
+            "goi_man": {"target_types": [7, 8]},
             "binh_man": {"target_types": [5, 6, 7]},
         })
-        assert set(dash.gd_target_dropdown.get_selected()) == {7, 8}
+        assert set(dash.gm_target_dropdown.get_selected()) == {7, 8}
         assert set(dash.bm_mantypes_dropdown.get_selected()) == {5, 6, 7}
     finally:
         dash.destroy()
 
 
-def test_dashboard_goidan_general_selection_and_task_creation():
+def test_dashboard_goiman_general_selection_and_task_creation():
     dash = safe_dashboard()
     try:
         c1 = City(id=101, name="ThanhChinh", type="Thành", pos_x=100, pos_y=200, level=20)
@@ -1983,35 +1983,35 @@ def test_dashboard_goidan_general_selection_and_task_creation():
         r = Roster(cities=[c1], camps=[], _generals={101: gens})
         dash._loaded(r)
 
-        # 1. gd_gen_tree checks
-        assert hasattr(dash, "gd_gen_tree")
-        children = dash.gd_gen_tree.get_children()
+        # 1. gm_gen_tree checks
+        assert hasattr(dash, "gm_gen_tree")
+        children = dash.gm_gen_tree.get_children()
         # Chỉ có 4 võ tướng xuất hiện, văn quan 1005 bị loại
         assert len(children) == 4
         # Mặc định chọn 3 tướng đầu tiên
-        assert dash.gd_gen_tree.item("1001", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1002", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1003", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1004", "values")[0] == "☐"
+        assert dash.gm_gen_tree.item("1001", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1002", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1003", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1004", "values")[0] == "☐"
 
         # 2. Deselect all & Select all
-        dash._deselect_all_gd_gens()
+        dash._deselect_all_gm_gens()
         for iid in children:
-            assert dash.gd_gen_tree.item(iid, "values")[0] == "☐"
+            assert dash.gm_gen_tree.item(iid, "values")[0] == "☐"
 
-        dash._select_all_gd_gens()
+        dash._select_all_gm_gens()
         for iid in children:
-            assert dash.gd_gen_tree.item(iid, "values")[0] == "☑"
+            assert dash.gm_gen_tree.item(iid, "values")[0] == "☑"
 
         # 3. Task creation with selected generals
-        task = dash._create_goidan_task()
+        task = dash._create_goiman_task()
         assert task is not None
         assert task.generals == [1001, 1002, 1003, 1004]
 
         # 4. Khi không chọn tướng nào, task không được tạo
-        dash._deselect_all_gd_gens()
+        dash._deselect_all_gm_gens()
         with patch("tkinter.messagebox.showwarning") as mock_warn:
-            task_empty = dash._create_goidan_task()
+            task_empty = dash._create_goiman_task()
             assert task_empty is None
             assert mock_warn.called
     finally:
@@ -2088,22 +2088,22 @@ def test_dashboard_profile_sync_generals_selection():
         dash._loaded(r)
 
         # Chỉ chọn tướng 3002 ở Gọi Man
-        dash._deselect_all_gd_gens()
-        vals = list(dash.gd_gen_tree.item("3002", "values"))
+        dash._deselect_all_gm_gens()
+        vals = list(dash.gm_gen_tree.item("3002", "values"))
         vals[0] = "☑"
-        dash.gd_gen_tree.item("3002", values=vals)
+        dash.gm_gen_tree.item("3002", values=vals)
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_dan"]["generals"] == [3002]
+        assert prof["goi_man"]["generals"] == [3002]
 
         # Apply profile chỉ định chọn 3001 và 3003
         dash._apply_unified_profile({
-            "goi_dan": {"generals": [3001, 3003]},
+            "goi_man": {"generals": [3001, 3003]},
             "binh_man": {"generals": [3002]},
         })
-        assert dash.gd_gen_tree.item("3001", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("3002", "values")[0] == "☐"
-        assert dash.gd_gen_tree.item("3003", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("3001", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("3002", "values")[0] == "☐"
+        assert dash.gm_gen_tree.item("3003", "values")[0] == "☑"
     finally:
         dash.destroy()
 
@@ -2124,16 +2124,16 @@ def test_dashboard_gen_count_label_displays_and_updates():
         dash._loaded(r)
 
         # 1. Gọi Man: Mặc định chọn 3 tướng đầu tiên -> 1 đợt xuất kích
-        assert hasattr(dash, "gd_gen_count_lbl")
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 3 tướng (1 đợt xuất kích)"
+        assert hasattr(dash, "gm_gen_count_lbl")
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 3 tướng (1 đợt xuất kích)"
 
         # Bỏ chọn tất cả Gọi Man -> 0 tướng, 0 đợt
-        dash._deselect_all_gd_gens()
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 0 tướng (0 đợt xuất kích)"
+        dash._deselect_all_gm_gens()
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 0 tướng (0 đợt xuất kích)"
 
         # Chọn tất cả Gọi Man (5 tướng) -> 2 đợt xuất kích
-        dash._select_all_gd_gens()
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 5 tướng (2 đợt xuất kích)"
+        dash._select_all_gm_gens()
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 5 tướng (2 đợt xuất kích)"
 
         # 2. Bình Man: Mặc định chọn tất cả tướng võ trong căn cứ (5 tướng) -> 2 đợt xuất kích
         assert hasattr(dash, "bm_gen_count_lbl")
@@ -2146,24 +2146,24 @@ def test_dashboard_gen_count_label_displays_and_updates():
         dash.destroy()
 
 
-def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_sync(tmp_path):
+def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_sync(tmp_path):
     dash = safe_dashboard()
     try:
         # 1. Kiểm tra tồn tại và giá trị mặc định (0 / 0 / 0) của Gọi Man
-        assert hasattr(dash, "gd_target_inf_var")
-        assert hasattr(dash, "gd_target_cav_var")
-        assert hasattr(dash, "gd_target_arc_var")
-        assert hasattr(dash, "gd_auto_recruit_var")
-        assert hasattr(dash, "gd_auto_morale_var")
-        assert hasattr(dash, "gd_min_morale_var")
-        assert hasattr(dash, "gd_adjust_troops_btn")
+        assert hasattr(dash, "gm_target_inf_var")
+        assert hasattr(dash, "gm_target_cav_var")
+        assert hasattr(dash, "gm_target_arc_var")
+        assert hasattr(dash, "gm_auto_recruit_var")
+        assert hasattr(dash, "gm_auto_morale_var")
+        assert hasattr(dash, "gm_min_morale_var")
+        assert hasattr(dash, "gm_adjust_troops_btn")
 
-        assert dash.gd_target_inf_var.get() == "0"
-        assert dash.gd_target_cav_var.get() == "0"
-        assert dash.gd_target_arc_var.get() == "0"
-        assert dash.gd_auto_recruit_var.get() is True
-        assert dash.gd_auto_morale_var.get() is True
-        assert dash.gd_min_morale_var.get() == "95"
+        assert dash.gm_target_inf_var.get() == "0"
+        assert dash.gm_target_cav_var.get() == "0"
+        assert dash.gm_target_arc_var.get() == "0"
+        assert dash.gm_auto_recruit_var.get() is True
+        assert dash.gm_auto_morale_var.get() is True
+        assert dash.gm_min_morale_var.get() == "95"
 
         # 2. Kiểm tra tồn tại và giá trị mặc định (0 / 0 / 0) của Bình Man
         assert hasattr(dash, "bm_target_inf_var")
@@ -2182,12 +2182,12 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         assert dash.bm_min_morale_var.get() == "95"
 
         # 3. Thay đổi giá trị và kiểm tra _collect_unified_profile
-        dash.gd_target_inf_var.set("2000")
-        dash.gd_target_cav_var.set("3000")
-        dash.gd_target_arc_var.set("1000")
-        dash.gd_auto_recruit_var.set(False)
-        dash.gd_auto_morale_var.set(True)
-        dash.gd_min_morale_var.set("90")
+        dash.gm_target_inf_var.set("2000")
+        dash.gm_target_cav_var.set("3000")
+        dash.gm_target_arc_var.set("1000")
+        dash.gm_auto_recruit_var.set(False)
+        dash.gm_auto_morale_var.set(True)
+        dash.gm_min_morale_var.set("90")
 
         dash.bm_target_inf_var.set("4000")
         dash.bm_target_cav_var.set("500")
@@ -2197,12 +2197,12 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         dash.bm_min_morale_var.set("85")
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_dan"]["target_infantry"] == "2000"
-        assert prof["goi_dan"]["target_cavalry"] == "3000"
-        assert prof["goi_dan"]["target_archers"] == "1000"
-        assert prof["goi_dan"]["auto_recruit"] is False
-        assert prof["goi_dan"]["auto_morale"] is True
-        assert prof["goi_dan"]["min_morale"] == "90"
+        assert prof["goi_man"]["target_infantry"] == "2000"
+        assert prof["goi_man"]["target_cavalry"] == "3000"
+        assert prof["goi_man"]["target_archers"] == "1000"
+        assert prof["goi_man"]["auto_recruit"] is False
+        assert prof["goi_man"]["auto_morale"] is True
+        assert prof["goi_man"]["min_morale"] == "90"
 
         assert prof["binh_man"]["target_infantry"] == "4000"
         assert prof["binh_man"]["target_cavalry"] == "500"
@@ -2216,17 +2216,17 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         dash._save_unified_profile(prof_file)
 
         # Reset các biến trên GUI về 0
-        dash.gd_target_inf_var.set("0")
+        dash.gm_target_inf_var.set("0")
         dash.bm_target_inf_var.set("0")
 
         ok, msg = dash._load_unified_profile(prof_file)
         assert ok is True
-        assert dash.gd_target_inf_var.get() == "2000"
-        assert dash.gd_target_cav_var.get() == "3000"
-        assert dash.gd_target_arc_var.get() == "1000"
-        assert dash.gd_auto_recruit_var.get() is False
-        assert dash.gd_auto_morale_var.get() is True
-        assert dash.gd_min_morale_var.get() == "90"
+        assert dash.gm_target_inf_var.get() == "2000"
+        assert dash.gm_target_cav_var.get() == "3000"
+        assert dash.gm_target_arc_var.get() == "1000"
+        assert dash.gm_auto_recruit_var.get() is False
+        assert dash.gm_auto_morale_var.get() is True
+        assert dash.gm_min_morale_var.get() == "90"
 
         assert dash.bm_target_inf_var.get() == "4000"
         assert dash.bm_target_cav_var.get() == "500"
@@ -2235,18 +2235,18 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         assert dash.bm_auto_morale_var.get() is False
         assert dash.bm_min_morale_var.get() == "85"
 
-        # 5. Kiểm tra _create_goidan_task và _create_binhman_task nhận TargetArmy
+        # 5. Kiểm tra _create_goiman_task và _create_binhman_task nhận TargetArmy
         r = dummy_roster()
         dash._loaded(r)
-        dash.gd_city_combo.current(0)
-        dash._on_gd_city_selected()
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.target_army is not None
-        assert gd_task.target_army.infantry == 2000
-        assert gd_task.target_army.cavalry == 3000
-        assert gd_task.auto_recruit is False
-        assert gd_task.min_morale == 90
+        dash.gm_city_combo.current(0)
+        dash._on_gm_city_selected()
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.target_army is not None
+        assert gm_task.target_army.infantry == 2000
+        assert gm_task.target_army.cavalry == 3000
+        assert gm_task.auto_recruit is False
+        assert gm_task.min_morale == 90
 
         dash.bm_city_combo.current(0)
         dash._on_bm_city_selected()
@@ -2476,14 +2476,14 @@ def test_dashboard_combat_log_and_manual_clear_buttons():
     try:
         # Ghi log vào từng tab
         dash._append_tp_log("Log Thảo Phạt 1")
-        dash._append_gd_log("Log Gọi Man 1")
+        dash._append_gm_log("Log Gọi Man 1")
         dash._append_bm_log("Log Bình Man 1")
         dash._append_logis_log("Log Hậu Cần 1")
         dash._append_bt_log("Log Chiến Trường 1")
 
         # Kiểm tra nội dung xuất hiện
         assert "Log Thảo Phạt 1" in dash.tp_log_text.get("1.0", "end")
-        assert "Log Gọi Man 1" in dash.gd_log_text.get("1.0", "end")
+        assert "Log Gọi Man 1" in dash.gm_log_text.get("1.0", "end")
         assert "Log Bình Man 1" in dash.bm_log_text.get("1.0", "end")
         assert "Log Hậu Cần 1" in dash.logis_log_text.get("1.0", "end")
         assert "Log Chiến Trường 1" in dash.bt_log_text.get("1.0", "end")
@@ -2492,8 +2492,8 @@ def test_dashboard_combat_log_and_manual_clear_buttons():
         dash._tp_clear_log()
         assert dash.tp_log_text.get("1.0", "end-1c") == ""
 
-        dash._gd_clear_log()
-        assert dash.gd_log_text.get("1.0", "end-1c") == ""
+        dash._gm_clear_log()
+        assert dash.gm_log_text.get("1.0", "end-1c") == ""
 
         dash._bm_clear_log()
         assert dash.bm_log_text.get("1.0", "end-1c") == ""
@@ -3722,7 +3722,7 @@ def test_dashboard_attack_action_combos_include_counterattack_14():
         assert len(expected) == 6
         assert "Cố định Phản kích (14)" in expected
 
-        for attr in ("bt_action_mode_combo", "bm_action_mode_combo", "gd_action_mode_combo"):
+        for attr in ("bt_action_mode_combo", "bm_action_mode_combo", "gm_action_mode_combo"):
             combo = getattr(dash, attr)
             assert list(combo["values"]) == expected
             assert combo.current() == 0
@@ -3751,7 +3751,7 @@ def test_dashboard_attack_action_combos_include_counterattack_14():
         dash.destroy()
 
 
-def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_path):
+def test_dashboard_binhman_goiman_attack_action_config_runtime_and_profile(tmp_path):
     """Bình Man (theo từng căn cứ) và Gọi Man dùng Chiêu tấn công riêng, giữ cờ Chiến Trường & lưu profile."""
     dash = safe_dashboard()
     try:
@@ -3765,17 +3765,17 @@ def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_p
         dash._on_bt_action_mode_changed()
 
         # 1. Gọi Man chọn "Cố định Phản kích (14)" (index 4)
-        dash.gd_action_mode_combo.current(4)
-        dash._on_gd_action_mode_changed()
-        assert dash.gd_action_mode_var.get() == "fixed"
+        dash.gm_action_mode_combo.current(4)
+        dash._on_gm_action_mode_changed()
+        assert dash.gm_action_mode_var.get() == "fixed"
 
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.combat_config.attack_action_mode == "fixed"
-        assert gd_task.combat_config.fixed_action_id == 14
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.combat_config.attack_action_mode == "fixed"
+        assert gm_task.combat_config.fixed_action_id == 14
         # Vẫn kế thừa thiết lập phụ trợ từ Tab Chiến Trường
-        assert gd_task.combat_config.auto_counter_formation is False
-        assert gd_task.combat_config.offensive_stratagem_id == 93
+        assert gm_task.combat_config.auto_counter_formation is False
+        assert gm_task.combat_config.offensive_stratagem_id == 93
 
         # 2. Bình Man: căn cứ ThànhChinh (15230) chọn Phản kích (14 - idx 4), Trại (-1085) chọn Mãnh công (11 - idx 3)
         dash.bm_bases_tree.selection_set("15230")
@@ -3813,16 +3813,16 @@ def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_p
         prof_file = tmp_path / "combat_action_profile.json"
         dash._save_unified_profile(prof_file)
 
-        dash.gd_action_mode_combo.current(0)
-        dash._on_gd_action_mode_changed()
+        dash.gm_action_mode_combo.current(0)
+        dash._on_gm_action_mode_changed()
         dash.bm_action_mode_combo.current(0)
         dash._on_bm_action_mode_changed()
         dash.bm_base_configs.clear()
 
         ok, _msg = dash._load_unified_profile(prof_file)
         assert ok is True
-        assert dash.gd_action_mode_combo.current() == 4
-        assert dash.gd_action_mode_var.get() == "fixed"
+        assert dash.gm_action_mode_combo.current() == 4
+        assert dash.gm_action_mode_var.get() == "fixed"
         assert dash.bm_base_configs[15230].action_combo_idx == 4
         assert dash.bm_base_configs[15230].attack_action_mode == "fixed"
         assert dash.bm_base_configs[-1085].action_combo_idx == 3
@@ -3977,51 +3977,51 @@ def test_dashboard_enhance_tab_load_filter_enhance_and_destroy_guard(monkeypatch
 def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp_path, monkeypatch):
     import time
     import linhvuong.dashboard.binhman as bm_mod
-    import linhvuong.dashboard.goidan as gd_mod
+    import linhvuong.dashboard.goiman as gm_mod
 
     dash = safe_dashboard()
     try:
         # 1. Giá trị mặc định
-        assert dash.gd_auto_swap_tactician_var.get() is False
-        assert dash.gd_min_tactician_stamina_var.get() == "30"
+        assert dash.gm_auto_swap_tactician_var.get() is False
+        assert dash.gm_min_tactician_stamina_var.get() == "30"
         assert dash.bm_auto_swap_tactician_var.get() is False
         assert dash.bm_min_tactician_stamina_var.get() == "30"
 
         # 2. Thay đổi và đồng bộ profile save/load
-        dash.gd_auto_swap_tactician_var.set(True)
-        dash.gd_min_tactician_stamina_var.set("40")
+        dash.gm_auto_swap_tactician_var.set(True)
+        dash.gm_min_tactician_stamina_var.set("40")
         dash.bm_auto_swap_tactician_var.set(True)
         dash.bm_min_tactician_stamina_var.set("35")
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_dan"]["auto_swap_tactician"] is True
-        assert prof["goi_dan"]["min_tactician_stamina"] == "40"
+        assert prof["goi_man"]["auto_swap_tactician"] is True
+        assert prof["goi_man"]["min_tactician_stamina"] == "40"
         assert prof["binh_man"]["auto_swap_tactician"] is True
         assert prof["binh_man"]["min_tactician_stamina"] == "35"
 
         pfile = tmp_path / "tac_swap_profile.json"
         dash._save_unified_profile(pfile)
-        dash.gd_auto_swap_tactician_var.set(False)
-        dash.gd_min_tactician_stamina_var.set("30")
+        dash.gm_auto_swap_tactician_var.set(False)
+        dash.gm_min_tactician_stamina_var.set("30")
         dash.bm_auto_swap_tactician_var.set(False)
         dash.bm_min_tactician_stamina_var.set("30")
 
         ok, _ = dash._load_unified_profile(pfile)
         assert ok is True
-        assert dash.gd_auto_swap_tactician_var.get() is True
-        assert dash.gd_min_tactician_stamina_var.get() == "40"
+        assert dash.gm_auto_swap_tactician_var.get() is True
+        assert dash.gm_min_tactician_stamina_var.get() == "40"
         assert dash.bm_auto_swap_tactician_var.get() is True
         assert dash.bm_min_tactician_stamina_var.get() == "35"
 
-        # 3. Truyền vào GoiDan và BinhMan task
+        # 3. Truyền vào GoiMan và BinhMan task
         r = dummy_roster()
         dash._loaded(r)
-        dash.gd_city_combo.current(0)
-        dash._on_gd_city_selected()
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.auto_swap_tactician is True
-        assert gd_task.min_tactician_stamina == 40.0
+        dash.gm_city_combo.current(0)
+        dash._on_gm_city_selected()
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.auto_swap_tactician is True
+        assert gm_task.min_tactician_stamina == 40.0
 
         dash.bm_city_combo.current(0)
         dash._on_bm_city_selected()
@@ -4037,14 +4037,14 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
             calls.append(("swap", base_id, min_stamina_pct))
 
         monkeypatch.setattr(bm_mod, "auto_swap_low_stamina_tacticians", _fake_swap)
-        monkeypatch.setattr(gd_mod, "auto_swap_low_stamina_tacticians", _fake_swap)
+        monkeypatch.setattr(gm_mod, "auto_swap_low_stamina_tacticians", _fake_swap)
         monkeypatch.setattr("linhvuong.dashboard.fetch_roster", lambda *_a, **_kw: r, raising=False)
         dash.gateway = MagicMock()
         dash.gateway.call.return_value = {"ret": 0}
-        dash.gd_auto_morale_var.set(False)
+        dash.gm_auto_morale_var.set(False)
 
         with patch("linhvuong.dashboard.binhman._default_fetch_roster", return_value=r), patch(
-            "linhvuong.dashboard.goidan._default_fetch_roster", return_value=r
+            "linhvuong.dashboard.goiman._default_fetch_roster", return_value=r
         ):
             from linhvuong.profile import BaseBinhManConfig
             from linhvuong.troops import ArmyProvisioner
@@ -4065,10 +4065,10 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
             dash._provision_base_troops(-1085, "TienDon", cfg_mode1, prov)
             assert ("swap", -1085, 45.0) in calls
 
-            with patch("linhvuong.dashboard.goidan.threading.Thread") as mock_gd_thread:
-                dash._manual_adjust_gd_troops()
-                assert mock_gd_thread.called
-                worker_fn = mock_gd_thread.call_args.kwargs["target"]
+            with patch("linhvuong.dashboard.goiman.threading.Thread") as mock_gm_thread:
+                dash._manual_adjust_gm_troops()
+                assert mock_gm_thread.called
+                worker_fn = mock_gm_thread.call_args.kwargs["target"]
                 worker_fn()
                 dash.update()
             assert ("swap", 15230, 40.0) in calls

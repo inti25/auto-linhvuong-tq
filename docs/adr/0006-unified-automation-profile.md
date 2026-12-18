@@ -1,6 +1,6 @@
 # Hợp nhất cấu hình các tính năng tự động thành một Hồ Sơ Cấu Hình duy nhất
 
-LinhVuong hợp nhất việc lưu và nạp cấu hình của tất cả các phân hệ tự động (Xây Dựng, Nghiên Cứu Viện Đại Học, Thảo Phạt, Bình Man, Gọi Dân, Hậu Cần) thành một file Hồ Sơ Cấu Hình JSON duy nhất (`auto_profile.json` hoặc file do người dùng chỉ định), được quản lý tập trung tại Tab Tổng Quan & Quân Đội. Đồng thời loại bỏ các nút Lưu/Nạp riêng lẻ tại từng tab con.
+LinhVuong hợp nhất việc lưu và nạp cấu hình của tất cả các phân hệ tự động (Xây Dựng, Nghiên Cứu Viện Đại Học, Thảo Phạt, Bình Man, Gọi Man, Hậu Cần) thành một file Hồ Sơ Cấu Hình JSON duy nhất (`auto_profile.json` hoặc file do người dùng chỉ định), được quản lý tập trung tại Tab Tổng Quan & Quân Đội. Đồng thời loại bỏ các nút Lưu/Nạp riêng lẻ tại từng tab con.
 
 Các phương án khác đã cân nhắc:
 - Giữ các nút Lưu/Nạp riêng lẻ tại từng tab (như `build_plans.json` ở Tab Xây Dựng, `tech_plans.json` ở Tab Đại Học): Gây phân mảnh dữ liệu, người chơi phải lưu và nạp thủ công nhiều file khi chuyển đổi giữa các tài khoản hoặc chia sẻ bộ thiết lập cho nhau, giao diện các tab con bị chật chội.

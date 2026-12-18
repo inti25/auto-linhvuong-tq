@@ -279,7 +279,7 @@ def test_systemd_unit_execstart_no_bash_default_expansion_and_env_parser(monkeyp
     assert args_env.port == 9090
 
 
-def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monkeypatch):
+def test_web_start_binhman_and_goiman_combat_config_on_web_event(tmp_path, monkeypatch):
     _mock_offline(monkeypatch)
     reset_notified_bosses()
 
@@ -309,7 +309,7 @@ def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monke
             "/api/accounts/bmuser%20%40%20S53/profile",
             json={
                 "binh_man": {"bases": {"1001": {"enabled": True, "generals": [1]}}},
-                "goi_dan": {"city_id": 1001, "generals": [1]},
+                "goi_man": {"city_id": 1001, "generals": [1]},
             },
         ).status_code == 200
 
@@ -321,10 +321,10 @@ def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monke
         bm_cfg.on_web_event({"kind": "boss", "title": "Boss test"})
         assert any(ev == "notification" and p.get("title") == "Boss test" for _, ev, p in events)
 
-        r_gd = client.post("/api/accounts/bmuser%20%40%20S53/tasks/goidan/start")
-        assert r_gd.status_code == 200
-        assert r_gd.json()["ok"] is True
-        assert callable(started["goidan"].combat_config.on_web_event)
+        r_gm = client.post("/api/accounts/bmuser%20%40%20S53/tasks/goiman/start")
+        assert r_gm.status_code == 200
+        assert r_gm.json()["ok"] is True
+        assert callable(started["goiman"].combat_config.on_web_event)
 
     wm.graceful_shutdown()
 
@@ -811,7 +811,7 @@ const sampleProfile = {
   ditrai: {},
   thao_phat: { generals: [] },
   binh_man: { bases: {} },
-  goi_dan: { generals: [] },
+  goi_man: { generals: [] },
   crafting: { cities: {} },
   combat: {},
   nien_thu: { generals: [] },
@@ -1513,7 +1513,7 @@ const sampleSnap = {
     ditrai: {},
     thao_phat: { generals: [] },
     binh_man: { bases: {} },
-    goi_dan: { generals: [] },
+    goi_man: { generals: [] },
     crafting: { cities: {} },
     combat: {},
     nien_thu: { generals: [] },
@@ -2012,7 +2012,7 @@ def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeyp
         assert client.put(
             "/api/accounts/tacswap%20%40%20S53/profile",
             json={
-                "goi_dan": {
+                "goi_man": {
                     "city_id": 1001,
                     "generals": [1],
                     "auto_swap_tactician": True,
@@ -2032,16 +2032,16 @@ def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeyp
             },
         ).status_code == 200
 
-        gd_task = sess._create_goidan_task()
-        assert gd_task.auto_swap_tactician is True
-        assert gd_task.min_tactician_stamina == 42.0
+        gm_task = sess._create_goiman_task()
+        assert gm_task.auto_swap_tactician is True
+        assert gm_task.min_tactician_stamina == 42.0
 
         bm_tasks = sess._create_binhman_tasks()
         assert len(bm_tasks) == 1
         assert bm_tasks[0].auto_swap_tactician is True
         assert bm_tasks[0].min_tactician_stamina == 33.0
 
-        # Kiểm tra adjust_goidan_troops và adjust_binhman_troops gọi auto_swap_low_stamina_tacticians
+        # Kiểm tra adjust_goiman_troops và adjust_binhman_troops gọi auto_swap_low_stamina_tacticians
         swapped_calls: list[tuple[int, float]] = []
         monkeypatch.setattr(
             rt_mod,
@@ -2056,10 +2056,10 @@ def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeyp
                 (base_id, min_stamina_pct)
             ),
         )
-        monkeypatch.setattr(sess.profile.goi_dan, "auto_morale", False)
+        monkeypatch.setattr(sess.profile.goi_man, "auto_morale", False)
         sess.profile.binh_man.bases["1001"].auto_morale = False
 
-        sess.adjust_goidan_troops()
+        sess.adjust_goiman_troops()
         sess.adjust_binhman_troops(base_id=1001)
         deadline = time.monotonic() + 2.0
         while len(swapped_calls) < 2 and time.monotonic() < deadline:
@@ -2071,7 +2071,7 @@ def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeyp
 
     # Kiểm tra parity điều khiển trên Web Dashboard (app.js)
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-    for elem_id in ("bm-swap-tac", "bm-min-tac-stam", "gd-swap-tac", "gd-min-tac-stam"):
+    for elem_id in ("bm-swap-tac", "bm-min-tac-stam", "gm-swap-tac", "gm-min-tac-stam"):
         assert elem_id in app_js
 
 
@@ -2259,7 +2259,7 @@ def test_resource_monitor_market_buy_sell_and_web_profile_roundtrip(tmp_path, mo
         assert token in app_js
 
 
-def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_path, monkeypatch):
+def test_runtime_and_web_goiman_helper_caller_vault_reuse_and_validation(tmp_path, monkeypatch):
     from pathlib import Path
     import linhvuong.helper_caller as hc_mod
 
@@ -2275,11 +2275,11 @@ def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_pat
         sess = wm.get_session("mainuser @ S53")
         sess.roster = _fake_roster()
 
-        # 1. Lưu cấu hình Tài Khoản Gọi Hộ với mục tiêu 301 -> /tasks/goidan/start trả 400
+        # 1. Lưu cấu hình Tài Khoản Gọi Hộ với mục tiêu 301 -> /tasks/goiman/start trả 400
         assert client.put(
             "/api/accounts/mainuser%20%40%20S53/profile",
             json={
-                "goi_dan": {
+                "goi_man": {
                     "city_id": 1001,
                     "generals": [1],
                     "target_types": [301],
@@ -2288,21 +2288,21 @@ def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_pat
                 }
             },
         ).status_code == 200
-        r_301 = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goidan/start")
+        r_301 = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
         assert r_301.status_code == 400
         assert "Vong Linh" in r_301.json()["detail"]
 
         # 2. Chuyển sang Man Thường [1, 2] nhưng chưa có mật khẩu/phiên -> start trả 400
         assert client.put(
             "/api/accounts/mainuser%20%40%20S53/profile",
-            json={"goi_dan": {"target_types": [1, 2], "target_type": 1}},
+            json={"goi_man": {"target_types": [1, 2], "target_type": 1}},
         ).status_code == 200
-        r_nopwd = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goidan/start")
+        r_nopwd = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
         assert r_nopwd.status_code == 400
 
         # 3. Lưu mật khẩu vào RAM + Két (auto_resume=False), đảm bảo profile JSON không chứa password
         r_cred = client.post(
-            "/api/accounts/mainuser%20%40%20S53/tasks/goidan/caller/credentials",
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/credentials",
             json={"username": "altuser", "password": "alt-secret-pw", "save_to_vault": True},
         )
         assert r_cred.status_code == 200
@@ -2318,7 +2318,7 @@ def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_pat
 
         # 4. Kiểm tra /caller/test mở phiên độc lập thành công
         r_test = client.post(
-            "/api/accounts/mainuser%20%40%20S53/tasks/goidan/caller/test",
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/test",
             json={"username": "altuser"},
         )
         assert r_test.status_code == 200
@@ -2327,25 +2327,25 @@ def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_pat
         # 5. Start thành công với Man 1, 2 & HelperCallerSession được gắn đúng
         started = {}
         monkeypatch.setattr(sess.engine, "start", lambda name, runnable, **_kw: started.__setitem__(name, runnable))
-        r_ok = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goidan/start")
+        r_ok = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
         assert r_ok.status_code == 200
-        assert started["goidan"].has_helper_caller() is True
-        assert started["goidan"].caller_username == "altuser"
+        assert started["goiman"].has_helper_caller() is True
+        assert started["goiman"].caller_username == "altuser"
 
         # 6. Nếu altuser đăng nhập sẵn trong WorkspaceManager -> tái sử dụng phiên
         assert client.post("/api/accounts/login", json={"server_id": 53, "username": "altuser", "password": "pw"}).status_code == 200
         r_test_reuse = client.post(
-            "/api/accounts/mainuser%20%40%20S53/tasks/goidan/caller/test",
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/test",
             json={"username": "altuser"},
         )
         assert r_test_reuse.status_code == 200
         assert r_test_reuse.json()["reused_session"] is True
-        assert started["goidan"].caller_provider.acquire_gateway() is wm.get_session("altuser @ S53").gateway
+        assert started["goiman"].caller_provider.acquire_gateway() is wm.get_session("altuser @ S53").gateway
 
     wm.graceful_shutdown()
 
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-    for token in ("gd-caller-en", "gd-caller-user", "gd-caller-pass", "gd-caller-vault", "btn-gd-caller-test", "gd-caller-status"):
+    for token in ("gm-caller-en", "gm-caller-user", "gm-caller-pass", "gm-caller-vault", "btn-gm-caller-test", "gm-caller-status"):
         assert token in app_js
 
 
@@ -2367,10 +2367,10 @@ def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypa
         sess.roster = _fake_roster()
 
         # 1. Task creation forwards even_troops
-        sess.profile.goi_dan.city_id = 1001
-        sess.profile.goi_dan.generals = [1]
-        sess.profile.goi_dan.even_troops = True
-        assert sess._create_goidan_task().even_troops is True
+        sess.profile.goi_man.city_id = 1001
+        sess.profile.goi_man.generals = [1]
+        sess.profile.goi_man.even_troops = True
+        assert sess._create_goiman_task().even_troops is True
 
         sess.profile.binh_man.bases["1001"] = BaseBinhManConfig(
             name="TT", enabled=True, mode=2, generals=[1], even_troops=True
@@ -2383,7 +2383,7 @@ def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypa
         balanced_bases = []
         monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: sess.roster)
         monkeypatch.setattr(sess.gateway, "call", lambda *_a, **_kw: {"ret": 0})
-        monkeypatch.setattr(sess.profile.goi_dan, "auto_morale", False)
+        monkeypatch.setattr(sess.profile.goi_man, "auto_morale", False)
         sess.profile.binh_man.bases["1001"].auto_morale = False
         orig_balance = rt_mod.ArmyProvisioner.balance_troops
 
@@ -2392,30 +2392,39 @@ def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypa
             return orig_balance(self, base_id, general_ids, current_armies, base_gens=base_gens, on_log=on_log)
 
         monkeypatch.setattr(rt_mod.ArmyProvisioner, "balance_troops", _spy_balance)
-        sess.adjust_goidan_troops()
+        sess.adjust_goiman_troops()
         sess.adjust_binhman_troops(base_id=1001)
         deadline = time.monotonic() + 2.0
         while len(balanced_bases) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         assert balanced_bases.count(1001) == 2
 
-        # 3. Web PUT /profile persists even_troops for binh_man & goi_dan
+        # 3. Web PUT /profile persists even_troops for binh_man & goi_man (and legacy goi_dan patch)
         r_put = client.put(
             "/api/accounts/evenuser%20%40%20S53/profile",
             json={
-                "goi_dan": {"even_troops": True},
+                "goi_man": {"even_troops": True},
                 "binh_man": {"even_troops": True, "bases": {"1001": {"even_troops": True, "enabled": True, "mode": 2, "generals": [1]}}},
             },
         )
         assert r_put.status_code == 200
         p = r_put.json()["profile"]
-        assert p["goi_dan"]["even_troops"] is True
+        assert p["goi_man"]["even_troops"] is True
         assert p["binh_man"]["bases"]["1001"]["even_troops"] is True
+
+        r_put_legacy = client.put(
+            "/api/accounts/evenuser%20%40%20S53/profile",
+            json={"goi_dan": {"radius": "11"}},
+        )
+        assert r_put_legacy.status_code == 200
+        assert r_put_legacy.json()["profile"]["goi_man"]["radius"] == "11"
+        assert "goi_dan" not in r_put_legacy.json()["profile"]
+        assert rt_mod._normalize_auto_start_tasks(["goidan", "binhman"]) == ["goiman", "binhman"]
 
     wm.graceful_shutdown()
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     assert "bm-even-troops" in app_js
-    assert "gd-even-troops" in app_js
+    assert "gm-even-troops" in app_js
 
 
 def test_linhvuong_web_entrypoint_importable():
@@ -2654,7 +2663,7 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
     assert "boss_alert_enabled" in app_js
 
 
-def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch):
+def test_goiman_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch):
     import threading
     import time
     from linhvuong.engine import AutomationEngine
@@ -2670,11 +2679,11 @@ def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch)
     idx.observe_chunk(1000, {"citys": [[1, "C1", 3, 1000]]})
     idx.save()
     assert world_map_index_path(53, data_dir=tmp_path).exists()
-    assert sess.get_aux_status()["goidan_map_index"]["active_chunks"] == 1
+    assert sess.get_aux_status()["goiman_map_index"]["active_chunks"] == 1
 
     app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
     with TestClient(app) as client:
-        r = client.post(f"/api/accounts/{sess.account_key}/tasks/goidan/map-index/reset")
+        r = client.post(f"/api/accounts/{sess.account_key}/tasks/goiman/map-index/reset")
         assert r.status_code == 200
         data = r.json()
         assert data["ok"] is True
@@ -2696,10 +2705,10 @@ def test_goidan_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch)
 
     engine = AutomationEngine()
     t = _BlockingOnceTask()
-    engine.start("goidan", t, interval=5.0, jitter=0.0)
+    engine.start("goiman", t, interval=5.0, jitter=0.0)
     assert started.wait(timeout=1.0)
     t0 = time.monotonic()
-    engine.stop("goidan")
+    engine.stop("goiman")
     assert (time.monotonic() - t0) < 1.0
 
     wm.graceful_shutdown()
@@ -2969,7 +2978,7 @@ def test_web_troop_count_inputs_accommodate_large_numbers():
     troop_input_ids = [
         "tp-inf", "tp-cav", "tp-arc",
         "bm-inf", "bm-cav", "bm-arc",
-        "gd-inf", "gd-cav", "gd-arc",
+        "gm-inf", "gm-cav", "gm-arc",
         "nt-inf", "nt-cav", "nt-arc",
     ]
     for input_id in troop_input_ids:
@@ -2982,7 +2991,7 @@ def test_web_troop_count_inputs_accommodate_large_numbers():
             assert int(inline_w.group(1)) >= 105, f"#{input_id} inline width quá hẹp: {tag}"
 
 
-def test_manual_binhman_and_goidan_provision_skips_upgrading_generals_and_trains_to_100(tmp_path, monkeypatch):
+def test_manual_binhman_and_goiman_provision_skips_upgrading_generals_and_trains_to_100(tmp_path, monkeypatch):
     import time
     from linhvuong.profile import BaseBinhManConfig
     from linhvuong.roster import Army
@@ -3069,14 +3078,14 @@ def test_manual_binhman_and_goidan_provision_skips_upgrading_generals_and_trains
     # 2. Gọi Man: bỏ qua G10 (up_t=120) ở adjust_troops, chỉ luyện +4 cho G11
     adjust_calls.clear()
     opt47_calls.clear()
-    sess.profile.goi_dan.city_id = 1001
-    sess.profile.goi_dan.generals = [10, 11]
-    sess.profile.goi_dan.target_infantry = "1000"
-    sess.profile.goi_dan.auto_recruit = True
-    sess.profile.goi_dan.auto_morale = True
-    sess.profile.goi_dan.min_morale = "95"
+    sess.profile.goi_man.city_id = 1001
+    sess.profile.goi_man.generals = [10, 11]
+    sess.profile.goi_man.target_infantry = "1000"
+    sess.profile.goi_man.auto_recruit = True
+    sess.profile.goi_man.auto_morale = True
+    sess.profile.goi_man.min_morale = "95"
 
-    sess.adjust_goidan_troops()
+    sess.adjust_goiman_troops()
     deadline = time.monotonic() + 2.0
     while len(opt47_calls) < 1 and time.monotonic() < deadline:
         time.sleep(0.02)

@@ -112,7 +112,7 @@ class ProxyTestRequest(BaseModel):
     proxy_url: str
 
 
-class GoiDanCallerRequest(BaseModel):
+class GoiManCallerRequest(BaseModel):
     username: str
     password: str = ""
     save_to_vault: Optional[bool] = None
@@ -498,7 +498,7 @@ def create_app(
             "research": sess.start_research,
             "thaophat": sess.start_thaophat,
             "binhman": sess.start_binhman,
-            "goidan": sess.start_goidan,
+            "goiman": sess.start_goiman,
             "nienthu": sess.start_nienthu,
             "resource_monitor": sess.start_resource_monitor,
             "crafting": sess.start_crafting,
@@ -524,7 +524,7 @@ def create_app(
             "research": sess.stop_research,
             "thaophat": sess.stop_thaophat,
             "binhman": sess.stop_binhman,
-            "goidan": sess.stop_goidan,
+            "goiman": sess.stop_goiman,
             "nienthu": sess.stop_nienthu,
             "resource_monitor": sess.stop_resource_monitor,
             "crafting": sess.stop_crafting,
@@ -567,20 +567,20 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/once", dependencies=[Depends(require_admin)])
-    def goidan_once(account_key: str) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/once", dependencies=[Depends(require_admin)])
+    def goiman_once(account_key: str) -> dict:
         sess = _get_session(account_key)
         try:
-            sess.run_goidan_once()
+            sess.run_goiman_once()
             return {"ok": True}
         except (ValueError, RuntimeError, LoginError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/caller/credentials", dependencies=[Depends(require_admin)])
-    def goidan_caller_credentials(account_key: str, payload: GoiDanCallerRequest) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/caller/credentials", dependencies=[Depends(require_admin)])
+    def goiman_caller_credentials(account_key: str, payload: GoiManCallerRequest) -> dict:
         sess = _get_session(account_key)
         try:
-            status_info = sess.set_goidan_caller_credentials(
+            status_info = sess.set_goiman_caller_credentials(
                 username=payload.username,
                 password=payload.password,
                 save_to_vault=payload.save_to_vault,
@@ -589,11 +589,11 @@ def create_app(
         except (ValueError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/caller/test", dependencies=[Depends(require_admin)])
-    def goidan_caller_test(account_key: str, payload: GoiDanCallerRequest) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/caller/test", dependencies=[Depends(require_admin)])
+    def goiman_caller_test(account_key: str, payload: GoiManCallerRequest) -> dict:
         sess = _get_session(account_key)
         try:
-            res = sess.test_goidan_caller_login(
+            res = sess.test_goiman_caller_login(
                 username=payload.username,
                 password=payload.password,
                 save_to_vault=payload.save_to_vault,
@@ -602,19 +602,19 @@ def create_app(
         except (ValueError, RuntimeError, HelperCallerError, LoginError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/provision", dependencies=[Depends(require_admin)])
-    def goidan_provision(account_key: str) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/provision", dependencies=[Depends(require_admin)])
+    def goiman_provision(account_key: str) -> dict:
         sess = _get_session(account_key)
         try:
-            sess.adjust_goidan_troops()
+            sess.adjust_goiman_troops()
             return {"ok": True}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/map-index/reset", dependencies=[Depends(require_admin)])
-    def goidan_map_index_reset(account_key: str) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/map-index/reset", dependencies=[Depends(require_admin)])
+    def goiman_map_index_reset(account_key: str) -> dict:
         sess = _get_session(account_key)
-        info = sess.reset_goidan_map_index()
+        info = sess.reset_goiman_map_index()
         return {"ok": True, "map_index": info}
 
     @app.post("/api/accounts/{account_key}/tasks/crafting/now", dependencies=[Depends(require_admin)])

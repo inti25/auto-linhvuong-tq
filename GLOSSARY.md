@@ -292,7 +292,7 @@ Tiện ích do người chơi chủ động kích hoạt để mở liên tiếp
 _Avoid_: Spam mở rương, auto cắn rương thủ công, batch chest opener
 
 **Chu Kỳ Lặp**:
-Khoảng thời gian nghỉ (đơn vị: Giây) giữa các lượt thực thi hoặc kiểm tra định kỳ của các tác vụ chạy nền (Thảo Phạt, Gọi Dân, Bình Man, Xây Dựng, Nghiên Cứu Kỹ Thuật), có ngưỡng sàn an toàn tối thiểu 3.0s.
+Khoảng thời gian nghỉ (đơn vị: Giây) giữa các lượt thực thi hoặc kiểm tra định kỳ của các tác vụ chạy nền (Thảo Phạt, Gọi Man, Bình Man, Xây Dựng, Nghiên Cứu Kỹ Thuật), có ngưỡng sàn an toàn tối thiểu 3.0s.
 _Avoid_: Tần suất, frequency, loop duration
 
 **Độ Trễ Ngẫu Nhiên**:
@@ -340,7 +340,7 @@ Nguyên tắc bất biến duy trì chính xác vị trí sắp xếp của các
 _Avoid_: Reset thứ tự, xếp lại theo server, auto-sort mặc định
 
 **Nhật Ký Tác Vụ**:
-Bản ghi tuần tự các sự kiện, hành động và kết quả thực thi của các phân hệ tự động hóa (Thảo Phạt, Bình Man, Gọi Dân, Xây Dựng, Nghiên Cứu, Hậu Cần) theo mốc thời gian thực.
+Bản ghi tuần tự các sự kiện, hành động và kết quả thực thi của các phân hệ tự động hóa (Thảo Phạt, Bình Man, Gọi Man, Xây Dựng, Nghiên Cứu, Hậu Cần) theo mốc thời gian thực.
 _Avoid_: File log thô, console output
 
 **Cắt Tỉa Nhật Ký**:

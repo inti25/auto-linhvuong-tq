@@ -13,7 +13,7 @@ from linhvuong.scan import Scanner
 from linhvuong.tasks.base import TaskContext
 from linhvuong.tasks.building import BuildingPlan, BuildingTask
 from linhvuong.tasks.crafting import WeaponCrafter
-from linhvuong.tasks.goi_dan import GoiDan, VONG_LINH
+from linhvuong.tasks.goi_man import GoiMan, VONG_LINH
 from linhvuong.tasks.morale import MoraleTrainer
 from linhvuong.tasks.research import ResearchTask, TechPlan
 
@@ -112,7 +112,7 @@ def test_gateway_map_view_cache_and_invalidation():
     assert fourth["seq"] == 3
 
 
-def test_goi_dan_invalidates_stale_map_cache_after_calling_npc():
+def test_goi_man_invalidates_stale_map_cache_after_calling_npc():
     mid = mid_from_coords(2, 2)
     server = _FakeSession(
         map_views={mid: {"npc_tent": []}},
@@ -131,7 +131,7 @@ def test_goi_dan_invalidates_stale_map_cache_after_calling_npc():
 
     locks = TargetLocks()
     scanner = Scanner(gw, locks, delay=0.0, sleep=lambda s: None, map_cache_ttl=30.0)
-    task = GoiDan(
+    task = GoiMan(
         TaskContext(gw, scanner, locks, notify=lambda m: None),
         generals=[10],
         origin=(2, 2),

@@ -1,4 +1,4 @@
-"""Gọi Dân & Gọi Vong Linh: triệu hồi mục tiêu và xuất quân tiêu diệt.
+"""Gọi Man & Gọi Vong Linh: triệu hồi mục tiêu và xuất quân tiêu diệt.
 
 Reverse engineered chính xác từ ZMan.exe:
 - Gọi Vong Linh (ID=301):
@@ -188,7 +188,7 @@ class DestTileRotator:
             self._last_by_key[key] = chosen
 
 
-class GoiDan:
+class GoiMan:
     def __init__(
         self,
         ctx: TaskContext,
@@ -196,7 +196,7 @@ class GoiDan:
         origin: tuple[int, int],
         radius: int = 5,
         skip_capital_radius: int = 0,
-        mode: Optional[str] = None,  # "vong_linh" hoặc "dan"
+        mode: Optional[str] = None,  # "vong_linh" hoặc "man"
         city_id: Optional[int] = None,
         target_type: int = VONG_LINH,
         target_types: Optional[list[int]] = None,
@@ -271,11 +271,11 @@ class GoiDan:
 
         # Tự động suy ra mode từ target_type nếu mode chưa được chỉ định
         if mode:
-            self.mode = mode
+            self.mode = "man" if mode == "dan" else mode
         elif self.target_type == VONG_LINH:
             self.mode = "vong_linh"
         else:
-            self.mode = "dan"
+            self.mode = "man"
 
         self.validate_caller_config()
 
@@ -1164,8 +1164,4 @@ class GoiDan:
         if self.auto_recover:
             self.recover_generals()
         return result
-
-
-# Định danh chuẩn theo mô hình miền GLOSSARY
-GoiMan = GoiDan
 

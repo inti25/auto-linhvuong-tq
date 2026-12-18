@@ -18,7 +18,7 @@ Trên máy chủ game Linh Vương, chưa có API liệt kê trực tiếp danh 
 2. **Lập chỉ mục lũy tiến có lưu điểm dừng (Incremental & Resumable)**:
    - Khi chỉ mục chưa phủ hết 10.201 khung (`completed = False`), `WorldMapIndex` quét nối tiếp từ `cursor`, định kỳ lưu tiến độ xuống đĩa và **dừng sớm ngay khi thấy Man Thường hợp lệ đầu tiên** để kéo về đánh luôn, không bắt người dùng chờ quét hết bản đồ.
    - Sau khi lập chỉ mục xong (`completed = True`), mọi lượt quét sau chỉ duyệt tập `active_mids` đã lưu theo con trỏ xoay vòng (`scan_cursor`), loại bỏ hoàn toàn chi phí quét các vùng trống/biển/núi chết.
-   - Cung cấp tùy chọn **"Quét toàn bản đồ"** (`GoiDanProfile.scan_full_map = True` mặc định; giữ `scan_full_map = False` mặc định ở constructor `GoiDan` để tương thích ngược) và nút **"🔄 Quét lại bản đồ"** đồng bộ trên Desktop Tkinter, Bảng Điều Khiển Web (`/api/accounts/{key}/tasks/goidan/map-index/reset`) và `AccountSession`.
+   - Cung cấp tùy chọn **"Quét toàn bản đồ"** (`GoiManProfile.scan_full_map = True` mặc định; giữ `scan_full_map = False` mặc định ở constructor `GoiMan` để tương thích ngược) và nút **"🔄 Quét lại bản đồ"** đồng bộ trên Desktop Tkinter, Bảng Điều Khiển Web (`/api/accounts/{key}/tasks/goiman/map-index/reset`) và `AccountSession`.
 
 3. **Bộ Đệm Mục Tiêu Toàn Bản Đồ & Chống Spam**:
    - Trong mỗi lần quét `Map.ashx?id=6`, mọi **Man Thường** (Cấp 1–10) nhìn thấy đều được nạp vào Bộ Đệm RAM theo `server_id` (TTL `300s`), giúp các lượt kéo kế tiếp lấy thẳng từ đệm mà không phải quét lại bản đồ; khi kéo gặp `ret=208/209` sẽ xóa khỏi đệm, khóa tạm và thử ứng viên kế tiếp.

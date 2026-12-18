@@ -1,7 +1,7 @@
 """Động Cơ Điều Phối Tác Vụ (AutomationEngine & ExecutableTask).
 
 Module hướng miền độc lập chịu trách nhiệm:
-- Chuẩn hóa vòng đời thực thi nền của mọi tác vụ tự động hóa (Thảo Phạt, Xây Dựng, Nghiên Cứu, Bình Man, Gọi Dân).
+- Chuẩn hóa vòng đời thực thi nền của mọi tác vụ tự động hóa (Thảo Phạt, Xây Dựng, Nghiên Cứu, Bình Man, Gọi Man).
 - Áp dụng Độ Trễ Ngẫu Nhiên (anti-bot jitter) theo ADR-0011.
 - Tự động phát hiện và tạm dừng khi gặp Captcha (CaptchaRequired), hỗ trợ resume sau khi giải.
 - Giao diện đăng ký và giám sát tập trung: start, stop, stop_all, is_running, get_status, resume.

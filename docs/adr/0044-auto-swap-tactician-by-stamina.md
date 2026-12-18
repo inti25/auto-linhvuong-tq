@@ -11,7 +11,7 @@ Ngoài ra, giao thức gán/tháo Mưu sĩ (`OPT.ashx?id=5`) yêu cầu **Văn q
 ## Quyết định
 
 1. **Cặp cấu hình độc lập theo từng phân hệ và từng căn cứ trên cả Desktop & Web**:
-   - Bổ sung `auto_swap_tactician: bool = False` (mặc định tắt để giữ nguyên hành vi hồ sơ cũ) và `min_tactician_stamina: str = "30"` vào `GoiDanProfile`, `BaseBinhManConfig` và `BinhManProfile`, đồng bộ hai chiều Desktop Tkinter và **Bảng Điều Khiển Web** theo [ADR-0042](0042-web-desktop-parity-and-logistics-tribute.md).
+   - Bổ sung `auto_swap_tactician: bool = False` (mặc định tắt để giữ nguyên hành vi hồ sơ cũ) và `min_tactician_stamina: str = "30"` vào `GoiManProfile`, `BaseBinhManConfig` và `BinhManProfile`, đồng bộ hai chiều Desktop Tkinter và **Bảng Điều Khiển Web** theo [ADR-0042](0042-web-desktop-parity-and-logistics-tribute.md).
    - Khi tùy chọn được bật, nếu **Võ tướng xuất kích** rảnh (`status == 0`) đang chưa có Mưu sĩ (`tactician_id == 0`), hệ thống cũng tự động gán một **Văn quan** đạt ngưỡng thay vì chỉ xử lý trường hợp đã có Mưu sĩ yếu thể lực.
 
 2. **Giới hạn phạm vi đổi trong căn cứ xuất kích `origin_id` (không tự điều tướng qua Thành mẹ)**:
@@ -24,7 +24,7 @@ Ngoài ra, giao thức gán/tháo Mưu sĩ (`OPT.ashx?id=5`) yêu cầu **Văn q
    - Chỉ gửi lệnh tháo Mưu sĩ cũ (`lType=0`) sau khi đã xác nhận có ứng viên đạt ngưỡng; nếu lệnh gán Văn quan mới (`lType=3`) thất bại, tự động thử gán lại Mưu sĩ cũ trước khi ghi lỗi (và phát `CaptchaRequired` ngay nếu gặp mã `110`/`73`).
 
 4. **Điểm kích hoạt thống nhất**:
-   - Tự động kiểm tra và đổi Mưu sĩ trong pha chuẩn bị trước xuất kích của `BinhMan.run_once()` / `GoiDan.run_once()` (cùng lúc kiểm tra quân lực & sĩ khí, kể cả khi không đặt định mức lính hay không bật luyện sĩ khí) và khi người dùng bấm nút **⚔️ Biên chế ngay** thủ công.
+   - Tự động kiểm tra và đổi Mưu sĩ trong pha chuẩn bị trước xuất kích của `BinhMan.run_once()` / `GoiMan.run_once()` (cùng lúc kiểm tra quân lực & sĩ khí, kể cả khi không đặt định mức lính hay không bật luyện sĩ khí) và khi người dùng bấm nút **⚔️ Biên chế ngay** thủ công.
 
 ## Các phương án đã cân nhắc
 
@@ -34,4 +34,4 @@ Ngoài ra, giao thức gán/tháo Mưu sĩ (`OPT.ashx?id=5`) yêu cầu **Văn q
 ## Hệ quả
 
 - **Tương thích ngược**: Hồ sơ JSON cũ không chứa `auto_swap_tactician` / `min_tactician_stamina` mặc định tắt (`False`, ngưỡng `30%`), không làm thay đổi hành vi các tác vụ đang chạy.
-- **Tối ưu truy vấn Roster**: `BinhMan` và `GoiDan` chỉ nạp `include_civil=True` khi `auto_swap_tactician=True`, tránh tăng tải gọi `Common.ashx?id=32&type=1` khi người dùng không bật tùy chọn này.
+- **Tối ưu truy vấn Roster**: `BinhMan` và `GoiMan` chỉ nạp `include_civil=True` khi `auto_swap_tactician=True`, tránh tăng tải gọi `Common.ashx?id=32&type=1` khi người dùng không bật tùy chọn này.

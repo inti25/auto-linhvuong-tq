@@ -1543,8 +1543,8 @@ class MultiAccountApp(tk.Tk):
                     active.append("🧘 Sĩ Khí")
                 if getattr(dash, "_craft_running", False):
                     active.append("🛡️ Rèn Quân")
-                if getattr(dash, "_gd_runner", None) and getattr(dash._gd_runner, "is_running", lambda: True)():
-                    active.append("🧛 Gọi Dân")
+                if getattr(dash, "_gm_runner", None) and getattr(dash._gm_runner, "is_running", lambda: True)():
+                    active.append("🧛 Gọi Man")
 
                 card = self.cards.get(key)
                 if card:

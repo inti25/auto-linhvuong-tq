@@ -9,14 +9,14 @@ Trong quá trình phát triển nhanh các tính năng, hai phân hệ cốt lõ
    - Bộ kiểm thử tự động (`test_dashboard_gui.py`) buộc phải khởi tạo cửa sổ Tkinter thật chỉ để kiểm tra việc lưu/nạp JSON.
 
 2. **Các Runner chạy ngầm bị phân mảnh**:
-   - `dashboard.py` định nghĩa 5 lớp runner nông (`BaseTaskRunner`, `GoiDanAutoRunner`, `BinhManAutoRunner`, `BuildingAutoRunner`, `ResearchAutoRunner`) với các vòng lặp và cờ kiểm soát luồng riêng biệt.
+   - `dashboard.py` định nghĩa 5 lớp runner nông (`BaseTaskRunner`, `GoiManAutoRunner`, `BinhManAutoRunner`, `BuildingAutoRunner`, `ResearchAutoRunner`) với các vòng lặp và cờ kiểm soát luồng riêng biệt.
    - `ThaoPhatAutoRunner` lại nằm tách biệt trong `linhvuong/tasks/thao_phat.py`, không kế thừa `BaseTaskRunner`, tự cài đặt vòng lặp đếm lùi, jitter và quản lý trạng thái riêng.
-   - Giao diện `dashboard.py` kiêm nhiệm vai trò giám sát viên đa luồng, quản lý thủ công 5 biến luồng khác nhau (`_tp_runner`, `_bld_runner`, `_res_runner`, `_gd_runner`, `_bm_runner`) dẫn đến rò rỉ seam và phình to lên hơn 4,500 dòng mã.
+   - Giao diện `dashboard.py` kiêm nhiệm vai trò giám sát viên đa luồng, quản lý thủ công 5 biến luồng khác nhau (`_tp_runner`, `_bld_runner`, `_res_runner`, `_gm_runner`, `_bm_runner`) dẫn đến rò rỉ seam và phình to lên hơn 4,500 dòng mã.
 
 Để làm sâu kiến trúc (deep modules), tăng tính cục bộ (locality), tăng đòn bẩy (leverage) và tinh gọn bề mặt giao tiếp (interface), chúng tôi quyết định:
 
 1. **Tách biệt Kho Lưu Trữ Hồ Sơ (`ProfileStore`) tại `linhvuong/profile.py`**:
-   - Định nghĩa mô hình cấu hình hướng miền bằng các dataclass có kiểu dữ liệu rõ ràng (`Profile`, `BuildingProfile`, `ResearchProfile`, `ThaoPhatProfile`, `BinhManProfile`, `GoiDanProfile`, `CombatProfile`, `LogisticsProfile`, `ResourceProfile`).
+   - Định nghĩa mô hình cấu hình hướng miền bằng các dataclass có kiểu dữ liệu rõ ràng (`Profile`, `BuildingProfile`, `ResearchProfile`, `ThaoPhatProfile`, `BinhManProfile`, `GoiManProfile`, `CombatProfile`, `LogisticsProfile`, `ResourceProfile`).
    - Cung cấp giao diện tối giản: `load(path) -> Profile`, `save(profile, path)`, `default_for(username, server_id)`.
    - Cơ chế ghi file nguyên tử (`atomic write-and-replace`) qua file tạm `.tmp` chống hỏng dữ liệu khi tắt đột ngột.
    - Bảo toàn 100% khả năng tương thích ngược với cấu trúc file `auto_profile_{username}_{server_id}.json` hiện hành.

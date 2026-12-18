@@ -292,7 +292,7 @@ def test_multi_account_app_poll_statuses_updates_badges_and_detects_captcha(temp
         mock_dash._res_runner = None
         mock_dash._morale_runner = None
         mock_dash._craft_running = False
-        mock_dash._gd_runner = None
+        mock_dash._gm_runner = None
         mock_dash.engine.tasks = {}
 
         app.dashboards["acc1 @ S53"] = mock_dash

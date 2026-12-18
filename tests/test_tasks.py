@@ -11,7 +11,7 @@ from linhvuong.tasks.base import (
     attack,
 )
 from linhvuong.tasks.binh_man import BinhMan
-from linhvuong.tasks.goi_dan import GoiDan
+from linhvuong.tasks.goi_man import GoiMan
 from linhvuong.tasks.thao_phat import ThaoPhat
 
 
@@ -108,15 +108,15 @@ def test_binh_man_needs_return_below_threshold():
     assert not task.needs_return(remaining_percent=30)
 
 
-def test_goi_dan_attacks_existing_vong_linh_without_calling():
+def test_goi_man_attacks_existing_vong_linh_without_calling():
     server = FakeServer({mid_from_coords(0, 0): {"npc_tent": [man(2, 0, 301001, 301)]}})
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
     assert out == "attacked"
     assert "City.ashx?id=50" not in server.keys()
 
 
-def test_goi_dan_calls_then_attacks_new_target():
+def test_goi_man_calls_then_attacks_new_target():
     server = FakeServer(
         handlers={
             "City.ashx?id=50": {
@@ -128,17 +128,17 @@ def test_goi_dan_calls_then_attacks_new_target():
         }
     )
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
     assert out == "called_and_attacked"
     assert server.keys() == ["City.ashx?id=50", "OPT.ashx?id=53"]
     assert server.calls[-1][1]["target_id"] == "900"
     assert ctx.locks.is_locked(900)
 
 
-def test_goi_dan_reports_call_failure_without_attacking():
+def test_goi_man_reports_call_failure_without_attacking():
     server = FakeServer(handlers={"City.ashx?id=50": {"ret": 39}})
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
     assert out == "call_failed:39"
     assert server.keys() == ["City.ashx?id=50"]
 

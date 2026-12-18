@@ -1,7 +1,7 @@
 """CLI: linhvuong <task> --config config.json
 
 Hỗ trợ đầy đủ các phân hệ tự động hóa:
-- Chiến đấu & Thao phạt: thao-phat, binh-man, goi-dan
+- Chiến đấu & Thao phạt: thao-phat, binh-man, goi-man
 - Xây dựng & Đại học: build (xay-dung), research (dai-hoc)
 - Hậu cần & Điều phối: logistics (hau-can)
 
@@ -28,7 +28,7 @@ from .scan import Scanner
 from .tasks.base import CaptchaRequired, TaskContext
 from .tasks.binh_man import BinhMan
 from .tasks.building import BuildingPlan, BuildingTask
-from .tasks.goi_dan import GoiDan
+from .tasks.goi_man import GoiMan
 from .tasks.logistics import ArmyTransferOrder, LogisticsTask
 from .tasks.research import ResearchTask, TechPlan
 from .tasks.thao_phat import ThaoPhat
@@ -221,8 +221,8 @@ def build_task(
     )
     skip = cfg.get("skip_capital_radius", 0)
 
-    if name in ("goi-dan", "goi-man"):
-        return GoiDan(
+    if name in ("goi-man", "goi-dan"):
+        return GoiMan(
             ctx,
             skip_capital_radius=skip,
             mode=cfg.get("mode"),
@@ -272,8 +272,8 @@ def main(argv=None) -> int:
     ap.add_argument(
         "task",
         choices=[
-            "goi-dan",
             "goi-man",
+            "goi-dan",
             "binh-man",
             "thao-phat",
             "build",

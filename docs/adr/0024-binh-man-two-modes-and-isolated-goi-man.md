@@ -50,7 +50,7 @@ Bên cạnh đó, nhu cầu luyện tướng thông qua việc dùng bùa triệ
      - *Gọi Man*: Mặc định chọn 3 võ tướng đầu tiên trong Thành (hoặc toàn bộ nếu ít hơn 3).
      - *Bình Man*: Mặc định chọn tất cả võ tướng có trong căn cứ (Doanh trại hoặc Thành), đáp ứng nhu cầu huy động toàn lực không giới hạn số lượng tướng viễn chinh.
    - **Lưu trữ hồ sơ (`ProfileStore`)**:
-     - Bổ sung trường `generals: list[int] = field(default_factory=list)` vào cả `BinhManProfile` và `GoiDanProfile`.
+     - Bổ sung trường `generals: list[int] = field(default_factory=list)` vào cả `BinhManProfile` và `GoiManProfile`.
      - Tự động xuất/nạp trạng thái tích chọn võ tướng xuất kích khi lưu và mở hồ sơ cấu hình tài khoản.
 
 ## Đánh Đổi và Hệ Quả

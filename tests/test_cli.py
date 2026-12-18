@@ -9,7 +9,7 @@ from linhvuong.scan import Scanner
 from linhvuong.tasks.base import TaskContext
 from linhvuong.tasks.binh_man import BinhMan
 from linhvuong.tasks.building import BuildingTask
-from linhvuong.tasks.goi_dan import GoiDan
+from linhvuong.tasks.goi_man import GoiMan
 from linhvuong.tasks.logistics import LogisticsTask
 from linhvuong.tasks.research import ResearchTask
 from linhvuong.tasks.thao_phat import ThaoPhat
@@ -33,8 +33,10 @@ def test_build_task_returns_correct_types(fake_ctx):
         "transfer_orders": [{"from_city_id": 1001, "to_city_id": 1002, "army_id": 1, "amount": 500}],
     }
 
-    t_gd = build_task("goi-dan", fake_ctx, cfg)
-    assert isinstance(t_gd, GoiDan)
+    t_gm = build_task("goi-man", fake_ctx, cfg)
+    assert isinstance(t_gm, GoiMan)
+    t_gm_legacy = build_task("goi-dan", fake_ctx, cfg)
+    assert isinstance(t_gm_legacy, GoiMan)
 
     t_bm = build_task("binh-man", fake_ctx, cfg)
     assert isinstance(t_bm, BinhMan)

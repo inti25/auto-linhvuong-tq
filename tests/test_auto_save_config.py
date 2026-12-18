@@ -96,12 +96,12 @@ def test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(tmp_path, monke
         # 2. Edit Combobox selection & MultiSelectDropdown
         dash.tp_mission_combo.current(2)
         dash.tp_mission_combo.event_generate("<<ComboboxSelected>>")
-        dash.gd_target_dropdown.set_selected([8, 9])
+        dash.gm_target_dropdown.set_selected([8, 9])
 
         _wait_for_auto_save(dash, profile_file)
         loaded2 = ProfileStore.load(profile_file)
         assert loaded2.thao_phat.mission_idx == 2
-        assert loaded2.goi_dan.target_types == [8, 9]
+        assert loaded2.goi_man.target_types == [8, 9]
 
         # 3. Edit building / research queues via UI actions
         dash.bld_target_lvl_var.set("25")
@@ -202,7 +202,7 @@ def test_auto_save_survives_load_without_overwriting_saved_data(tmp_path, monkey
         dash1._auto_save_delay_ms = 40
         dash1._loaded(_dummy_roster())
         dash1.tp_min_morale_var.set("88")
-        dash1.gd_radius_var.set("12")
+        dash1.gm_radius_var.set("12")
         _wait_for_auto_save(dash1, profile_file)
     finally:
         dash1.destroy()
@@ -211,13 +211,13 @@ def test_auto_save_survives_load_without_overwriting_saved_data(tmp_path, monkey
     dash2 = _create_dash(tmp_path, monkeypatch)
     try:
         assert dash2.tp_min_morale_var.get() == "88"
-        assert dash2.gd_radius_var.get() == "12"
+        assert dash2.gm_radius_var.get() == "12"
         dash2._loaded(_dummy_roster())
         dash2.update()
         assert dash2._auto_save_dirty is False
         loaded = ProfileStore.load(profile_file)
         assert loaded.thao_phat.min_morale == "88"
-        assert loaded.goi_dan.radius == "12"
+        assert loaded.goi_man.radius == "12"
     finally:
         dash2.destroy()
 
@@ -237,10 +237,10 @@ def test_auto_save_tree_toggles_and_uncheck_all_generals(tmp_path, monkeypatch):
         _wait_for_auto_save(dash, profile_file)
         assert ProfileStore.load(profile_file).thao_phat.generals == [417506]
 
-        # Uncheck all in Gọi Dân and verify [] persists
-        dash._deselect_all_gd_gens()
+        # Uncheck all in Gọi Man and verify [] persists
+        dash._deselect_all_gm_gens()
         _wait_for_auto_save(dash, profile_file)
-        assert ProfileStore.load(profile_file).goi_dan.generals == []
+        assert ProfileStore.load(profile_file).goi_man.generals == []
 
         # Toggle NC base and resource city
         dash.bld_bases_tree.selection_set("15237")

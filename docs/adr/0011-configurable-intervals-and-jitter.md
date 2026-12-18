@@ -1,6 +1,6 @@
 # Tùy Chỉnh Chu Kỳ Chạy (Interval) Và Độ Trễ Ngẫu Nhiên (Jitter) Cho Các Tính Năng Tự Động
 
-Trong hệ thống tự động hóa LinhVuong, các tác vụ chạy nền (Thảo Phạt, Gọi Dân, Bình Man, Xây Dựng, Nghiên Cứu Đại Học) trước đây được gán chu kỳ kiểm tra lặp cứng (hardcoded intervals: 10s, 15s, 20s, 30s). Người chơi có nhu cầu tối ưu hóa tốc độ chạy linh hoạt theo giai đoạn phát triển (ví dụ: cần xây dựng nhanh hơn khi đang kích hoạt bùa tăng tốc hoặc kéo dài chu kỳ khi tài nguyên cạn kiệt), đồng thời hạn chế nguy cơ bị phát hiện bot do gửi request tuần hoàn với khoảng thời gian cố định tuyệt đối.
+Trong hệ thống tự động hóa LinhVuong, các tác vụ chạy nền (Thảo Phạt, Gọi Man, Bình Man, Xây Dựng, Nghiên Cứu Đại Học) trước đây được gán chu kỳ kiểm tra lặp cứng (hardcoded intervals: 10s, 15s, 20s, 30s). Người chơi có nhu cầu tối ưu hóa tốc độ chạy linh hoạt theo giai đoạn phát triển (ví dụ: cần xây dựng nhanh hơn khi đang kích hoạt bùa tăng tốc hoặc kéo dài chu kỳ khi tài nguyên cạn kiệt), đồng thời hạn chế nguy cơ bị phát hiện bot do gửi request tuần hoàn với khoảng thời gian cố định tuyệt đối.
 
 Các phương án khác đã cân nhắc:
 - Giữ nguyên chu kỳ hardcoded trong mã nguồn: Không đáp ứng được tính linh hoạt khi nhu cầu của người chơi thay đổi theo từng chiến thuật hoặc tốc độ mạng.
@@ -8,7 +8,7 @@ Các phương án khác đã cân nhắc:
 - Gửi request hoàn toàn ngẫu nhiên không có chu kỳ cơ sở: Khiến thời gian chờ không thể dự đoán và gây khó khăn cho người dùng khi giám sát tiến trình.
 
 Quyết định:
-- Chuẩn hóa đơn vị đo lường: Toàn bộ cấu hình chu kỳ trên giao diện người dùng (GUI) được hiển thị và thiết lập thống nhất theo đơn vị **Giây (s)** (`tp_interval`, `gd_interval`, `bm_interval`, `bld_interval`, `res_interval`).
+- Chuẩn hóa đơn vị đo lường: Toàn bộ cấu hình chu kỳ trên giao diện người dùng (GUI) được hiển thị và thiết lập thống nhất theo đơn vị **Giây (s)** (`tp_interval`, `gm_interval`, `bm_interval`, `bld_interval`, `res_interval`).
 - Giới hạn an toàn tối thiểu (Safety Floor): Bắt buộc giá trị chu kỳ có hiệu lực luôn `>= 3.0s` (`max(3.0, interval)`) để bảo vệ tài khoản người dùng khỏi nguy cơ spam gateway.
 - Cơ chế giãn cách ngẫu nhiên nhẹ (Jitter / Anti-bot delay):
   - Bổ sung phương thức `wait_cycle(seconds: float, jitter: float = 2.0) -> bool` vào `BaseTaskRunner` và `ThaoPhatAutoRunner`.

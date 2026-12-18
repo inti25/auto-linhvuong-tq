@@ -20,7 +20,7 @@ Tuy nhiên, trong các phân hệ tác chiến dã ngoại gồm **Bình Man**, 
    - **Xử lý tài nguyên an toàn**: Khi máy chủ phản hồi lỗi (ví dụ mã lỗi 15 do thiếu lúa), ghi log cảnh báo chi tiết và tạm dừng chu kỳ, không thử lại liên tục.
 
 2. **Kích Hoạt Đồng Loạt Trong Chu Kỳ Tác Chiến Bình Man và Gọi Man**:
-   - Trong `run_once()` của `BinhMan` và `GoiDan`, gom toàn bộ danh sách võ tướng xuất kích thiếu sĩ khí và chạy trực tiếp `MoraleTrainer.train_multiple_generals`.
+   - Trong `run_once()` của `BinhMan` và `GoiMan`, gom toàn bộ danh sách võ tướng xuất kích thiếu sĩ khí và chạy trực tiếp `MoraleTrainer.train_multiple_generals`.
    - Toàn bộ võ tướng được kích hoạt nâng sĩ khí đồng thời trên máy chủ, đếm ngược song song và cập nhật nhật ký thời gian thực qua `self.ctx.notify`.
    - Đảm bảo 100% võ tướng đạt chuẩn trước khi bước sang quét tìm Man hoặc gọi Man mới.
 

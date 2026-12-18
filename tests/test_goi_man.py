@@ -5,7 +5,7 @@ from linhvuong.gateway import GatewayClient
 from linhvuong.locks import TargetLocks
 from linhvuong.scan import Scanner
 from linhvuong.tasks.base import CaptchaRequired, TaskContext
-from linhvuong.tasks.goi_dan import VONG_LINH, GoiDan
+from linhvuong.tasks.goi_man import VONG_LINH, GoiMan
 
 
 class Resp:
@@ -50,7 +50,7 @@ def man(x, y, tid, mtype):
     return [tid, mtype, mid_from_coords(x, y)]
 
 
-def test_goi_dan_vong_linh_uses_item_268():
+def test_goi_man_vong_linh_uses_item_268():
     mid = mid_from_coords(2, 2)
     server = FakeServer(
         handlers={
@@ -60,7 +60,7 @@ def test_goi_dan_vong_linh_uses_item_268():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
+    task = GoiMan(ctx, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
     out = task.run_once()
     assert out == "called_and_attacked"
 
@@ -76,7 +76,7 @@ def test_goi_dan_vong_linh_uses_item_268():
     assert call_69["param1"] == "268"
 
 
-def test_goi_dan_thuong_calculates_mid_and_uses_type_63():
+def test_goi_man_thuong_calculates_mid_and_uses_type_63():
     origin_mid = mid_from_coords(5, 5)
     dest_mid = mid_from_coords(5, 6)
     distant_mid = mid_from_coords(12, 12)
@@ -114,7 +114,7 @@ def test_goi_dan_thuong_calculates_mid_and_uses_type_63():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[10], origin=(5, 5), radius=5, mode="dan", target_type=10, city_id=123)
+    task = GoiMan(ctx, generals=[10], origin=(5, 5), radius=5, mode="man", target_type=10, city_id=123)
     out = task.run_once()
     assert out == "called_and_attacked"
 
@@ -125,7 +125,7 @@ def test_goi_dan_thuong_calculates_mid_and_uses_type_63():
     assert call_69["param2"] == str(dest_mid)
 
 
-def test_goi_dan_auto_recover_triggers_heal_and_refill():
+def test_goi_man_auto_recover_triggers_heal_and_refill():
     mid = mid_from_coords(1, 1)
     server = FakeServer(
         map_views={mid: {"npc_tent": [man(1, 1, 777, VONG_LINH)]}},
@@ -136,7 +136,7 @@ def test_goi_dan_auto_recover_triggers_heal_and_refill():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[15, 16],
         origin=(1, 1),
@@ -161,20 +161,20 @@ def test_goi_dan_auto_recover_triggers_heal_and_refill():
     assert refill_calls[0]["lSoldierType"] == "2"
 
 
-def test_goi_dan_stops_on_captcha_at_call():
+def test_goi_man_stops_on_captcha_at_call():
     server = FakeServer(
         handlers={
             "City.ashx?id=50": {"ret": 110},
         }
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[10], origin=(0, 0), radius=5, city_id=123)
+    task = GoiMan(ctx, generals=[10], origin=(0, 0), radius=5, city_id=123)
     with pytest.raises(CaptchaRequired):
         task.run_once()
 
 
 def test_goi_man_level_selection_uses_correct_target_type():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(3, 3)
     dest_mid = mid_from_coords(4, 3)
@@ -225,7 +225,7 @@ def test_goi_man_level_selection_uses_correct_target_type():
 
 
 def test_goi_man_vong_linh_special_type_301():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     mid = mid_from_coords(3, 3)
     server = FakeServer(
@@ -247,7 +247,7 @@ def test_goi_man_vong_linh_special_type_301():
 
 
 def test_goi_man_multiple_target_types_round_robin():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(4, 4)
     dest_mid = mid_from_coords(5, 4)
@@ -293,7 +293,7 @@ def test_goi_man_multiple_target_types_round_robin():
 
 
 def test_goi_man_multiple_target_types_fallback_on_failure():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(4, 4)
     dest_mid = mid_from_coords(5, 4)
@@ -331,7 +331,7 @@ def test_goi_man_multiple_target_types_fallback_on_failure():
     assert calls_69[1]["param1"] == "8002"
 
 
-def test_goi_dan_idle_check_returns_generals_busy():
+def test_goi_man_idle_check_returns_generals_busy():
     server = FakeServer(
         handlers={
             "Common.ashx?id=32": {
@@ -343,7 +343,7 @@ def test_goi_dan_idle_check_returns_generals_busy():
         }
     )
     ctx, alerts = ctx_for(server)
-    task = GoiDan(ctx, generals=[50], origin=(2, 2), radius=5, city_id=123, check_idle=True)
+    task = GoiMan(ctx, generals=[50], origin=(2, 2), radius=5, city_id=123, check_idle=True)
     out = task.run_once()
     assert out == "generals_busy"
     assert any("đang bận" in a for a in alerts)
@@ -351,7 +351,7 @@ def test_goi_dan_idle_check_returns_generals_busy():
     assert [k for k, _ in server.calls if k != "Common.ashx?id=32"] == []
 
 
-def test_goi_dan_attacks_multiple_batches_for_more_than_3_generals():
+def test_goi_man_attacks_multiple_batches_for_more_than_3_generals():
     mid = mid_from_coords(2, 2)
     server = FakeServer(
         handlers={
@@ -363,7 +363,7 @@ def test_goi_dan_attacks_multiple_batches_for_more_than_3_generals():
     delays = []
     ctx, alerts = ctx_for(server)
     # Chọn 4 tướng: Đợt 1 (3 tướng: 10, 11, 12) -> Đợt 2 (1 tướng: 13)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[10, 11, 12, 13],
         origin=(2, 2),
@@ -386,8 +386,8 @@ def test_goi_dan_attacks_multiple_batches_for_more_than_3_generals():
     assert any("Đợt 2/2" in a for a in alerts)
 
 
-def test_goi_dan_enters_active_battle_and_switches_formation_when_generals_in_battlefield():
-    """Khi tướng Gọi Man đã ở trong chiến trường (status=16), GoiDan.run_once() tự động vào
+def test_goi_man_enters_active_battle_and_switches_formation_when_generals_in_battlefield():
+    """Khi tướng Gọi Man đã ở trong chiến trường (status=16), GoiMan.run_once() tự động vào
     chiến trường điều khiển và đổi trận hình khắc chế thay vì bỏ qua với generals_busy.
     """
     server = FakeServer(
@@ -436,7 +436,7 @@ def test_goi_dan_enters_active_battle_and_switches_formation_when_generals_in_ba
     )
     server.cookies = {"uid": "100"}
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50],
         origin=(2, 2),
@@ -454,7 +454,7 @@ def test_goi_dan_enters_active_battle_and_switches_formation_when_generals_in_ba
     assert opt57_calls[0]["lBattleArray"] == "2"
 
 
-def test_goi_dan_target_army_provisioning_and_morale_waiting():
+def test_goi_man_target_army_provisioning_and_morale_waiting():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -496,7 +496,7 @@ def test_goi_dan_target_army_provisioning_and_morale_waiting():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50],
         origin=(2, 2),
@@ -542,11 +542,11 @@ def test_goi_dan_target_army_provisioning_and_morale_waiting():
     assert any(k == "OPT.ashx?id=53" for k, d in server.calls)
 
 
-def test_goi_dan_concurrent_morale_training_all_generals():
+def test_goi_man_concurrent_morale_training_all_generals():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
-    # Giả lập 3 tướng trong đội Gọi Dân/Gọi Man đều có sĩ khí thấp (80, 85, 75 < 95)
+    # Giả lập 3 tướng trong đội Gọi Man đều có sĩ khí thấp (80, 85, 75 < 95)
     c32 = {
         "ret": 0,
         "list": [
@@ -593,7 +593,7 @@ def test_goi_dan_concurrent_morale_training_all_generals():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50, 51, 52],
         origin=(2, 2),
@@ -620,7 +620,7 @@ def test_goi_dan_concurrent_morale_training_all_generals():
     assert not any(k == "OPT.ashx?id=53" for k, d in server.calls)
 
 
-def test_goi_dan_detects_and_logs_boss_man():
+def test_goi_man_detects_and_logs_boss_man():
     """Kiểm tra Gọi Man nhận diện Boss Man (VD: 卑弥呼 tại vị trí 19 với flag=32)
     và log cảnh báo chính xác ra nhật ký:
     VD: 🐉 PHÁT HIỆN BOSS [卑弥呼] tại vị trí 19!"""
@@ -673,7 +673,7 @@ def test_goi_dan_detects_and_logs_boss_man():
     notifies = []
     ctx.notify = lambda m: notifies.append(m)
 
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50],
         origin=(2, 2),
@@ -691,7 +691,7 @@ def test_goi_dan_detects_and_logs_boss_man():
     assert "🐉 PHÁT HIỆN BOSS [卑弥呼] tại vị trí 19!" in boss_alerts[0]
 
 
-def test_goi_dan_vong_linh_call_error_notifications():
+def test_goi_man_vong_linh_call_error_notifications():
     """Kiểm tra gọi Vong Linh (ID 301) thông báo chính xác mã lỗi 236, 90, 39."""
     # 1. Mã 236: Chưa mở sự kiện Vong Linh
     server236 = FakeServer(
@@ -701,7 +701,7 @@ def test_goi_dan_vong_linh_call_error_notifications():
         }
     )
     ctx236, alerts236 = ctx_for(server236)
-    task236 = GoiDan(ctx236, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
+    task236 = GoiMan(ctx236, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
     out236 = task236.run_once()
     assert out236 == "call_failed:236"
     assert any("chưa mở sự kiện Vong Linh" in a and "236" in a for a in alerts236)
@@ -714,15 +714,15 @@ def test_goi_dan_vong_linh_call_error_notifications():
         }
     )
     ctx90, alerts90 = ctx_for(server90)
-    task90 = GoiDan(ctx90, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
+    task90 = GoiMan(ctx90, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
     out90 = task90.run_once()
     assert out90 == "call_failed:90"
     assert any("Hết Bùa Vong Linh" in a and "90" in a for a in alerts90)
 
 
-def test_goi_dan_vong_linh_retries_scanning_with_delay_after_call():
+def test_goi_man_vong_linh_retries_scanning_with_delay_after_call():
     """Khi OPT.ashx?id=69 thành công (ret=0), Vong Linh cần 1-2s mới xuất hiện trên map.
-    GoiDan phải thử quét lại có trễ và mở rộng bán kính quét tìm Vong Linh.
+    GoiMan phải thử quét lại có trễ và mở rộng bán kính quét tìm Vong Linh.
     """
     sleeps = []
 
@@ -748,7 +748,7 @@ def test_goi_dan_vong_linh_retries_scanning_with_delay_after_call():
     server.post = custom_post
 
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[10],
         origin=(2, 2),
@@ -762,7 +762,7 @@ def test_goi_dan_vong_linh_retries_scanning_with_delay_after_call():
     assert len(sleeps) >= 1  # Có gọi sleep giữa các lượt quét
 
 
-def test_goi_dan_locks_existing_target_before_attack():
+def test_goi_man_locks_existing_target_before_attack():
     """Mục tiêu có sẵn quanh thành phải được khóa (TargetLocks) trước khi tấn công."""
     mid = mid_from_coords(2, 2)
     server = FakeServer(
@@ -770,17 +770,17 @@ def test_goi_dan_locks_existing_target_before_attack():
         handlers={"OPT.ashx?id=53": {"ret": 0}},
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
+    task = GoiMan(ctx, generals=[10], origin=(2, 2), radius=5, mode="vong_linh", city_id=123)
     out = task.run_once()
     assert out == "attacked"
     assert ctx.locks.is_locked(777)
 
 
-def test_goi_dan_runner_stops_on_call_failed_236_and_90():
-    """GoiDanAutoRunner phải dừng nhiệm vụ khi gặp mã lỗi 236 (chưa mở sự kiện) hoặc 90 (hết bùa)
+def test_goi_man_runner_stops_on_call_failed_236_and_90():
+    """GoiManAutoRunner phải dừng nhiệm vụ khi gặp mã lỗi 236 (chưa mở sự kiện) hoặc 90 (hết bùa)
     thay vì spam vòng lặp vô hạn lên server.
     """
-    from linhvuong.dashboard import GoiDanAutoRunner
+    from linhvuong.dashboard import GoiManAutoRunner
 
     class MockTask:
         mode = "vong_linh"
@@ -797,7 +797,7 @@ def test_goi_dan_runner_stops_on_call_failed_236_and_90():
     # 1. Thử nghiệm mã lỗi 236
     task236 = MockTask("call_failed:236")
     logs236, statuses236 = [], []
-    runner236 = GoiDanAutoRunner(task236, interval=0.01, log_cb=logs236.append, status_cb=statuses236.append)
+    runner236 = GoiManAutoRunner(task236, interval=0.01, log_cb=logs236.append, status_cb=statuses236.append)
     runner236.run()
     assert task236.calls == 1
     assert any("236" in l for l in logs236)
@@ -806,7 +806,7 @@ def test_goi_dan_runner_stops_on_call_failed_236_and_90():
     # 2. Thử nghiệm mã lỗi 90
     task90 = MockTask("call_failed:90")
     logs90, statuses90 = [], []
-    runner90 = GoiDanAutoRunner(task90, interval=0.01, log_cb=logs90.append, status_cb=statuses90.append)
+    runner90 = GoiManAutoRunner(task90, interval=0.01, log_cb=logs90.append, status_cb=statuses90.append)
     runner90.run()
     assert task90.calls == 1
     assert any("90" in l for l in logs90)
@@ -814,7 +814,7 @@ def test_goi_dan_runner_stops_on_call_failed_236_and_90():
 
 
 def test_goi_man_returns_no_target_when_no_pullable_man_exists():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     server = FakeServer(
         handlers={
@@ -831,7 +831,7 @@ def test_goi_man_returns_no_target_when_no_pullable_man_exists():
 
 
 def test_goi_man_retries_another_empty_tile_when_ret_39():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(5, 5)
     dest_1 = mid_from_coords(5, 6)
@@ -874,7 +874,7 @@ def test_goi_man_retries_another_empty_tile_when_ret_39():
 
 
 def test_goi_man_releases_pull_lock_when_pull_fails():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(5, 5)
     dest_mid = mid_from_coords(5, 6)
@@ -903,7 +903,7 @@ def test_goi_man_releases_pull_lock_when_pull_fails():
 
 
 def test_goi_man_round_robin_falls_back_when_target_not_found_after_call():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(4, 4)
     dest_mid = mid_from_coords(5, 4)
@@ -940,7 +940,7 @@ def test_goi_man_round_robin_falls_back_when_target_not_found_after_call():
 
 def test_goi_man_fallback_empty_tiles_respect_map_bounds():
     from linhvuong.coords import MAP_MAX, MAP_MIN, coords_from_mid
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     server = FakeServer()
     ctx, _ = ctx_for(server)
@@ -955,7 +955,7 @@ def test_goi_man_fallback_empty_tiles_respect_map_bounds():
 
 def test_goi_man_taken_invalidates_map_cache_and_locks_with_owner():
     from linhvuong.tasks.base import RET_TAKEN_BY_OTHER
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(4, 4)
     dest_mid = mid_from_coords(5, 4)
@@ -1008,7 +1008,7 @@ def test_goi_man_refuses_attack_if_pulled_target_not_near_city():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[10], origin=(20, 20), radius=5, mode="dan", target_type=1, city_id=123)
+    task = GoiMan(ctx, generals=[10], origin=(20, 20), radius=5, mode="man", target_type=1, city_id=123)
     out = task.run_once()
 
     assert out == "target_not_found_after_call"
@@ -1016,7 +1016,7 @@ def test_goi_man_refuses_attack_if_pulled_target_not_near_city():
     assert not ctx.locks.is_locked(1107)
 
 
-def test_goi_dan_large_radius_pulls_distant_man_to_city_before_attack():
+def test_goi_man_large_radius_pulls_distant_man_to_city_before_attack():
     """Khi đặt bán kính quét lớn (vd radius=100), phải dùng đạo cụ kéo Man ở xa về sát thành rồi mới xuất quân."""
     origin_mid = mid_from_coords(180, 67)
     far_mid = mid_from_coords(250, 67)  # 70 ô (10 * step=7)
@@ -1039,7 +1039,7 @@ def test_goi_dan_large_radius_pulls_distant_man_to_city_before_attack():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(ctx, generals=[6330], origin=(180, 67), radius=100, mode="dan", target_type=1, city_id=10254)
+    task = GoiMan(ctx, generals=[6330], origin=(180, 67), radius=100, mode="man", target_type=1, city_id=10254)
     out = task.run_once()
 
     assert out == "called_and_attacked"
@@ -1052,7 +1052,7 @@ def test_goi_dan_large_radius_pulls_distant_man_to_city_before_attack():
     assert call_53["lDestID"] == str(empty_mid)
 
 
-def test_goi_dan_existing_man_outside_near_city_radius_is_pulled_not_marched():
+def test_goi_man_existing_man_outside_near_city_radius_is_pulled_not_marched():
     """Man nằm trong viewport gốc nhưng ngoài ngưỡng sát thành (dist > 6) cũng phải kéo về sát thành trước khi đánh."""
     origin_mid = mid_from_coords(180, 67)
     empty_mid = mid_from_coords(181, 67)
@@ -1076,7 +1076,7 @@ def test_goi_dan_existing_man_outside_near_city_radius_is_pulled_not_marched():
     )
     ctx, _ = ctx_for(server)
     ctx.scanner.workers = 1
-    task = GoiDan(ctx, generals=[6330], origin=(180, 67), radius=5, mode="dan", target_type=1, city_id=10254)
+    task = GoiMan(ctx, generals=[6330], origin=(180, 67), radius=5, mode="man", target_type=1, city_id=10254)
     out = task.run_once()
 
     assert out == "called_and_attacked"
@@ -1103,7 +1103,7 @@ def test_find_empty_mids_near_supports_negative_coordinates():
 
 def test_goi_man_vong_linh_209_not_found_falls_back_to_next_type():
     """ADR-0024 §5: Khi Vong Linh (301) trả ret=209 nhưng không quét thấy quanh thành, phải fallback sang loại kế tiếp."""
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(20, 20)
     far_mid = mid_from_coords(34, 20)
@@ -1174,7 +1174,7 @@ def test_find_empty_mids_near_s1_s57_sparse_infos_falls_back_excluding_occupied(
 
 def test_goi_man_marks_busy_target_on_209_and_tries_next_candidate():
     """Khi kéo một Man gặp ret=209 (đang đóng băng/giao chiến), phải đánh dấu khóa nó và thử Man khác."""
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(20, 20)
     empty_mid = mid_from_coords(21, 20)
@@ -1233,7 +1233,7 @@ def test_goi_man_auto_swap_tactician_and_fallback_when_no_replacement():
         }
     )
     ctx1, alerts1 = ctx_for(server1)
-    task1 = GoiDan(
+    task1 = GoiMan(
         ctx1,
         generals=[10],
         origin=(2, 2),
@@ -1275,7 +1275,7 @@ def test_goi_man_auto_swap_tactician_and_fallback_when_no_replacement():
         }
     )
     ctx2, alerts2 = ctx_for(server2)
-    task2 = GoiDan(
+    task2 = GoiMan(
         ctx2,
         generals=[10],
         origin=(2, 2),
@@ -1291,7 +1291,7 @@ def test_goi_man_auto_swap_tactician_and_fallback_when_no_replacement():
     assert any("không có Văn quan đủ thể lực" in m for m in alerts2)
 
 
-def test_goi_dan_vong_linh_prioritizes_provisioning_and_morale_before_stamina_wait():
+def test_goi_man_vong_linh_prioritizes_provisioning_and_morale_before_stamina_wait():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -1319,7 +1319,7 @@ def test_goi_dan_vong_linh_prioritizes_provisioning_and_morale_before_stamina_wa
         },
     )
     ctx, alerts = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50],
         origin=(2, 2),
@@ -1370,7 +1370,7 @@ def test_goi_dan_vong_linh_prioritizes_provisioning_and_morale_before_stamina_wa
 
 
 def test_goi_man_helper_caller_pulls_via_alt_gateway_and_main_attacks():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(180, 67)
     far_mid = mid_from_coords(194, 67)
@@ -1433,7 +1433,7 @@ def test_goi_man_helper_caller_pulls_via_alt_gateway_and_main_attacks():
 
 
 def test_goi_man_helper_caller_blocks_vong_linh_301():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     main_server = FakeServer()
     alt_gw = GatewayClient(53, FakeServer(), sleep=lambda _s: None)
@@ -1448,7 +1448,7 @@ def test_goi_man_helper_caller_blocks_vong_linh_301():
 
 def test_goi_man_helper_caller_errors_stop_without_fallback_and_near_man_skips_alt():
     from linhvuong.helper_caller import HelperCallerLoginError
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(20, 20)
     far_mid = mid_from_coords(34, 20)
@@ -1536,7 +1536,7 @@ def test_goi_man_helper_caller_errors_stop_without_fallback_and_near_man_skips_a
 
 
 def test_helper_caller_session_lifecycle_and_runner_stop():
-    from linhvuong.dashboard.runners import GoiDanAutoRunner
+    from linhvuong.dashboard.runners import GoiManAutoRunner
     from linhvuong.engine import AutomationEngine
     from linhvuong.helper_caller import HelperCallerSession
 
@@ -1574,7 +1574,7 @@ def test_helper_caller_session_lifecycle_and_runner_stop():
     closed = []
 
     class DummyTask:
-        mode = "dan"
+        mode = "man"
 
         def run_once(self):
             return "caller_captcha"
@@ -1583,12 +1583,12 @@ def test_helper_caller_session_lifecycle_and_runner_stop():
             closed.append("closed")
 
     eng = AutomationEngine()
-    eng.start("goidan", DummyTask(), interval=30.0, jitter=0.0)
-    eng.get_runner("goidan").join(timeout=2.0)
-    assert not eng.is_running("goidan")
+    eng.start("goiman", DummyTask(), interval=30.0, jitter=0.0)
+    eng.get_runner("goiman").join(timeout=2.0)
+    assert not eng.is_running("goiman")
     assert closed == ["closed"]
 
-    runner = GoiDanAutoRunner(DummyTask(), interval=30.0, log_cb=lambda _m: None, status_cb=lambda _s: None)
+    runner = GoiManAutoRunner(DummyTask(), interval=30.0, log_cb=lambda _m: None, status_cb=lambda _s: None)
     runner.start()
     runner.join(timeout=2.0)
     assert not runner.is_alive()
@@ -1596,7 +1596,7 @@ def test_helper_caller_session_lifecycle_and_runner_stop():
 
 
 def test_goi_man_helper_caller_fallback_scans_around_helper_city_via_c7_and_c32():
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
 
     origin_mid = mid_from_coords(180, 67)
     empty_mid = mid_from_coords(179, 67)
@@ -1684,7 +1684,7 @@ def test_goi_man_helper_caller_fallback_scans_around_helper_city_via_c7_and_c32(
     assert any(k == "OPT.ashx?id=69" and d.get("param1") == "8803" for k, d in alt_server_c32.calls)
 
 
-def test_goi_dan_even_troops_balances_before_recruit_and_refreshes_morale():
+def test_goi_man_even_troops_balances_before_recruit_and_refreshes_morale():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -1730,7 +1730,7 @@ def test_goi_dan_even_troops_balances_before_recruit_and_refreshes_morale():
         },
     )
     ctx, _ = ctx_for(server)
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50, 51],
         origin=(2, 2),
@@ -1756,7 +1756,7 @@ def test_goi_dan_even_troops_balances_before_recruit_and_refreshes_morale():
     assert sum(1 for k, _ in server.calls if k == "Common.ashx?id=76") >= 2
 
 
-def test_goi_dan_partial_provision_trains_morale_and_waits_for_100pct_even_with_zero_threshold():
+def test_goi_man_partial_provision_trains_morale_and_waits_for_100pct_even_with_zero_threshold():
     from linhvuong.troops import ArmyProvisioner, TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -1809,7 +1809,7 @@ def test_goi_dan_partial_provision_trains_morale_and_waits_for_100pct_even_with_
     srv = StatefulServer()
     ctx, _ = ctx_for(srv)
     prov = ArmyProvisioner(ctx.gateway, sleep_fn=lambda s: None, clock_fn=lambda: clock[0])
-    task = GoiDan(
+    task = GoiMan(
         ctx,
         generals=[50],
         origin=(2, 2),
@@ -1846,7 +1846,7 @@ def test_goi_dan_partial_provision_trains_morale_and_waits_for_100pct_even_with_
 def test_goi_man_full_map_pulls_distant_target_ignores_source_capital_and_protects_dest_tile(tmp_path):
     """Quét toàn bản đồ kéo được Man Thường ở rất xa, không lọc Man nguồn theo Thiên Thành ở xa
     nhưng vẫn tôn trọng skip_capital_radius cho ô trống đích quanh Thành."""
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
     from linhvuong.world_map_index import WorldMapIndex
 
     origin = (20, 20)
@@ -1905,7 +1905,7 @@ def test_goi_man_full_map_pulls_distant_target_ignores_source_capital_and_protec
 
 def test_goi_man_full_map_retries_next_pooled_target_on_208_and_helper_split(tmp_path):
     """Khi mục tiêu trong Bộ Đệm trả ret=208, phải xóa khỏi đệm, thử ứng viên kế và Acc gọi hộ chỉ gọi OPT.ashx?id=69."""
-    from linhvuong.tasks.goi_dan import GoiMan
+    from linhvuong.tasks.goi_man import GoiMan
     from linhvuong.world_map_index import WorldMapIndex
 
     origin = (20, 20)
@@ -1961,12 +1961,12 @@ def test_goi_man_full_map_retries_next_pooled_target_on_208_and_helper_split(tmp
     assert idx.pop_pooled_target(1, ctx.locks) is None
 
 
-def test_goidan_profile_scan_full_map_defaults_true_and_roundtrips():
-    from linhvuong.profile import GoiDanProfile
+def test_goiman_profile_scan_full_map_defaults_true_and_roundtrips():
+    from linhvuong.profile import GoiManProfile
 
-    p_default = GoiDanProfile.from_dict({})
+    p_default = GoiManProfile.from_dict({})
     assert p_default.scan_full_map is True
-    p_off = GoiDanProfile.from_dict({"scan_full_map": False})
+    p_off = GoiManProfile.from_dict({"scan_full_map": False})
     assert p_off.scan_full_map is False
 
 
@@ -1981,7 +1981,7 @@ def _ring_mids(ox: int, oy: int, ring: int) -> list[int]:
 
 def test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator
+    from linhvuong.tasks.goi_man import DestTileRotator
 
     origin = (50, 50)
     ring1 = _ring_mids(*origin, 1)
@@ -2006,7 +2006,7 @@ def test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate():
 
 def test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator
+    from linhvuong.tasks.goi_man import DestTileRotator
 
     origin = (50, 50)
     ring1 = _ring_mids(*origin, 1)[:3]
@@ -2030,7 +2030,7 @@ def test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1():
 
 def test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator
+    from linhvuong.tasks.goi_man import DestTileRotator
 
     origin = (50, 50)
     ring1 = _ring_mids(*origin, 1)[:1]
@@ -2053,7 +2053,7 @@ def test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles
 
 def test_dest_rotator_isolates_history_per_city_id():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator
+    from linhvuong.tasks.goi_man import DestTileRotator
 
     origin = (10, 10)
     ring1 = _ring_mids(*origin, 1)[:2]
@@ -2075,7 +2075,7 @@ def test_dest_rotator_isolates_history_per_city_id():
 
 def test_goi_man_rotates_destination_tiles_across_turns_and_shared_rotator():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2137,7 +2137,7 @@ def test_goi_man_rotates_destination_tiles_across_turns_and_shared_rotator():
 
 def test_goi_man_ret39_tries_beyond_five_tiles_and_does_not_mark_occupied_tiles_used():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2203,7 +2203,7 @@ def test_goi_man_ret39_tries_beyond_five_tiles_and_does_not_mark_occupied_tiles_
 
 def test_goi_man_ret39_all_ring1_falls_back_to_ring2():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2250,7 +2250,7 @@ def test_goi_man_ret39_all_ring1_falls_back_to_ring2():
 
 def test_goi_man_ret209_source_error_does_not_consume_dest_tile():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2311,7 +2311,7 @@ def test_goi_man_ret209_source_error_does_not_consume_dest_tile():
 
 def test_goi_man_existing_near_target_avoids_same_tile_on_next_pull():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2368,7 +2368,7 @@ def test_goi_man_existing_near_target_avoids_same_tile_on_next_pull():
 
 def test_goi_man_helper_caller_also_rotates_destination_tiles():
     import random
-    from linhvuong.tasks.goi_dan import DestTileRotator, GoiMan
+    from linhvuong.tasks.goi_man import DestTileRotator, GoiMan
 
     origin = (20, 20)
     origin_mid = mid_from_coords(*origin)
@@ -2420,10 +2420,10 @@ def test_goi_man_helper_caller_also_rotates_destination_tiles():
     assert set(helper_dests).issubset(set(ring1))
 
 
-def test_runtime_and_dashboard_share_goidan_dest_rotator_across_task_creations(tmp_path):
+def test_runtime_and_dashboard_share_goiman_dest_rotator_across_task_creations(tmp_path):
     from unittest.mock import MagicMock
     import requests
-    from linhvuong.dashboard.goidan import GoiDanMixin
+    from linhvuong.dashboard.goiman import GoiManMixin
     from linhvuong.roster import City, Roster
     from linhvuong.runtime import AccountSession
 
@@ -2432,13 +2432,13 @@ def test_runtime_and_dashboard_share_goidan_dest_rotator_across_task_creations(t
 
     sess = AccountSession("rotator_user @ S53", requests.Session(), 53, "rotator_user", data_dir=tmp_path)
     sess.roster = roster
-    sess.profile.goi_dan.city_id = 1001
-    sess.profile.goi_dan.generals = [10]
+    sess.profile.goi_man.city_id = 1001
+    sess.profile.goi_man.generals = [10]
 
-    rt_task1 = sess._create_goidan_task()
-    rt_task2 = sess._create_goidan_task()
-    assert rt_task1.dest_rotator is sess._goidan_dest_rotator
-    assert rt_task2.dest_rotator is sess._goidan_dest_rotator
+    rt_task1 = sess._create_goiman_task()
+    rt_task2 = sess._create_goiman_task()
+    assert rt_task1.dest_rotator is sess._goiman_dest_rotator
+    assert rt_task2.dest_rotator is sess._goiman_dest_rotator
 
     class _DummyVar:
         def __init__(self, val):
@@ -2465,43 +2465,43 @@ def test_runtime_and_dashboard_share_goidan_dest_rotator_across_task_creations(t
         def get_selected(self):
             return [1]
 
-    class _DummyHolder(GoiDanMixin):
+    class _DummyHolder(GoiManMixin):
         def __init__(self):
             self.gateway = MagicMock(server_id=53)
             self.roster = roster
             self.shared_target_locks = TargetLocks()
-            self.gd_city_combo = _DummyCombo()
-            self.gd_gen_tree = _DummyTree()
-            self.gd_target_dropdown = _DummyDropdown()
-            self.gd_radius_var = _DummyVar("5")
-            self.gd_recover_var = _DummyVar(True)
-            self.gd_target_inf_var = _DummyVar("0")
-            self.gd_target_cav_var = _DummyVar("0")
-            self.gd_target_arc_var = _DummyVar("0")
-            self.gd_min_morale_var = _DummyVar("95")
-            self.gd_scan_full_map_var = _DummyVar(False)
+            self.gm_city_combo = _DummyCombo()
+            self.gm_gen_tree = _DummyTree()
+            self.gm_target_dropdown = _DummyDropdown()
+            self.gm_radius_var = _DummyVar("5")
+            self.gm_recover_var = _DummyVar(True)
+            self.gm_target_inf_var = _DummyVar("0")
+            self.gm_target_cav_var = _DummyVar("0")
+            self.gm_target_arc_var = _DummyVar("0")
+            self.gm_min_morale_var = _DummyVar("95")
+            self.gm_scan_full_map_var = _DummyVar(False)
 
         def after(self, *_a, **_kw):
             return None
 
-        def _build_gd_caller_provider(self, *_a, **_kw):
+        def _build_gm_caller_provider(self, *_a, **_kw):
             return None, ""
 
         def _build_combat_config(self, **_kw):
             return None
 
-        def _resolve_gd_server_id(self):
+        def _resolve_gm_server_id(self):
             return 53
 
     holder = _DummyHolder()
-    ui_task1 = holder._create_goidan_task()
-    ui_task2 = holder._create_goidan_task()
+    ui_task1 = holder._create_goiman_task()
+    ui_task2 = holder._create_goiman_task()
     assert ui_task1 is not None and ui_task2 is not None
-    assert ui_task1.dest_rotator is holder._goidan_dest_rotator
-    assert ui_task2.dest_rotator is holder._goidan_dest_rotator
+    assert ui_task1.dest_rotator is holder._goiman_dest_rotator
+    assert ui_task2.dest_rotator is holder._goiman_dest_rotator
 
 
-def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
+def test_goi_man_trains_to_100_and_marches_when_above_min_morale():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -2535,7 +2535,7 @@ def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
     # 1. 95/100, up_t=0, đủ quân -> nâng +5 TRƯỚC OPT 69 & OPT 53 rồi gọi & đánh ngay
     srv1 = _make_server(morale=95, up_t=0, inf=1000)
     ctx1, _ = ctx_for(srv1)
-    t1 = GoiDan(
+    t1 = GoiMan(
         ctx1, generals=[50], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
         min_morale=95, sleep_fn=lambda s: None,
@@ -2548,7 +2548,7 @@ def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
     # 2. 96/100, up_t=120, đủ quân -> không gọi OPT 47, gọi & đánh ngay
     srv2 = _make_server(morale=96, up_t=120, inf=1000)
     ctx2, _ = ctx_for(srv2)
-    t2 = GoiDan(
+    t2 = GoiMan(
         ctx2, generals=[50], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
         min_morale=95, sleep_fn=lambda s: None,
@@ -2559,7 +2559,7 @@ def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
     # 3. 96/100, up_t=120, thiếu quân (600/1000) -> waiting_troops, không gọi OPT 69 hay OPT 53
     srv3 = _make_server(morale=96, up_t=120, inf=600)
     ctx3, _ = ctx_for(srv3)
-    t3 = GoiDan(
+    t3 = GoiMan(
         ctx3, generals=[50], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
         min_morale=95, sleep_fn=lambda s: None,
@@ -2570,7 +2570,7 @@ def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
     # 4. even_troops=True: lệch quân (1000 vs 400) và tướng 50 đang up_t=120, auto_recruit=False -> waiting_troops
     srv4 = _make_server(morale=96, up_t=120, inf=1000, gid2_inf=400)
     ctx4, _ = ctx_for(srv4)
-    t4 = GoiDan(
+    t4 = GoiMan(
         ctx4, generals=[50, 51], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=False, auto_morale=True,
         even_troops=True, min_morale=95, sleep_fn=lambda s: None,
@@ -2579,7 +2579,7 @@ def test_goi_dan_trains_to_100_and_marches_when_above_min_morale():
     assert not any(k in ("OPT.ashx?id=69", "OPT.ashx?id=53") for k, _ in srv4.calls)
 
 
-def test_goi_dan_auto_morale_false_unchanged_and_recover_skips_upgrading():
+def test_goi_man_auto_morale_false_unchanged_and_recover_skips_upgrading():
     from linhvuong.troops import TargetArmy
 
     mid = mid_from_coords(2, 2)
@@ -2606,7 +2606,7 @@ def test_goi_dan_auto_morale_false_unchanged_and_recover_skips_upgrading():
         lambda: srv1.map_views.update({mid: {"npc_tent": [man(2, 2, 999, VONG_LINH)]}}) or {"ret": 0}
     )
     ctx1, _ = ctx_for(srv1)
-    t1 = GoiDan(
+    t1 = GoiMan(
         ctx1, generals=[50], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=False,
         even_troops=True, min_morale=95, sleep_fn=lambda s: None,
@@ -2643,7 +2643,7 @@ def test_goi_dan_auto_morale_false_unchanged_and_recover_skips_upgrading():
         },
     )
     ctx2, _ = ctx_for(srv2)
-    t2 = GoiDan(
+    t2 = GoiMan(
         ctx2, generals=[50, 51], origin=(2, 2), radius=5, city_id=123,
         target_army=TargetArmy(infantry=1000), auto_recruit=True, auto_morale=True,
         sleep_fn=lambda s: None,
@@ -2651,6 +2651,12 @@ def test_goi_dan_auto_morale_false_unchanged_and_recover_skips_upgrading():
     t2.recover_generals()
     opt6_gids = {int(d["lGeneralID"]) for k, d in srv2.calls if k == "OPT.ashx?id=6"}
     assert opt6_gids == {51}
+
+
+def test_goi_man_legacy_dan_mode_normalizes_to_man():
+    ctx, _ = ctx_for(FakeServer())
+    t = GoiMan(ctx, generals=[10], origin=(0, 0), radius=5, mode="dan", target_type=1, city_id=123)
+    assert t.mode == "man"
 
 
 

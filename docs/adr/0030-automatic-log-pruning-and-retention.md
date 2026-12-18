@@ -15,7 +15,7 @@ Khi bot Linh Vương hoạt động liên tục trong thời gian dài (treo má
 ### 1. Cắt Tỉa Nhật Ký Giao Diện Theo Khối (GUI Batch Pruning)
 Trong [`linhvuong/dashboard.py`](../../linhvuong/dashboard.py):
 - Xác lập các hằng số cấu hình chuẩn:
-  - `DEFAULT_MAX_LOG_LINES = 500`: Ngưỡng dòng tối đa cho các tab tác vụ thường (`tp_log_text`, `gd_log_text`, `bm_log_text`, `bld_log_text`, `logis_log_text`, `_open_log_window`).
+  - `DEFAULT_MAX_LOG_LINES = 500`: Ngưỡng dòng tối đa cho các tab tác vụ thường (`tp_log_text`, `gm_log_text`, `bm_log_text`, `bld_log_text`, `logis_log_text`, `_open_log_window`).
   - `BATCH_TRIM_LINES = 100`: Số dòng cắt tỉa theo khối cho các tab tác vụ thường.
   - `COMBAT_MAX_LOG_LINES = 300`: Ngưỡng dòng tối đa cho tab Chiến Trường (`bt_log_text`).
   - `COMBAT_TRIM_LINES = 60`: Số dòng cắt tỉa theo khối cho tab Chiến Trường.
@@ -33,7 +33,7 @@ Trong [`linhvuong/dashboard.py`](../../linhvuong/dashboard.py):
 ### 2. Bổ Sung Nút Xóa Thủ Công Trên Giao Diện
 - Trang bị thêm nút bấm `🗑️ Xóa` trên thanh tiêu đề của khung nhật ký tại:
   - Tab Thảo Phạt (`_tp_clear_log`)
-  - Tab Gọi Man (`_gd_clear_log`)
+  - Tab Gọi Man (`_gm_clear_log`)
   - Tab Bình Man (`_bm_clear_log`)
 - Đảm bảo tính nhất quán với nút xóa đã có sẵn ở cửa sổ Nhật ký Nội chính (`_open_log_window`) và tab Chiến trường (`_bt_clear_log`).
 

@@ -10,5 +10,5 @@ Chúng tôi quyết định xây dựng **Đồng Bộ Quân Giới** như một
   - *Tự động chọn Quân Giới tốt nhất từ kho Thành (`Auto-Best`)*: Bị loại vì cấu hình ô 2–3 đa binh chủng phụ thuộc ý đồ người chơi và dễ lệch so với tướng chủ lực khi kho các Thành khác nhau.
   - *Lưu tướng mẫu vào Hồ Sơ và tự đồng bộ trước `OPT.ashx?id=6` (`ArmyProvisioner`)*: Bị loại để giữ **Đồng Bộ Quân Giới** đơn giản, an toàn, không can thiệp ngoài ý muốn vào Thảo Phạt, Bình Man hay Gọi Man.
 - **Consequences**:
-  - Không thay đổi lược đồ `Profile` (`ProfileStore`) hay logic `ArmyProvisioner`, `ThaoPhat`, `BinhMan`, `GoiDan`.
+  - Không thay đổi lược đồ `Profile` (`ProfileStore`) hay logic `ArmyProvisioner`, `ThaoPhat`, `BinhMan`, `GoiMan`.
   - Hỗ trợ đồng bộ từng phần (chỉ ghi những binh chủng/trận hình được chọn và có khác biệt), bỏ qua tướng bận (`status != 0`) và chính tướng mẫu, đồng thời ghi log rõ lỗi thiếu kho (`ret=42`) hoặc thiếu quân giới chính khi đã có lính (`ret=71`).
