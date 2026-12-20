@@ -1,21 +1,25 @@
-"""Đồng bộ Hồ Sơ Cấu Hình Tổng Hợp & Tự Động Lưu (Auto-Save) khi chỉnh UI."""
+"""Điều phối Tự động lưu & Nạp/Lưu Hồ Sơ Cấu Hình Tổng Hợp trên Dashboard."""
 
-from contextlib import contextmanager
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog as _default_filedialog, messagebox as _default_messagebox
+from tkinter import filedialog, messagebox as _default_messagebox, ttk
 from typing import Optional
 
 from ..notifications import NotificationConfig
 from ..profile import Profile, ProfileStore
-from .shared import resolve_dashboard_symbol
+from .shared import (
+    apply_action_mode_widgets,
+    resolve_dashboard_symbol,
+    sync_action_mode_from_combo,
+)
 
 logger = logging.getLogger("linhvuong.dashboard")
 
 
 class ProfileSyncMixin:
-    """Điều phối thu thập, nạp, lưu tay và tự động lưu cấu hình Dashboard."""
+    """Quản lý auto-save debounce, nạp/lưu Profile JSON và gắn hooks tự động lưu."""
 
     @contextmanager
     def _suppress_auto_save(self):
@@ -25,7 +29,7 @@ class ProfileSyncMixin:
         finally:
             self._auto_save_suppress_depth = max(0, getattr(self, "_auto_save_suppress_depth", 1) - 1)
 
-    def _cancel_auto_save_timer(self):
+    def _cancel_auto_save_timer(self) -> None:
         after_id = getattr(self, "_auto_save_after_id", None)
         if after_id is not None:
             try:
@@ -34,72 +38,60 @@ class ProfileSyncMixin:
                 pass
             self._auto_save_after_id = None
 
-    def _resolve_active_profile_target(self) -> Path:
-        from ..paths import get_data_dir
-
-        active = getattr(self, "_active_profile_path", None)
-        if active is not None:
-            return Path(active)
-        def_name = getattr(self, "default_profile_name", "auto_profile.json")
-        if hasattr(self, "profile_path_var"):
-            val = (self.profile_path_var.get() or "").strip()
-            if val:
-                p = Path(val)
-                return p if p.is_absolute() or p.parent != Path(".") else get_data_dir() / p
-        p_def = Path(def_name)
-        return p_def if p_def.is_absolute() or p_def.parent != Path(".") else get_data_dir() / p_def
-
-    def _schedule_auto_save(self, *_args):
-        if not getattr(self, "_auto_save_enabled", False):
+    def _schedule_auto_save(self, *_args) -> None:
+        if getattr(self, "_destroyed", False):
+            return
+        if not getattr(self, "_auto_save_enabled", True):
             return
         if getattr(self, "_auto_save_suppress_depth", 0) > 0:
             return
-        if getattr(self, "_closing", False) or getattr(self, "_destroyed", False):
-            return
         self._auto_save_dirty = True
         self._cancel_auto_save_timer()
-        delay_ms = int(getattr(self, "_auto_save_delay_ms", 400))
+        delay_ms = max(0, int(getattr(self, "_auto_save_delay_ms", 400)))
         try:
             self._auto_save_after_id = self.after(delay_ms, self._flush_auto_save)
-        except (RuntimeError, tk.TclError):
-            self._auto_save_after_id = None
+        except Exception:
+            self._flush_auto_save()
 
-    def _flush_auto_save(self):
+    def _flush_auto_save(self) -> None:
         self._auto_save_after_id = None
-        if not getattr(self, "_auto_save_enabled", False):
+        if getattr(self, "_destroyed", False):
+            return
+        if not getattr(self, "_auto_save_enabled", True):
+            self._auto_save_dirty = False
             return
         if not getattr(self, "_auto_save_dirty", False):
             return
         if getattr(self, "_auto_save_suppress_depth", 0) > 0:
             return
+        self._auto_save_dirty = False
         try:
-            self._save_unified_profile(self._resolve_active_profile_target())
-        except Exception as exc:
-            logger.debug(f"Auto-save hồ sơ cấu hình thất bại: {exc}")
+            self._save_unified_profile()
+        except Exception as e:
+            logger.debug(f"Tự động lưu hồ sơ thất bại: {e}")
 
-    def _on_craft_form_var_changed(self, *_args):
+    def _on_craft_form_var_changed(self, *_args) -> None:
         if getattr(self, "_auto_save_suppress_depth", 0) > 0:
             return
         if hasattr(self, "_save_current_craft_form_to_config"):
             self._save_current_craft_form_to_config()
-        if hasattr(self, "_refresh_craft_tree"):
-            self._refresh_craft_tree()
         self._schedule_auto_save()
 
-    def _bind_auto_save_hooks(self):
-        if getattr(self, "_auto_save_hooks_bound", False):
-            return
-        self._auto_save_hooks_bound = True
-
-        # Các tk.Variable đại diện cho cấu hình được lưu trong hồ sơ tổng hợp
-        persisted_vars = (
-            # Building & Resource
+    def _bind_auto_save_hooks(self) -> None:
+        """Gắn listener cho toàn bộ biến, combobox và dropdown cấu hình trên giao diện."""
+        traced_vars = (
+            # Xây dựng & Nội chính
             "bld_speedup_var",
             "bld_speedup_hours_var",
             "bld_open_box_var",
+            "bld_interval_var",
             "bld_box_max_var",
             "bld_box_fallback_var",
-            "bld_interval_var",
+            # Nghiên cứu
+            "res_art_var",
+            "res_even_var",
+            "res_interval_var",
+            # Tài nguyên & Phụ trợ
             "res_gold_thresh_var",
             "res_wood_pct_var",
             "res_iron_pct_var",
@@ -108,15 +100,9 @@ class ProfileSyncMixin:
             "res_prefer_market_var",
             "res_auto_sell_var",
             "res_sell_pct_var",
-            # Research
-            "res_art_var",
-            "res_even_var",
-            "res_interval_var",
-            # Auxiliary & Logistics & DiTrai
             "aux_daily_reward_var",
             "aux_comfort_var",
             "aux_boost_var",
-            "aux_tribute_var",
             "aux_general_visit_var",
             "aux_training_var",
             "aux_explore_var",
@@ -127,9 +113,10 @@ class ProfileSyncMixin:
             "log_interval_var",
             "log_transfer_mode_var",
             "army_xfer_loop_var",
+            # Dịch trại
             "dt_dest_x_var",
             "dt_dest_y_var",
-            # Thao Phat
+            # Thảo phạt
             "tp_target_inf_var",
             "tp_target_cav_var",
             "tp_target_arc_var",
@@ -137,31 +124,28 @@ class ProfileSyncMixin:
             "tp_auto_morale_var",
             "tp_min_morale_var",
             "tp_interval_var",
-            # Goi Dan
-            "gd_radius_var",
-            "gd_recover_var",
-            "gd_interval_var",
-            "gd_target_inf_var",
-            "gd_target_cav_var",
-            "gd_target_arc_var",
-            "gd_auto_recruit_var",
-            "gd_even_troops_var",
-            "gd_auto_morale_var",
-            "gd_min_morale_var",
-            "gd_auto_swap_tactician_var",
-            "gd_min_tactician_stamina_var",
-            "gd_action_mode_var",
-            "gd_caller_enabled_var",
-            "gd_caller_user_var",
-            # Binh Man
+            # Gọi man / Vong linh
+            "gm_radius_var",
+            "gm_interval_var",
+            "gm_target_inf_var",
+            "gm_target_cav_var",
+            "gm_target_arc_var",
+            "gm_auto_recruit_var",
+            "gm_even_troops_var",
+            "gm_auto_morale_var",
+            "gm_min_morale_var",
+            "gm_auto_swap_tactician_var",
+            "gm_min_tactician_stamina_var",
+            "gm_action_mode_var",
+            "gm_caller_enabled_var",
+            "gm_caller_user_var",
+            # Bình man
             "bm_mode_var",
-            "bm_radius_var",
-            "bm_min_army_var",
-            "bm_min_hp_var",
-            "bm_comfort_var",
             "bm_interval_var",
             "bm_camp_id_var",
-            "bm_threshold_var",
+            "bm_stamina_threshold_var",
+            "bm_army_threshold_var",
+            "bm_radius_var",
             "bm_mantypes_var",
             "bm_target_inf_var",
             "bm_target_cav_var",
@@ -173,17 +157,17 @@ class ProfileSyncMixin:
             "bm_auto_swap_tactician_var",
             "bm_min_tactician_stamina_var",
             "bm_action_mode_var",
-            # Combat
+            # Chiến trường & Bắt Boss
             "bt_auto_counter_var",
             "bt_window_var",
-            "bt_action_mode_var",
-            "bt_skip_confused_var",
             "bt_leave_boss_var",
             "bt_cleanse_var",
+            "bt_action_mode_var",
+            "bt_skip_confused_var",
             "bt_retreat_var",
             "bt_auto_capture_boss_var",
             "bt_capture_morale_var",
-            # Nien Thu
+            # Niên thú
             "nt_target_inf_var",
             "nt_target_cav_var",
             "nt_target_arc_var",
@@ -195,32 +179,33 @@ class ProfileSyncMixin:
             "nt_stop_jade_var",
             "nt_use_world_chat_var",
             "nt_run_immediately_var",
+            # Chế tạo quân giới
+            "craft_enable_var",
+            # Luyện văn
+            "cl_target_level_var",
+            "cl_interval_var",
         )
-        seen_ids: set[int] = set()
-        for attr in persisted_vars:
+        for attr in traced_vars:
             var = getattr(self, attr, None)
-            if var is not None and hasattr(var, "trace_add") and id(var) not in seen_ids:
-                seen_ids.add(id(var))
+            if var is not None and hasattr(var, "trace_add"):
                 var.trace_add("write", self._schedule_auto_save)
 
-        # Form Chế Tạo Quân Giới: cần đồng bộ ngược vào craft_configs trước khi lưu
-        for attr in ("craft_enable_var", "craft_amount_var", "craft_interval_var"):
+        for attr in ("craft_amount_var", "craft_interval_var"):
             var = getattr(self, attr, None)
-            if var is not None and hasattr(var, "trace_add") and id(var) not in seen_ids:
-                seen_ids.add(id(var))
+            if var is not None and hasattr(var, "trace_add"):
                 var.trace_add("write", self._on_craft_form_var_changed)
 
-        # Combobox lưu trong hồ sơ tổng hợp (add="+" để giữ nguyên handler gốc)
-        persisted_combos = (
+        combo_attrs = (
             "bld_slots_combo",
             "bld_speedup_item_combo",
             "res_gold_box_combo",
             "res_tn_box_combo",
             "tp_city_combo",
             "tp_mission_combo",
-            "gd_city_combo",
-            "gd_mode_combo",
-            "gd_action_mode_combo",
+            "gm_city_combo",
+            "gm_action_mode_combo",
+            "bm_city_combo",
+            "bm_parent_city_combo",
             "bm_action_mode_combo",
             "log_army_combo",
             "army_xfer_from_combo",
@@ -230,13 +215,48 @@ class ProfileSyncMixin:
             "bt_stratagem_combo",
             "nt_city_combo",
         )
-        for attr in persisted_combos:
+        for attr in combo_attrs:
             combo = getattr(self, attr, None)
             if combo is not None and hasattr(combo, "bind"):
-                try:
-                    combo.bind("<<ComboboxSelected>>", self._schedule_auto_save, add="+")
-                except Exception:
-                    pass
+                combo.bind("<<ComboboxSelected>>", self._schedule_auto_save, add="+")
+
+        if hasattr(self, "gm_target_dropdown") and self.gm_target_dropdown is not None:
+            orig_gm_cmd = self.gm_target_dropdown.command
+
+            def _gm_dd_cmd(sel, _orig=orig_gm_cmd):
+                if _orig:
+                    _orig(sel)
+                self._schedule_auto_save()
+
+            self.gm_target_dropdown.command = _gm_dd_cmd
+
+        if hasattr(self, "bm_mantypes_dropdown") and self.bm_mantypes_dropdown is not None:
+            orig_bm_cmd = self.bm_mantypes_dropdown.command
+
+            def _bm_dd_cmd(sel, _orig=orig_bm_cmd):
+                if _orig:
+                    _orig(sel)
+                self._schedule_auto_save()
+
+            self.bm_mantypes_dropdown.command = _bm_dd_cmd
+
+    # -------------------------------------------------------------------------
+    # HỒ SƠ CẤU HÌNH TỔNG HỢP (UNIFIED PROFILE CONFIGURATION)
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
+        """Đồng bộ attack_action_mode từ giá trị đang chọn trên combobox Chiêu tấn công."""
+        return sync_action_mode_from_combo(var, combo)
+
+    @staticmethod
+    def _apply_action_mode_widgets(
+        var: Optional[tk.StringVar],
+        combo: Optional[ttk.Combobox],
+        action_mode: Optional[str] = None,
+        combo_idx: Optional[int] = None,
+    ) -> None:
+        """Khôi phục combobox và StringVar Chiêu tấn công an toàn theo biên."""
+        apply_action_mode_widgets(var, combo, action_mode, combo_idx)
 
     def _collect_unified_profile(self) -> dict:
         return {
@@ -245,7 +265,7 @@ class ProfileSyncMixin:
             "research": self._collect_research_profile_dict(),
             "resource": self._collect_resource_profile_dict(),
             "thao_phat": self._collect_thao_phat_profile_dict(),
-            "goi_dan": self._collect_goi_dan_profile_dict(),
+            "goi_man": self._collect_goi_man_profile_dict(),
             "binh_man": self._collect_binh_man_profile_dict(),
             "logistics": self._collect_logistics_profile_dict(),
             "ditrai": self._collect_ditrai_profile_dict(),
@@ -253,82 +273,125 @@ class ProfileSyncMixin:
             "notifications": self.notification_config.to_dict() if hasattr(self, "notification_config") else {},
             "nien_thu": self._collect_nien_thu_profile_dict(),
             "crafting": self._collect_crafting_profile_dict(),
+            "army_upgrade": self._collect_army_upgrade_profile_dict() if hasattr(self, "_collect_army_upgrade_profile_dict") else {"items": []},
             "training": self._collect_training_profile_dict(),
+            "civil_leveling": self._collect_civil_leveling_profile_dict(),
+            "equip": self._collect_equip_profile_dict() if hasattr(self, "_collect_equip_profile_dict") else {},
         }
 
     def _apply_unified_profile(self, data: dict) -> list[str]:
-        loaded_sections: list[str] = []
-        with self._suppress_auto_save():
-            # 1. Xây Dựng
-            bld_label = self._apply_building_profile_dict(data)
-            if bld_label:
-                loaded_sections.append(bld_label)
+        loaded_sections = []
 
-            # 2. Nghiên cứu Đại Học
-            res_label = self._apply_research_profile_dict(data)
-            if res_label:
-                loaded_sections.append(res_label)
+        # 1. Xây Dựng (hỗ trợ cả profile đa căn cứ mới và build_plans.json cũ)
+        bld_label = self._apply_building_profile_dict(data)
+        if bld_label:
+            loaded_sections.append(bld_label)
 
-            # 2b. Tài Nguyên
-            if "resource" in data and isinstance(data["resource"], dict):
-                loaded_sections.append(self._apply_resource_profile_dict(data["resource"]))
+        # 2. Nghiên cứu Đại Học (hỗ trợ cả profile mới và tech_plans.json cũ)
+        res_label = self._apply_research_profile_dict(data)
+        if res_label:
+            loaded_sections.append(res_label)
 
-            # 3. Thảo Phạt
-            if "thao_phat" in data and isinstance(data["thao_phat"], dict):
-                self._apply_thao_phat_profile_dict(data["thao_phat"])
-                loaded_sections.append("Thảo Phạt")
+        # 2b. Thiết lập ngưỡng tài nguyên và rương
+        if "resource" in data and isinstance(data["resource"], dict):
+            res_cfg_label = self._apply_resource_profile_dict(data["resource"])
+            if res_cfg_label:
+                loaded_sections.append(res_cfg_label)
 
-            # 4. Gọi Man
-            gd_raw = data.get("goi_dan") or data.get("goi_man")
-            if gd_raw and isinstance(gd_raw, dict):
-                self._apply_goi_dan_profile_dict(gd_raw)
-                loaded_sections.append("Gọi Man")
+        # 3. Thảo Phạt
+        if "thao_phat" in data and isinstance(data["thao_phat"], dict):
+            self._apply_thao_phat_profile_dict(data["thao_phat"])
+            loaded_sections.append("Thảo Phạt")
 
-            # 5. Bình Man
-            if "binh_man" in data and isinstance(data["binh_man"], dict):
-                self._apply_binh_man_profile_dict(data["binh_man"])
-                loaded_sections.append("Bình Man")
+        # 4. Gọi Man & Vong Linh
+        goi_man_raw = data.get("goi_man")
+        if not isinstance(goi_man_raw, dict) or (
+            not goi_man_raw and isinstance(data.get("goi_dan"), dict) and data["goi_dan"]
+        ):
+            goi_man_raw = data.get("goi_dan")
+        if isinstance(goi_man_raw, dict):
+            self._apply_goi_man_profile_dict(goi_man_raw)
+            loaded_sections.append("Gọi Man")
 
-            # 6. Hậu Cần
-            if "logistics" in data and isinstance(data["logistics"], dict):
-                loaded_sections.append(self._apply_logistics_profile_dict(data["logistics"]))
+        # 5. Bình Man
+        if "binh_man" in data and isinstance(data["binh_man"], dict):
+            self._apply_binh_man_profile_dict(data["binh_man"])
+            loaded_sections.append("Bình Man")
 
-            # 7. Dịch Trại
-            if "ditrai" in data and isinstance(data["ditrai"], dict):
-                self._apply_ditrai_profile_dict(data["ditrai"])
-                loaded_sections.append("Dịch Trại")
+        # 6. Hậu Cần
+        if "logistics" in data and isinstance(data["logistics"], dict):
+            self._apply_logistics_profile_dict(data["logistics"])
+            loaded_sections.append("Hậu Cần")
 
-            # 8. Chiến Trường & Mưu Lược
-            if "combat" in data and isinstance(data["combat"], dict):
-                self._apply_combat_profile_dict(data["combat"])
-                loaded_sections.append("Chiến Trường")
+        # 7. Dịch Trại
+        if "ditrai" in data and isinstance(data["ditrai"], dict):
+            self._apply_ditrai_profile_dict(data["ditrai"])
+            loaded_sections.append("Dịch Trại")
 
-            # 9. Chế Tạo Quân Giới (ADR-0031)
-            craft_raw = data.get("crafting") or data.get("weapon_crafting")
-            if craft_raw and isinstance(craft_raw, dict):
-                if self._apply_crafting_profile_dict(craft_raw):
-                    loaded_sections.append("Chế Tạo Quân Giới")
+        # 8. Chiến Trường & Mưu Lược
+        if "combat" in data and isinstance(data["combat"], dict):
+            self._apply_combat_profile_dict(data["combat"])
+            loaded_sections.append("Chiến Trường")
 
-            # 10. Thông Báo Đa Kênh (ADR-0036)
-            if "notifications" in data and isinstance(data["notifications"], dict):
-                if hasattr(self, "notification_config"):
-                    self.notification_config = NotificationConfig.from_dict(data["notifications"])
-                loaded_sections.append("Thông Báo")
+        # 9. Chế Tạo Quân Giới (ADR-0031)
+        craft_raw = data.get("crafting") or data.get("weapon_crafting")
+        if craft_raw and isinstance(craft_raw, dict):
+            if self._apply_crafting_profile_dict(craft_raw):
+                loaded_sections.append("Chế Tạo Quân Giới")
 
-            # 11. Sự Kiện Niên Thú
-            if "nien_thu" in data and isinstance(data["nien_thu"], dict):
-                self._apply_nien_thu_profile_dict(data["nien_thu"])
-                loaded_sections.append("Niên Thú")
+        # 9b. Nâng Cấp Quân Giới (ADR-0055)
+        if "army_upgrade" in data and isinstance(data["army_upgrade"], dict):
+            if hasattr(self, "_apply_army_upgrade_profile_dict") and self._apply_army_upgrade_profile_dict(data["army_upgrade"]):
+                loaded_sections.append("Nâng Cấp Quân Giới")
 
-            # 12. Đào Tạo Tướng (Điểm Tướng Đài & Tụ Hiền Lâu)
-            if "training" in data and isinstance(data["training"], dict):
-                self._apply_training_profile_dict(data["training"])
-                loaded_sections.append("Đào Tạo Tướng")
+        # 10. Thông Báo Đa Kênh (ADR-0036)
+        if "notifications" in data and isinstance(data["notifications"], dict):
+            notif_data = data["notifications"]
+            if hasattr(self, "notification_config"):
+                self.notification_config = NotificationConfig.from_dict(notif_data)
+            loaded_sections.append("Thông Báo")
+
+        # 11. Sự Kiện Niên Thú
+        if "nien_thu" in data and isinstance(data["nien_thu"], dict):
+            self._apply_nien_thu_profile_dict(data["nien_thu"])
+            loaded_sections.append("Niên Thú")
+
+        # 12. Đào Tạo Tướng (Điểm Tướng Đài & Tụ Hiền Lâu)
+        if "training" in data and isinstance(data["training"], dict):
+            self._apply_training_profile_dict(data["training"])
+            loaded_sections.append("Đào Tạo Tướng")
+
+        # 13. Luyện Văn (Thái thú & Quân sư)
+        if "civil_leveling" in data and isinstance(data["civil_leveling"], dict):
+            self._apply_civil_leveling_profile_dict(data["civil_leveling"])
+            loaded_sections.append("Luyện Văn")
+
+        # 14. Trang Bị Tướng (Ưu tiên chỉ số)
+        if "equip" in data and isinstance(data["equip"], dict):
+            if hasattr(self, "_apply_equip_profile_dict"):
+                self._apply_equip_profile_dict(data["equip"])
+            loaded_sections.append("Trang Bị Tướng")
 
         return loaded_sections
 
+    def _resolve_active_profile_target(self, filepath: Optional[Path] = None) -> Path:
+        if filepath is not None:
+            return Path(filepath)
+        def_name = getattr(self, "default_profile_name", "auto_profile.json")
+        cur_var_name = (
+            self.profile_path_var.get()
+            if hasattr(self, "profile_path_var") and self.profile_path_var.get()
+            else def_name
+        )
+        active_path = getattr(self, "_active_profile_path", None)
+        if active_path is not None and active_path.name == cur_var_name:
+            return active_path
+        from ..paths import get_data_dir
+
+        return get_data_dir() / cur_var_name
+
     def _sync_state_with_roster(self, roster) -> bool:
-        """Đồng bộ bộ nhớ UI với danh sách Căn Cứ thực tế từ máy chủ (ADR-0042).
+        """Đồng bộ bộ nhớ UI với danh sách Căn Cứ thực tế từ máy chủ (ADR-0040).
 
         Chỉ thanh lọc khi `roster.bases` khác rỗng; trả về True nếu phát hiện
         căn cứ bị xóa, thêm mới hoặc đổi tên so với hồ sơ đã nạp.
@@ -420,6 +483,25 @@ class ProfileSyncMixin:
                 self.craft_configs.pop(cid, None)
                 changed = True
 
+        # 4a. Nâng Cấp Quân Giới (chỉ Thành)
+        if hasattr(self, "au_items") and isinstance(self.au_items, list):
+            kept_au = [it for it in self.au_items if int(getattr(it, "city_id", 0) or 0) in valid_city_ids]
+            if len(kept_au) != len(self.au_items):
+                self.au_items = kept_au
+                changed = True
+
+        # 4b. Luyện Văn (chỉ Thành)
+        if hasattr(self, "civil_leveling_configs") and isinstance(self.civil_leveling_configs, dict):
+            stale_cl = [cid for cid in self.civil_leveling_configs if cid not in valid_city_ids]
+            for cid in stale_cl:
+                self.civil_leveling_configs.pop(cid, None)
+                changed = True
+            for cid, ccfg in self.civil_leveling_configs.items():
+                cname = base_name_map.get(cid, "")
+                if cname and getattr(ccfg, "name", "") != cname:
+                    ccfg.name = cname
+                    changed = True
+
         # 5. Tham chiếu chờ của Thảo Phạt / Niên Thú
         if getattr(self, "_pending_tp_city_id", None) is not None and self._pending_tp_city_id not in valid_base_ids:
             self._pending_tp_city_id = first_city_id if first_city_id is not None else first_base_id
@@ -432,7 +514,7 @@ class ProfileSyncMixin:
         return changed
 
     def _save_unified_profile(self, filepath: Optional[Path] = None) -> Path:
-        target = Path(filepath) if filepath is not None else self._resolve_active_profile_target()
+        target = self._resolve_active_profile_target(filepath)
         profile_dict = self._collect_unified_profile()
         prof = Profile.from_dict(profile_dict)
         target = ProfileStore.save(prof, target)
@@ -444,7 +526,7 @@ class ProfileSyncMixin:
         return target
 
     def _load_unified_profile(self, filepath: Optional[Path] = None) -> tuple[bool, str]:
-        target = Path(filepath) if filepath is not None else self._resolve_active_profile_target()
+        target = self._resolve_active_profile_target(filepath)
         if not target.exists():
             return False, f"Không tìm thấy file: {target.name}"
         try:
@@ -474,13 +556,14 @@ class ProfileSyncMixin:
             self._active_profile_path = target
             self._auto_save_dirty = False
             self._cancel_auto_save_timer()
+            if hasattr(self, "profile_path_var"):
+                self.profile_path_var.set(target.name)
             return True, f"Đã nạp thành công các phân hệ: {', '.join(sections)}"
         except Exception as e:
             return False, f"Lỗi đọc file cấu hình: {e}"
 
     def _save_unified_profile_dialog(self):
-        filedialog = resolve_dashboard_symbol("filedialog", _default_filedialog)
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         cur_name = self.profile_path_var.get() if hasattr(self, "profile_path_var") else "auto_profile.json"
         fpath = filedialog.asksaveasfilename(
             title="Lưu Hồ Sơ Cấu Hình Tổng",
@@ -490,11 +573,10 @@ class ProfileSyncMixin:
         )
         if fpath:
             p = self._save_unified_profile(Path(fpath))
-            messagebox.showinfo("Thành công", f"Đã lưu hồ sơ cấu hình tổng vào:\n{p.name}")
+            msgbox.showinfo("Thành công", f"Đã lưu hồ sơ cấu hình tổng vào:\n{p.name}")
 
     def _load_unified_profile_dialog(self):
-        filedialog = resolve_dashboard_symbol("filedialog", _default_filedialog)
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         fpath = filedialog.askopenfilename(
             title="Nạp Hồ Sơ Cấu Hình Tổng",
             filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
@@ -502,6 +584,6 @@ class ProfileSyncMixin:
         if fpath:
             ok, msg = self._load_unified_profile(Path(fpath))
             if ok:
-                messagebox.showinfo("Thành công", msg)
+                msgbox.showinfo("Thành công", msg)
             else:
-                messagebox.showerror("Lỗi", msg)
+                msgbox.showerror("Lỗi", msg)

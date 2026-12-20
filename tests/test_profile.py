@@ -119,13 +119,14 @@ def test_profile_binh_man_and_goi_man_fields():
     assert prof.binh_man.threshold == "40"
     assert prof.binh_man.mantypes == "5,6,7"
 
-    assert prof.goi_dan.target_type == 8
-    assert prof.goi_dan.radius == "7"
-    assert prof.goi_dan.interval == "15"
+    assert prof.goi_man.target_type == 8
+    assert prof.goi_man.radius == "7"
+    assert prof.goi_man.interval == "15"
 
     d = prof.to_dict()
     assert d["binh_man"]["mode"] == 2
-    assert d["goi_dan"]["target_type"] == 8
+    assert d["goi_man"]["target_type"] == 8
+    assert "goi_dan" not in d
 
 
 def test_profile_target_types_multiselect_roundtrip():
@@ -144,13 +145,13 @@ def test_profile_target_types_multiselect_roundtrip():
     assert prof.binh_man.target_types == [7, 8, 9, 10, 301]
     assert prof.binh_man.mantypes == "7,8,9,10,301"
 
-    assert prof.goi_dan.target_types == [7, 8, 301]
-    assert prof.goi_dan.target_type == 7  # first type
+    assert prof.goi_man.target_types == [7, 8, 301]
+    assert prof.goi_man.target_type == 7  # first type
 
     d = prof.to_dict()
     assert d["binh_man"]["target_types"] == [7, 8, 9, 10, 301]
-    assert d["goi_dan"]["target_types"] == [7, 8, 301]
-    assert d["goi_dan"]["target_type"] == 7
+    assert d["goi_man"]["target_types"] == [7, 8, 301]
+    assert d["goi_man"]["target_type"] == 7
 
 
 def test_profile_binh_man_and_goi_man_generals_roundtrip():
@@ -159,17 +160,86 @@ def test_profile_binh_man_and_goi_man_generals_roundtrip():
             "mode": 1,
             "generals": [417506, 417520, 99999],
         },
-        "goi_dan": {
+        "goi_man": {
             "generals": [417506, "invalid", 417513],
         },
     }
     prof = Profile.from_dict(data)
     assert prof.binh_man.generals == [417506, 417520, 99999]
-    assert prof.goi_dan.generals == [417506, 417513]
+    assert prof.goi_man.generals == [417506, 417513]
 
     d = prof.to_dict()
     assert d["binh_man"]["generals"] == [417506, 417520, 99999]
-    assert d["goi_dan"]["generals"] == [417506, 417513]
+    assert d["goi_man"]["generals"] == [417506, 417513]
+
+
+def test_profile_legacy_goi_dan_key_migrates_to_goi_man(tmp_path):
+    legacy_payload = {
+        "version": 1,
+        "goi_dan": {
+            "city_id": 10254,
+            "mode_idx": 2,
+            "radius": "9",
+            "auto_recover": False,
+            "interval": "15",
+            "target_type": 7,
+            "target_types": [7, 8],
+            "generals": [6330, 6331],
+            "target_infantry": "1200",
+            "target_cavalry": "800",
+            "target_archers": "400",
+            "auto_recruit": False,
+            "auto_morale": False,
+            "even_troops": True,
+            "min_morale": "92",
+            "auto_swap_tactician": True,
+            "min_tactician_stamina": "45",
+            "attack_action_mode": "fixed",
+            "action_combo_idx": 4,
+            "caller_enabled": True,
+            "caller_username": "helper_old",
+            "scan_full_map": False,
+        },
+    }
+    legacy_path = tmp_path / "auto_profile_old_53.json"
+    legacy_path.write_text(json.dumps(legacy_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    prof = ProfileStore.load(legacy_path)
+    gm = prof.goi_man
+    assert gm.city_id == 10254
+    assert gm.mode_idx == 2
+    assert gm.radius == "9"
+    assert gm.auto_recover is False
+    assert gm.interval == "15"
+    assert gm.target_type == 7
+    assert gm.target_types == [7, 8]
+    assert gm.generals == [6330, 6331]
+    assert gm.target_infantry == "1200"
+    assert gm.target_cavalry == "800"
+    assert gm.target_archers == "400"
+    assert gm.auto_recruit is False
+    assert gm.auto_morale is False
+    assert gm.even_troops is True
+    assert gm.min_morale == "92"
+    assert gm.auto_swap_tactician is True
+    assert gm.min_tactician_stamina == "45"
+    assert gm.attack_action_mode == "fixed"
+    assert gm.action_combo_idx == 4
+    assert gm.caller_enabled is True
+    assert gm.caller_username == "helper_old"
+    assert gm.scan_full_map is False
+
+    ProfileStore.save(prof, legacy_path)
+    saved_json = json.loads(legacy_path.read_text(encoding="utf-8"))
+    assert "goi_man" in saved_json
+    assert "goi_dan" not in saved_json
+    assert saved_json["goi_man"]["city_id"] == 10254
+    assert saved_json["goi_man"]["caller_username"] == "helper_old"
+
+    # Nếu bản ghi hỗn hợp có goi_man={} rỗng kèm goi_dan có dữ liệu -> vẫn ưu tiên dữ liệu goi_dan
+    merged = Profile.from_dict({"goi_man": {}, "goi_dan": {"city_id": 10254, "radius": "11"}})
+    assert merged.goi_man.city_id == 10254
+    assert merged.goi_man.radius == "11"
 
 
 def test_profile_binh_man_and_goi_man_army_provisioning_fields():
@@ -182,12 +252,12 @@ def test_profile_binh_man_and_goi_man_army_provisioning_fields():
     assert prof.binh_man.auto_morale is True
     assert prof.binh_man.min_morale == "95"
 
-    assert prof.goi_dan.target_infantry == "0"
-    assert prof.goi_dan.target_cavalry == "0"
-    assert prof.goi_dan.target_archers == "0"
-    assert prof.goi_dan.auto_recruit is True
-    assert prof.goi_dan.auto_morale is True
-    assert prof.goi_dan.min_morale == "95"
+    assert prof.goi_man.target_infantry == "0"
+    assert prof.goi_man.target_cavalry == "0"
+    assert prof.goi_man.target_archers == "0"
+    assert prof.goi_man.auto_recruit is True
+    assert prof.goi_man.auto_morale is True
+    assert prof.goi_man.min_morale == "95"
 
     # Kiểm tra roundtrip to_dict và from_dict
     data = {
@@ -199,7 +269,7 @@ def test_profile_binh_man_and_goi_man_army_provisioning_fields():
             "auto_morale": True,
             "min_morale": "90",
         },
-        "goi_dan": {
+        "goi_man": {
             "target_infantry": "1500",
             "target_cavalry": "2500",
             "target_archers": "0",
@@ -216,16 +286,16 @@ def test_profile_binh_man_and_goi_man_army_provisioning_fields():
     assert loaded.binh_man.auto_morale is True
     assert loaded.binh_man.min_morale == "90"
 
-    assert loaded.goi_dan.target_infantry == "1500"
-    assert loaded.goi_dan.target_cavalry == "2500"
-    assert loaded.goi_dan.target_archers == "0"
-    assert loaded.goi_dan.auto_recruit is True
-    assert loaded.goi_dan.auto_morale is False
-    assert loaded.goi_dan.min_morale == "85"
+    assert loaded.goi_man.target_infantry == "1500"
+    assert loaded.goi_man.target_cavalry == "2500"
+    assert loaded.goi_man.target_archers == "0"
+    assert loaded.goi_man.auto_recruit is True
+    assert loaded.goi_man.auto_morale is False
+    assert loaded.goi_man.min_morale == "85"
 
     d = loaded.to_dict()
     assert d["binh_man"]["target_infantry"] == "3000"
-    assert d["goi_dan"]["target_cavalry"] == "2500"
+    assert d["goi_man"]["target_cavalry"] == "2500"
 
 
 def test_binh_man_multi_base_profile():
@@ -357,13 +427,13 @@ def test_nien_thu_profile_defaults_and_roundtrip(tmp_path):
     assert nt.enabled is True
 
 
-def test_goi_dan_and_binh_man_attack_action_profile_roundtrip():
+def test_goi_man_and_binh_man_attack_action_profile_roundtrip():
     from linhvuong.profile import BaseBinhManConfig
 
     # Giá trị mặc định
     prof = Profile()
-    assert prof.goi_dan.attack_action_mode == "adaptive"
-    assert prof.goi_dan.action_combo_idx == 0
+    assert prof.goi_man.attack_action_mode == "adaptive"
+    assert prof.goi_man.action_combo_idx == 0
     assert prof.binh_man.attack_action_mode == "adaptive"
     assert prof.binh_man.action_combo_idx == 0
     default_base = BaseBinhManConfig()
@@ -371,8 +441,8 @@ def test_goi_dan_and_binh_man_attack_action_profile_roundtrip():
     assert default_base.action_combo_idx == 0
 
     # Thiết lập Phản kích (14 - index 4) & Đột kích (10 - index 2) và kiểm tra roundtrip
-    prof.goi_dan.attack_action_mode = "fixed"
-    prof.goi_dan.action_combo_idx = 4
+    prof.goi_man.attack_action_mode = "fixed"
+    prof.goi_man.action_combo_idx = 4
     prof.binh_man.attack_action_mode = "fixed"
     prof.binh_man.action_combo_idx = 4
     prof.binh_man.bases["101"] = BaseBinhManConfig(
@@ -391,8 +461,8 @@ def test_goi_dan_and_binh_man_attack_action_profile_roundtrip():
     )
 
     loaded = Profile.from_dict(prof.to_dict())
-    assert loaded.goi_dan.attack_action_mode == "fixed"
-    assert loaded.goi_dan.action_combo_idx == 4
+    assert loaded.goi_man.attack_action_mode == "fixed"
+    assert loaded.goi_man.action_combo_idx == 4
     assert loaded.binh_man.attack_action_mode == "fixed"
     assert loaded.binh_man.action_combo_idx == 4
     assert loaded.binh_man.bases["101"].attack_action_mode == "fixed"
@@ -401,30 +471,23 @@ def test_goi_dan_and_binh_man_attack_action_profile_roundtrip():
     assert loaded.binh_man.bases["-999"].action_combo_idx == 2
 
 
-def test_goi_dan_helper_caller_profile_roundtrip_never_persists_password(tmp_path):
-    raw = {
-        "goi_dan": {
-            "city_id": 10254,
-            "target_types": [1, 2],
-            "generals": [6330],
-            "caller_enabled": True,
-            "caller_username": "inti00",
-            "caller_password": "should_never_be_saved",
-        }
-    }
-    prof = Profile.from_dict(raw)
-    assert prof.goi_dan.caller_enabled is True
-    assert prof.goi_dan.caller_username == "inti00"
+def test_even_troops_profile_defaults_and_roundtrip():
+    from linhvuong.profile import BaseBinhManConfig, BinhManProfile, GoiManProfile
 
-    saved_path = tmp_path / "auto_profile_quilia_58.json"
-    ProfileStore.save(prof, saved_path)
-    content = saved_path.read_text(encoding="utf-8")
-    assert "should_never_be_saved" not in content
-    assert "caller_password" not in content
+    prof = Profile()
+    assert prof.goi_man.even_troops is False
+    assert prof.binh_man.even_troops is False
+    assert BaseBinhManConfig().even_troops is False
+    assert GoiManProfile.from_dict({"city_id": 101}).even_troops is False
+    assert BinhManProfile.from_dict({"mode": 2}).even_troops is False
 
-    reloaded = ProfileStore.load(saved_path)
-    assert reloaded.goi_dan.caller_enabled is True
-    assert reloaded.goi_dan.caller_username == "inti00"
+    prof.goi_man.even_troops = True
+    prof.binh_man.even_troops = True
+    prof.binh_man.bases["101"] = BaseBinhManConfig(name="T1", enabled=True, mode=2, even_troops=True)
+    loaded = Profile.from_dict(prof.to_dict())
+    assert loaded.goi_man.even_troops is True
+    assert loaded.binh_man.even_troops is True
+    assert loaded.binh_man.bases["101"].even_troops is True
 
 
 def test_sync_with_bases_prunes_deleted_adds_new_and_updates_names():
@@ -440,7 +503,7 @@ def test_sync_with_bases_prunes_deleted_adds_new_and_updates_names():
     prof.resource.resource_cities = [10129, 10229, -500]
     prof.research.city_id = 10229
     prof.thao_phat.city_id = 10229
-    prof.goi_dan.city_id = 10229
+    prof.goi_man.city_id = 10229
     prof.nien_thu.city_id = 10229
     prof.binh_man.current_base_id = -500
     prof.binh_man.bases = {
@@ -477,7 +540,7 @@ def test_sync_with_bases_prunes_deleted_adds_new_and_updates_names():
     assert prof.resource.resource_cities == [10129]
     assert prof.research.city_id == 10129
     assert prof.thao_phat.city_id == 10129
-    assert prof.goi_dan.city_id == 10129
+    assert prof.goi_man.city_id == 10129
     assert prof.nien_thu.city_id == 10129
 
     assert list(prof.binh_man.bases.keys()) == ["10129"]
@@ -514,40 +577,45 @@ def test_sync_with_bases_initializes_first_enabled_when_empty():
     assert prof.building.cities["10254"].enabled is False
 
 
-def test_auto_swap_tactician_profile_defaults_and_roundtrip(tmp_path):
-    from linhvuong.profile import BaseBinhManConfig
+def test_auto_swap_tactician_profile_defaults_and_roundtrip():
+    from linhvuong.profile import BaseBinhManConfig, BinhManProfile, GoiManProfile
 
+    # Giá trị mặc định và tương thích ngược với hồ sơ cũ chưa có trường mới
     prof = Profile()
-    assert prof.goi_dan.auto_swap_tactician is False
-    assert prof.goi_dan.min_tactician_stamina == "30"
-    assert BaseBinhManConfig().auto_swap_tactician is False
-    assert BaseBinhManConfig().min_tactician_stamina == "30"
+    assert prof.goi_man.auto_swap_tactician is False
+    assert prof.goi_man.min_tactician_stamina == "30"
     assert prof.binh_man.auto_swap_tactician is False
     assert prof.binh_man.min_tactician_stamina == "30"
+    legacy_base = BaseBinhManConfig.from_dict({"enabled": True, "mode": 2})
+    assert legacy_base.auto_swap_tactician is False
+    assert legacy_base.min_tactician_stamina == "30"
+    legacy_gm = GoiManProfile.from_dict({"city_id": 101})
+    assert legacy_gm.auto_swap_tactician is False
+    assert legacy_gm.min_tactician_stamina == "30"
+    legacy_bm = BinhManProfile.from_dict({"mode": 1})
+    assert legacy_bm.auto_swap_tactician is False
+    assert legacy_bm.min_tactician_stamina == "30"
 
-    prof.goi_dan.auto_swap_tactician = True
-    prof.goi_dan.min_tactician_stamina = "45"
+    # Roundtrip cấu hình mới
+    prof.goi_man.auto_swap_tactician = True
+    prof.goi_man.min_tactician_stamina = "45"
     prof.binh_man.auto_swap_tactician = True
     prof.binh_man.min_tactician_stamina = "50"
-    prof.binh_man.bases["1001"] = BaseBinhManConfig(
-        name="ThienCo",
+    prof.binh_man.bases["101"] = BaseBinhManConfig(
+        name="Thanh1",
         enabled=True,
         mode=2,
-        generals=[15],
         auto_swap_tactician=True,
         min_tactician_stamina="35",
     )
 
-    store = ProfileStore(tmp_path / "profiles.json")
-    store.save("acc @ S58", prof)
-    reloaded = Profile.from_dict(store.get("acc @ S58").to_dict())
-
-    assert reloaded.goi_dan.auto_swap_tactician is True
-    assert reloaded.goi_dan.min_tactician_stamina == "45"
-    assert reloaded.binh_man.auto_swap_tactician is True
-    assert reloaded.binh_man.min_tactician_stamina == "50"
-    assert reloaded.binh_man.bases["1001"].auto_swap_tactician is True
-    assert reloaded.binh_man.bases["1001"].min_tactician_stamina == "35"
+    loaded = Profile.from_dict(prof.to_dict())
+    assert loaded.goi_man.auto_swap_tactician is True
+    assert loaded.goi_man.min_tactician_stamina == "45"
+    assert loaded.binh_man.auto_swap_tactician is True
+    assert loaded.binh_man.min_tactician_stamina == "50"
+    assert loaded.binh_man.bases["101"].auto_swap_tactician is True
+    assert loaded.binh_man.bases["101"].min_tactician_stamina == "35"
 
 
 def test_training_profile_defaults_dedup_order_and_roundtrip():
@@ -594,26 +662,116 @@ def test_resource_profile_market_fields_defaults_and_roundtrip():
     assert loaded.resource.sell_threshold_pct == "92"
 
 
-def test_even_troops_profile_defaults_and_roundtrip():
-    from linhvuong.profile import BaseBinhManConfig, BinhManProfile, GoiDanProfile
+def test_goi_man_helper_caller_profile_roundtrip_never_persists_password(tmp_path):
+    raw = {
+        "goi_man": {
+            "city_id": 10254,
+            "target_types": [1, 2],
+            "generals": [6330],
+            "caller_enabled": True,
+            "caller_username": "helper01",
+            "caller_password": "should_never_be_saved",
+        }
+    }
+    prof = Profile.from_dict(raw)
+    assert prof.goi_man.caller_enabled is True
+    assert prof.goi_man.caller_username == "helper01"
 
+    saved_path = tmp_path / "auto_profile_main_53.json"
+    ProfileStore.save(prof, saved_path)
+    content = saved_path.read_text(encoding="utf-8")
+    assert "should_never_be_saved" not in content
+    assert "caller_password" not in content
+
+    reloaded = ProfileStore.load(saved_path)
+    assert reloaded.goi_man.caller_enabled is True
+    assert reloaded.goi_man.caller_username == "helper01"
+
+
+def test_binh_man_split_stamina_and_army_thresholds_roundtrip_and_legacy_migration():
+    from linhvuong.profile import BaseBinhManConfig
+
+    # Hồ sơ cũ chỉ có "threshold" phải tự động ánh xạ sang cả 2 ngưỡng mới
+    legacy_prof = Profile.from_dict(
+        {
+            "binh_man": {
+                "threshold": "45",
+                "bases": {
+                    "15230": {"mode": 2, "threshold": "45"},
+                },
+            }
+        }
+    )
+    assert legacy_prof.binh_man.stamina_threshold == "45"
+    assert legacy_prof.binh_man.army_threshold == "45"
+    assert legacy_prof.binh_man.bases["15230"].stamina_threshold == "45"
+    assert legacy_prof.binh_man.bases["15230"].army_threshold == "45"
+
+    # Hồ sơ mới giữ độc lập stamina_threshold và army_threshold qua from_dict / to_dict
+    new_prof = Profile.from_dict(
+        {
+            "binh_man": {
+                "stamina_threshold": "20",
+                "army_threshold": "60",
+                "bases": {
+                    "15230": {
+                        "mode": 2,
+                        "stamina_threshold": "20",
+                        "army_threshold": "60",
+                    }
+                },
+            }
+        }
+    )
+    assert new_prof.binh_man.stamina_threshold == "20"
+    assert new_prof.binh_man.army_threshold == "60"
+    d = new_prof.to_dict()
+    assert d["binh_man"]["stamina_threshold"] == "20"
+    assert d["binh_man"]["army_threshold"] == "60"
+    assert d["binh_man"]["bases"]["15230"]["stamina_threshold"] == "20"
+    assert d["binh_man"]["bases"]["15230"]["army_threshold"] == "60"
+
+    base_cfg = BaseBinhManConfig.from_dict({"stamina_threshold": "15", "army_threshold": "75"})
+    assert base_cfg.stamina_threshold == "15"
+    assert base_cfg.army_threshold == "75"
+    assert base_cfg.to_dict()["stamina_threshold"] == "15"
+    assert base_cfg.to_dict()["army_threshold"] == "75"
+
+
+def test_equip_profile_defaults_legacy_and_roundtrip(tmp_path):
+    from linhvuong.profile import EquipProfile
+
+    # Mặc định chuẩn theo ADR-0056
     prof = Profile()
-    assert prof.goi_dan.even_troops is False
-    assert prof.binh_man.even_troops is False
-    assert BaseBinhManConfig().even_troops is False
-    assert GoiDanProfile.from_dict({"city_id": 101}).even_troops is False
-    assert BinhManProfile.from_dict({"mode": 2}).even_troops is False
+    assert prof.equip.vo_stat_priority == "132"
+    assert prof.equip.van_stat_priority == "213"
 
-    prof.goi_dan.even_troops = True
-    prof.binh_man.even_troops = True
-    prof.binh_man.bases["101"] = BaseBinhManConfig(name="T1", enabled=True, mode=2, even_troops=True)
-    loaded = Profile.from_dict(prof.to_dict())
-    assert loaded.goi_dan.even_troops is True
-    assert loaded.binh_man.even_troops is True
-    assert loaded.binh_man.bases["101"].even_troops is True
+    # Tương thích ngược hồ sơ cũ chưa có mục equip & fallback khi giá trị không hợp lệ
+    legacy = Profile.from_dict({"version": 1})
+    assert legacy.equip.vo_stat_priority == "132"
+    assert legacy.equip.van_stat_priority == "213"
 
+    invalid = EquipProfile.from_dict({"vo_stat_priority": "999", "van_stat_priority": ""})
+    assert invalid.vo_stat_priority == "132"
+    assert invalid.van_stat_priority == "213"
 
+    # Chuẩn hóa từ nhãn hiển thị sang mã
+    from_labels = EquipProfile.from_dict(
+        {
+            "vo_stat_priority": "Thống Lĩnh → Sức Mạnh → Nhanh Nhẹn",
+            "van_stat_priority": "Theo cấp trang bị (Cao → Thấp)",
+        }
+    )
+    assert from_labels.vo_stat_priority == "312"
+    assert from_labels.van_stat_priority == "level"
 
-
+    # Roundtrip lưu & nạp
+    prof.equip.vo_stat_priority = "312"
+    prof.equip.van_stat_priority = "321"
+    saved_path = tmp_path / "auto_profile_eq_53.json"
+    ProfileStore.save(prof, saved_path)
+    reloaded = ProfileStore.load(saved_path)
+    assert reloaded.equip.vo_stat_priority == "312"
+    assert reloaded.equip.van_stat_priority == "321"
 
 

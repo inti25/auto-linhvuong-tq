@@ -6,6 +6,8 @@ thời gian thực mà hoàn toàn không phụ thuộc Tkinter.
 """
 
 from collections import deque
+from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -25,6 +27,7 @@ def _game_today_str(now: Optional[datetime] = None) -> str:
 
 import requests
 
+from .attack_monitor import IncomingAttackMonitor
 from .auth import LoginError, login, normalize_proxy_url, parse_server_id
 from .armament import (
     ALL_SCOPES as ARM_ALL_SCOPES,
@@ -57,27 +60,28 @@ from .enhance import (
     run_destroy_batch,
     run_enhance_batch,
 )
-from .gateway import GatewayClient
+from .gateway import GatewayClient, gateway_city_context
 from .generals import (
+    ADD_POINT_MODE_PAIR_1_3,
+    ADD_POINT_MODES,
     EQUIP_MODE_ASSIGN,
     EQUIP_MODE_UNEQUIP,
     EQUIP_TYPES,
+    RENAME_MAX_WIDTH,
+    add_points_generals,
+    auto_swap_low_stamina_tacticians,
+    build_rename_plan,
+    collect_reward_targets,
     configure_equipment,
     configure_tacticians,
     fetch_equipment_inventory,
-    build_rename_plan,
-    rename_generals,
-    validate_general_name,
     general_name_width,
-    RENAME_MAX_WIDTH,
-    ADD_POINT_MODE_PAIR_1_3,
-    ADD_POINT_MODES,
-    add_points_generals,
-    auto_swap_low_stamina_tacticians,
     is_max_add_mode,
+    normalize_equip_priority,
     parse_stamina_threshold,
+    rename_generals,
     reward_all_generals,
-    collect_reward_targets,
+    validate_general_name,
 )
 from .locks import TargetLocks
 from .logger import setup_logger
@@ -91,8 +95,11 @@ from .market import (
 from .notifications import (
     NotificationConfig,
     clear_general_visit_alerts,
+    dispatch_attack_alert,
     dispatch_boss_alert,
+    dispatch_equipment_shortage_alert,
     dispatch_system_alert,
+    reset_equipment_shortage_alerts,
     reset_system_alert,
     sync_general_visit_alerts,
 )
@@ -107,9 +114,19 @@ from .paths import (
 )
 from .profile import BaseBinhManConfig, CityCraftConfig, Profile, ProfileStore
 from .proxy import DEFAULT_FREE_PROXY_URL, ProxyPool
-from .roster import Roster, fetch_roster
+from .roster import Roster, fetch_roster, preserve_stale_armies
 from .scan import BasePeer, Scanner
 from .security import CredentialVault, VaultError, resolve_or_create_vault_key
+from .tasks.army_upgrade import (
+    ARMY_UPGRADE_ORDER,
+    ARMY_UPGRADE_PAIRS,
+    UPGRADE_WAIT_BUFFER_SECONDS,
+    ArmoryState,
+    ArmyEquipmentUpgrader,
+    calculate_upgrade_batch,
+    get_upgrade_pair,
+    get_upgrade_weapon_name,
+)
 from .tasks.base import CaptchaRequired, TaskContext
 from .tasks.binh_man import MAN_TARGET_OPTIONS, BinhMan
 from .tasks.building import (
@@ -125,8 +142,9 @@ from .tasks.building import (
 )
 from .tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
 from .tasks.di_trai import DiTrai
-from .tasks.goi_dan import VONG_LINH, GoiDan
+from .tasks.goi_man import VONG_LINH, DestTileRotator, GoiMan
 from .helper_caller import HelperCallerLoginError, HelperCallerSession, canonical_account_key
+from .i18n import translate_game_term
 from .tasks.logistics import (
     TRANSFER_WEAPONS_DATA,
     ArmyTransferOrder,
@@ -153,8 +171,20 @@ from .tasks.training import (
     resolve_training_city_id,
     run_training_cycle,
 )
-from .troops import ArmyProvisioner
+from .tasks.civil_leveling import (
+    CivilLevelingSummary,
+    CivilLevelingTask,
+    parse_interval_minutes,
+    parse_target_level,
+    run_civil_leveling_cycle,
+)
+from .troops import (
+    ArmyProvisioner,
+    format_morale_blocked_generals,
+    partition_morale_blocked_generals,
+)
 from .world_chat import STATE_VI_NAMES
+from .world_map_index import get_world_map_index, reset_world_map_index
 
 logger = logging.getLogger("linhvuong.runtime")
 
@@ -163,23 +193,28 @@ RESUMABLE_TASKS = (
     "research",
     "thaophat",
     "binhman",
-    "goidan",
+    "goiman",
     "nienthu",
     "resource_monitor",
     "crafting",
+    "army_upgrade",
     "transfer_loop",
+    "army_transfer",
+    "civil_leveling",
 )
 
 AUTO_START_TASK_LABELS = (
     ("building", "🏛️ Xây dựng"),
     ("research", "🔬 Nghiên cứu"),
-    ("resource_monitor", "📦 Tài Nguyên"),
     ("thaophat", "⚔️ Thảo phạt"),
     ("binhman", "🏕️ Bình man"),
-    ("goidan", "🧛 Gọi man"),
+    ("goiman", "🧛 Gọi man"),
     ("nienthu", "🧧 Niên thú"),
     ("crafting", "🛡️ Chế tạo quân giới"),
+    ("army_upgrade", "⬆️ Nâng cấp quân giới"),
     ("transfer_loop", "🚚 Chuyển quân giới lặp"),
+    ("resource_monitor", "📦 Tài Nguyên"),
+    ("civil_leveling", "📜 Luyện văn"),
 )
 
 
@@ -190,6 +225,8 @@ def _normalize_auto_start_tasks(raw: Any) -> list[str]:
     out: list[str] = []
     for item in raw:
         name = str(item or "").strip()
+        if name == "goidan":
+            name = "goiman"
         if name in allowed and name not in out:
             out.append(name)
     return out
@@ -200,10 +237,11 @@ LOG_CHANNELS = (
     "logistics",
     "thaophat",
     "binhman",
-    "goidan",
+    "goiman",
     "battle",
     "nienthu",
     "crafting",
+    "army_upgrade",
     "tactician",
     "equip",
     "chest",
@@ -212,6 +250,7 @@ LOG_CHANNELS = (
     "add_points",
     "enhance",
     "training",
+    "civil_leveling",
 )
 
 
@@ -251,7 +290,12 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
     gens_list = []
     for b in roster.bases:
         for g in roster.generals_of(b.id):
-            army = roster.army_of(g.id)
+            disp_fn = getattr(roster, "display_army_of", None)
+            if callable(disp_fn):
+                army, army_reliable = disp_fn(g.id, b.id)
+            else:
+                army = roster.army_of(g.id)
+                army_reliable = getattr(roster, "has_reliable_armies", lambda _b: True)(b.id)
             gens_list.append({
                 "id": g.id,
                 "name": g.name,
@@ -261,25 +305,33 @@ def serialize_roster(roster: Optional[Roster]) -> dict:
                 "stamina": g.stamina,
                 "stamina_max": g.stamina_max,
                 "morale": g.morale,
+                "morale_reliable": bool(getattr(g, "morale_reliable", True)),
                 "loyalty": g.loyalty,
                 "status": g.status,
                 "status_text": g.status_text,
                 "tactician_id": getattr(g, "tactician_id", 0),
                 "tactician_name": g.tactician_name,
+                "special_status": int(getattr(g, "special_status", 0)),
+                "is_mayor": bool(getattr(g, "is_mayor", False)),
+                "is_advisor": bool(getattr(g, "is_advisor", False)),
+                "is_tactician": bool(getattr(g, "is_tactician", False)),
+                "is_available_tactician": bool(getattr(g, "is_available_tactician", False)),
+                "upgrading_time": getattr(g, "upgrading_time", 0),
                 "stat1": getattr(g, "stat1", 0),
                 "stat2": getattr(g, "stat2", 0),
                 "stat3": getattr(g, "stat3", 0),
                 "skill_point": getattr(g, "skill_point", 0),
-                "is_mayor": bool(getattr(g, "is_mayor", False)),
-                "is_tactician": bool(getattr(g, "is_tactician", False)),
-                "is_available_tactician": bool(getattr(g, "is_available_tactician", False)),
-                "upgrading_time": getattr(g, "upgrading_time", 0),
-                "army": {
-                    "infantry": army.infantry if army else 0,
-                    "cavalry": army.cavalry if army else 0,
-                    "archers": army.archers if army else 0,
-                    "total": army.total if army else 0,
-                },
+                "army_reliable": bool(army_reliable),
+                "army": (
+                    {
+                        "infantry": army.infantry,
+                        "cavalry": army.cavalry,
+                        "archers": army.archers,
+                        "total": army.total,
+                    }
+                    if army is not None
+                    else None
+                ),
             })
     return {
         "cities": [b for b in bases_list if not b["is_camp"]],
@@ -412,7 +464,8 @@ class AccountSession:
         self.data_dir = get_data_dir(data_dir)
         self._event_cb = event_cb
         self._workspace = workspace
-        self._goidan_caller_passwords: dict[str, str] = {}
+        self._goiman_caller_passwords: dict[str, str] = {}
+        self._goiman_dest_rotator = DestTileRotator()
         self._lock = threading.RLock()
 
         try:
@@ -454,6 +507,8 @@ class AccountSession:
         self.gateway = GatewayClient(
             self.server_id, self.session, relogin_callback=relogin_cb, proxy_pool=self.proxy_pool
         )
+        self.gateway.on_equipment_shortage = self._handle_equipment_shortage
+        self.gateway.on_equipment_recovered = self._handle_equipment_recovered
         self.tp_executor = ThaoPhatExecutor(self.gateway)
         self.roster = Roster()
         self.shared_target_locks = TargetLocks()
@@ -490,6 +545,15 @@ class AccountSession:
         self._craft_thread: Optional[threading.Thread] = None
         self._craft_last_run: dict[int, float] = {}
         self._craft_statuses: dict[int, str] = {}
+
+        self._army_upgrade_running = False
+        self._army_upgrade_once_running = False
+        self._army_upgrade_stop = threading.Event()
+        self._army_upgrade_thread: Optional[threading.Thread] = None
+        self._army_upgrade_status = "Sẵn sàng"
+        self._army_upgrade_item_statuses: dict[str, str] = {}
+        self._army_upgrade_state: Optional[ArmoryState] = None
+        self._army_upgrade_stocks: dict[int, dict[int, int]] = {}
 
         self._morale_running = False
         self._morale_stop = threading.Event()
@@ -560,11 +624,20 @@ class AccountSession:
         self._training_next_check_at: float = 0.0
         self._training_lock = threading.Lock()
 
+        self._civil_leveling_once_running = False
+        self._civil_leveling_status = "Sẵn sàng"
+        self._civil_leveling_city_statuses: dict[int, str] = {}
+        self._civil_leveling_lock = threading.Lock()
+
         self._nien_thu_ann: Optional[dict] = None
         self._last_roster_err: Optional[str] = None
         self._general_visits: list[dict] = []
         self._general_visit_city_id: Optional[int] = None
         self._general_visit_last_check: float = 0.0
+
+        self._attack_monitor = IncomingAttackMonitor()
+        self._attack_next_check_at: float = 0.0
+        self._attack_lock = threading.Lock()
 
         # Auxiliary periodic timer (boost/explore/daily)
         self._aux_stop = threading.Event()
@@ -588,8 +661,60 @@ class AccountSession:
             telegram_alert_captcha=np.telegram_alert_captcha,
             telegram_alert_disconnect=np.telegram_alert_disconnect,
             telegram_alert_general_visit=np.telegram_alert_general_visit,
+            attack_alert_enabled=np.attack_alert_enabled,
+            attack_alert_pvp_only=np.attack_alert_pvp_only,
+            attack_check_interval_minutes=np.attack_check_interval_minutes,
+            equipment_shortage_alert_enabled=np.equipment_shortage_alert_enabled,
+            boss_alert_enabled=np.boss_alert_enabled,
             telegram_bot_token=np.telegram_bot_token,
             telegram_chat_id=np.telegram_chat_id,
+        )
+
+    def _enrich_equipment_shortage_event(self, event: Any) -> Any:
+        if event is None:
+            return None
+        city_name = str(getattr(event, "city_name", "") or "").strip()
+        general_name = str(getattr(event, "general_name", "") or "").strip()
+        roster = getattr(self, "roster", None)
+        if roster is not None:
+            if not city_name:
+                base = roster.base_by_id(int(getattr(event, "city_id", 0) or 0))
+                if base and base.name:
+                    city_name = base.name
+            if not general_name:
+                gid = int(getattr(event, "general_id", 0) or 0)
+                for b in roster.bases:
+                    gen = next((g for g in roster.generals_of(b.id) if g.id == gid), None)
+                    if gen and gen.name:
+                        general_name = gen.name
+                        break
+        if (
+            city_name != getattr(event, "city_name", "")
+            or general_name != getattr(event, "general_name", "")
+        ):
+            try:
+                return replace(event, city_name=city_name, general_name=general_name)
+            except TypeError:
+                pass
+        return event
+
+    def _handle_equipment_shortage(self, event: Any) -> None:
+        if getattr(self, "_destroyed", False):
+            return
+        enriched = self._enrich_equipment_shortage_event(event)
+        dispatch_equipment_shortage_alert(
+            account_key=self.account_key,
+            event=enriched,
+            config=self._notification_config(),
+            on_log=lambda m: self.append_log("global", m),
+            on_web_event=lambda ev: self._emit("notification", ev),
+        )
+
+    def _handle_equipment_recovered(self, city_id: int, soldier_type: int) -> None:
+        reset_equipment_shortage_alerts(
+            account_key=self.account_key,
+            city_id=city_id,
+            soldier_type=soldier_type,
         )
 
     def _build_relogin_callback(self) -> Optional[Callable[[], bool]]:
@@ -632,6 +757,7 @@ class AccountSession:
         return auto_relogin
 
     def append_log(self, channel: str, msg: str) -> None:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         ts = time.strftime("%H:%M:%S")
         line = msg if msg.startswith("[") else f"[{ts}] {msg}"
@@ -643,11 +769,13 @@ class AccountSession:
         self._emit("log", {"channel": ch, "line": line})
 
     def get_logs(self, channel: str = "global") -> list[str]:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             return list(self.logs[ch])
 
     def clear_logs(self, channel: str = "global") -> None:
+        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             self.logs[ch].clear()
@@ -676,8 +804,9 @@ class AccountSession:
             "research": "logistics",
             "thaophat": "thaophat",
             "binhman": "binhman",
-            "goidan": "goidan",
+            "goiman": "goiman",
             "nienthu": "nienthu",
+            "civil_leveling": "civil_leveling",
         }
         self.append_log(ch_map.get(task_id, "global"), msg)
 
@@ -686,6 +815,14 @@ class AccountSession:
             self._handle_captcha(f"Nhiệm vụ '{task_id}' tạm dừng do server yêu cầu Captcha.")
         elif task_id in ("thaophat", "binhman") and "Captcha" in status:
             self._handle_captcha(status)
+        if task_id == "civil_leveling":
+            if status == TaskStatus.PAUSED_CAPTCHA:
+                self._civil_leveling_status = "Tạm dừng (Captcha)"
+            elif status == TaskStatus.STOPPED:
+                self._civil_leveling_status = "Đã dừng"
+            elif status == TaskStatus.RUNNING:
+                self._civil_leveling_status = "Đang chạy định kỳ..."
+            self._emit("aux_updated", self.get_aux_status())
         self._emit("status_changed", self.get_status_snapshot())
 
     def _set_boost_left(self, seconds: int) -> None:
@@ -718,6 +855,7 @@ class AccountSession:
             ("tribute", self._check_tribute_once),
             ("general_visit", self._check_general_visit_once),
             ("training", self._check_training_once),
+            ("incoming_attack", self._check_incoming_attack_once),
         )
 
         def _loop():
@@ -741,6 +879,8 @@ class AccountSession:
                     wait_sec = min(wait_sec, max(1.0, float(aux["explore_left_seconds"])))
                 if self.profile.training.enabled and self._training_next_check_at > 0:
                     wait_sec = min(wait_sec, max(1.0, self._training_next_check_at - time.monotonic()))
+                if self.profile.notifications.attack_alert_enabled and self._attack_next_check_at > 0:
+                    wait_sec = min(wait_sec, max(1.0, self._attack_next_check_at - time.monotonic()))
                 self._aux_wakeup.wait(wait_sec)
                 self._aux_wakeup.clear()
 
@@ -778,7 +918,8 @@ class AccountSession:
             if isinstance(r_perf, dict) and r_perf.get("ret", -1) == 0:
                 bonus = str(r_perf.get("bonus", "") or "")
                 m = re.search(r"获得：([^×<\n]+)", bonus)
-                item_name = m.group(1).strip() if m else (bonus.strip() or "Vật phẩm")
+                raw_item = m.group(1).strip() if m else bonus.strip()
+                item_name = translate_game_term(raw_item) if raw_item else "Vật phẩm"
                 self.append_log("building", f"🧭 Thám bảo tự động: Nhận được {item_name}")
                 resp2 = self.gateway.call("Common.ashx", 140, {"lAction": "0", "lParam": "0", "_": ""})
                 if isinstance(resp2, dict) and resp2.get("ret", -1) == 0:
@@ -800,6 +941,66 @@ class AccountSession:
         if claimed:
             self._last_daily_claim_date = today
 
+    def _check_incoming_attack_once(self) -> None:
+        self.check_incoming_attacks_once(force=False)
+
+    def check_incoming_attacks_once(self, *, force: bool = False) -> dict:
+        if self.captcha_required:
+            return self._attack_monitor.serialize_snapshot()
+        np = self.profile.notifications
+        if not np.attack_alert_enabled and not force:
+            had_active = self._attack_monitor.active_count > 0
+            if had_active:
+                self._attack_monitor.clear()
+                self._emit("aux_updated", self.get_aux_status())
+                self._emit("status_changed", self.get_status_snapshot())
+            self._attack_next_check_at = time.monotonic() + 60.0
+            return self._attack_monitor.serialize_snapshot()
+
+        now_mono = time.monotonic()
+        if not force and now_mono < self._attack_next_check_at:
+            return self._attack_monitor.serialize_snapshot()
+
+        if not self._attack_lock.acquire(blocking=False):
+            return self._attack_monitor.serialize_snapshot()
+        try:
+            prev_count = self._attack_monitor.active_count
+            snapshot, events = self._attack_monitor.check_once(
+                self.gateway,
+                roster=self.roster,
+                server_id=self.server_id,
+                pvp_only=bool(np.attack_alert_pvp_only),
+                now_monotonic=time.monotonic(),
+            )
+            self._attack_next_check_at = time.monotonic() + self._attack_monitor.next_check_delay(
+                np.attack_check_interval_minutes
+            )
+            cfg = self._notification_config()
+            for ev in events:
+                def _on_log(msg: str, stage: str = ev.stage) -> None:
+                    self.append_log("global", msg)
+                    if stage == "battle":
+                        self.append_log("battle", msg)
+
+                dispatch_attack_alert(
+                    account_key=self.account_key,
+                    server_id=self.server_id,
+                    stage=ev.stage,
+                    attack=ev.attack,
+                    battle=ev.battle,
+                    config=cfg,
+                    on_log=_on_log,
+                    on_web_event=lambda payload: self._emit("notification", payload),
+                )
+
+            snap_dict = snapshot.to_dict()
+            self._emit("aux_updated", self.get_aux_status())
+            if snapshot.count != prev_count or (snapshot.count > 0) != (prev_count > 0):
+                self._emit("status_changed", self.get_status_snapshot())
+            return snap_dict
+        finally:
+            self._attack_lock.release()
+
     # -------------------------------------------------------------------------
     # HỒ SƠ & TRẠNG THÁI TỔNG HỢP
     # -------------------------------------------------------------------------
@@ -812,12 +1013,24 @@ class AccountSession:
         with self._lock:
             current = self.profile.to_dict()
             for key, val in patch.items():
-                if key in current and isinstance(current[key], dict) and isinstance(val, dict):
-                    merged = dict(current[key])
+                target_key = "goi_man" if key == "goi_dan" else key
+                if target_key in current and isinstance(current[target_key], dict) and isinstance(val, dict):
+                    merged = dict(current[target_key])
                     merged.update(val)
-                    current[key] = merged
+                    if target_key == "notifications":
+                        for canonical, alias in (
+                            ("desktop_enabled", "notify_desktop_toast"),
+                            ("sound_enabled", "notify_sound"),
+                            ("web_enabled", "notify_web"),
+                            ("telegram_enabled", "notify_telegram"),
+                        ):
+                            if canonical in val and alias not in val:
+                                merged[alias] = merged[canonical]
+                            elif alias in val and canonical not in val:
+                                merged[canonical] = merged[alias]
+                    current[target_key] = merged
                 else:
-                    current[key] = val
+                    current[target_key] = val
             self.profile = Profile.from_dict(current)
             if self.roster and self.roster.bases:
                 self.profile.sync_with_bases(self.roster.bases)
@@ -833,7 +1046,9 @@ class AccountSession:
                     self._emit("aux_updated", self.get_aux_status())
         if "training" in patch:
             self._training_next_check_at = 0.0
-        if "building" in patch or "logistics" in patch or "training" in patch:
+        if "notifications" in patch:
+            self._attack_next_check_at = 0.0
+        if "building" in patch or "logistics" in patch or "training" in patch or "notifications" in patch:
             self._aux_wakeup.set()
         if "goi_dan" in patch or "goi_man" in patch:
             self._emit("aux_updated", self.get_aux_status())
@@ -848,6 +1063,7 @@ class AccountSession:
             out = self.profile.to_dict()
         self._emit("profile_updated", out)
         self._training_next_check_at = 0.0
+        self._attack_next_check_at = 0.0
         self._aux_wakeup.set()
         return out
 
@@ -897,6 +1113,12 @@ class AccountSession:
             "morale_gen_status": dict(self._morale_gen_status),
             "craft_running": self._craft_running,
             "craft_statuses": dict(self._craft_statuses),
+            "army_upgrade_running": self._army_upgrade_running,
+            "army_upgrade_once_running": self._army_upgrade_once_running,
+            "army_upgrade_status": self._army_upgrade_status,
+            "army_upgrade_item_statuses": dict(self._army_upgrade_item_statuses),
+            "army_upgrade_state": self._army_upgrade_state.to_dict() if self._army_upgrade_state else None,
+            "army_upgrade_stocks": {str(cid): dict(m) for cid, m in self._army_upgrade_stocks.items()},
             "battle_running": self._battle_running,
             "battle_id": self._battle_id,
             "battle_state": self._battle_state,
@@ -905,8 +1127,8 @@ class AccountSession:
             "equip_running": self._equip_running,
             "equip_status": self._equip_status,
             "enhance_running": self._enhance_running,
-            "enhance_resources": dict(self._enhance_resources),
             "enhance_progress": dict(self._enhance_progress),
+            "enhance_resources": dict(self._enhance_resources),
             "transfer_running": self._transfer_running,
             "transfer_status": self._transfer_status,
             "army_transfer_running": self._army_xfer_running,
@@ -922,9 +1144,15 @@ class AccountSession:
             "training_running": self._training_running,
             "training_status": self._training_status,
             "training": self._serialize_training_status(),
+            "civil_leveling_running": self._civil_leveling_once_running or self.engine.is_running("civil_leveling"),
+            "civil_leveling_loop_running": self.engine.is_running("civil_leveling"),
+            "civil_leveling_status": self._civil_leveling_status,
+            "civil_leveling_city_statuses": dict(self._civil_leveling_city_statuses),
             "nien_thu_announcement": self._nien_thu_ann,
             "general_visits": list(self._general_visits),
-            "goidan_caller": self.get_goidan_caller_status(),
+            "goiman_caller": self.get_goiman_caller_status(),
+            "goiman_map_index": self.get_goiman_map_index_status(),
+            "incoming_attacks": self._attack_monitor.serialize_snapshot(),
         }
 
     def get_task_states(self) -> dict[str, dict]:
@@ -933,15 +1161,23 @@ class AccountSession:
             "research": {"running": self.engine.is_running("research"), "status": self.engine.get_status("research")},
             "thaophat": {"running": self.engine.is_running("thaophat"), "status": self.engine.get_status("thaophat")},
             "binhman": {"running": self.engine.is_running("binhman"), "status": self.engine.get_status("binhman")},
-            "goidan": {"running": self.engine.is_running("goidan"), "status": self.engine.get_status("goidan")},
+            "goiman": {"running": self.engine.is_running("goiman"), "status": self.engine.get_status("goiman")},
             "nienthu": {"running": self.engine.is_running("nienthu"), "status": self.engine.get_status("nienthu")},
             "resource_monitor": {"running": self._res_monitor_running, "status": "Đang chạy..." if self._res_monitor_running else "Đã dừng"},
             "crafting": {"running": self._craft_running, "status": "Đang chạy..." if self._craft_running else "Đã dừng"},
+            "army_upgrade": {
+                "running": self._army_upgrade_running,
+                "status": self._army_upgrade_status if self._army_upgrade_running else (self._army_upgrade_status or "Đã dừng"),
+            },
             "transfer_loop": {"running": self._transfer_running, "status": self._transfer_status},
             "army_transfer": {"running": self._army_xfer_running, "status": self._army_xfer_status},
             "battle": {"running": self._battle_running, "status": "Đang chạy..." if self._battle_running else "Đã dừng"},
             "morale": {"running": self._morale_running, "status": self._morale_status},
             "ditrai": {"running": self._ditrai_running, "status": self._ditrai_status},
+            "civil_leveling": {
+                "running": self.engine.is_running("civil_leveling"),
+                "status": self.engine.get_status("civil_leveling"),
+            },
         }
 
     def get_running_task_names(self) -> list[str]:
@@ -955,16 +1191,19 @@ class AccountSession:
             "research": "🔬 NC",
             "thaophat": "⚔️ TP",
             "binhman": "🏕️ BM",
-            "goidan": "🧛 GM",
+            "goiman": "🧛 GM",
             "nienthu": "🧧 NT",
             "resource_monitor": "📦 TN",
             "crafting": "🛡️ Rèn",
+            "army_upgrade": "⬆️ Nâng QG",
             "transfer_loop": "🚚 CQG",
             "army_transfer": "🐎 CQG-QĐ",
+            "civil_leveling": "📜 LV",
         }
         active = [lbl for tid, lbl in label_map.items() if states.get(tid, {}).get("running")]
         eff_status = "captcha" if self.captcha_required else ("connected" if self.status != "error" else "error")
         eff_text = "Cần giải Captcha" if self.captcha_required else ("Đang chạy" if active else self.status_text)
+        atk_count = self._attack_monitor.active_count
         return {
             "account_key": self.account_key,
             "server_id": self.server_id,
@@ -973,6 +1212,8 @@ class AccountSession:
             "status_text": eff_text,
             "captcha_required": self.captcha_required,
             "captcha_reason": self.captcha_reason,
+            "incoming_attack_count": atk_count,
+            "under_attack": atk_count > 0,
             "tasks_summary": " | ".join(active) if active else "Nghỉ",
             "tasks": states,
             "proxy": self.get_proxy_status(),
@@ -1024,10 +1265,19 @@ class AccountSession:
         threading.Thread(target=_worker, daemon=True).start()
 
     def reload_roster(self) -> dict:
+        old_roster = self.roster
         roster = fetch_roster(self.gateway)
+        if not getattr(roster, "has_reliable_generals", lambda: True)():
+            raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+        if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
+            raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
+
+        # Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi Common.ashx?id=76 (chỉ dùng hiển thị)
+        preserve_stale_armies(old_roster, roster)
+
         self.roster = roster
         self._last_roster_err = None
-        if roster.bases:
+        if roster.bases and getattr(roster, "has_reliable_bases", lambda: True)():
             with self._lock:
                 sync_res = self.profile.sync_with_bases(roster.bases)
                 if sync_res.changed:
@@ -1153,7 +1403,13 @@ class AccountSession:
                     lvl = int(r_info.get("level", 0))
                     same_gid = [p for p in cached_plans if int(p.get("gid", 0)) == gid]
                     if same_gid and all(p.get("enabled", True) for p in same_gid):
-                        group_tgt = int(same_gid[0].get("target_level", max(lvl + 1, 20)))
+                        non_loop_same = [p for p in same_gid if not p.get("loop_enabled")]
+                        ref_plan = non_loop_same[0] if non_loop_same else None
+                        group_tgt = (
+                            int(ref_plan.get("target_level", max(lvl + 1, 20)))
+                            if ref_plan is not None
+                            else max(lvl + 1, 20)
+                        )
                         new_plans.append({
                             "pid": pid,
                             "gid": gid,
@@ -1200,17 +1456,17 @@ class AccountSession:
             raise ValueError("Không tìm thấy thành trì để tải kỹ thuật.")
 
         def _find_univ(target_cid: int):
-            self.gateway.set_current_city(target_cid)
+            with gateway_city_context(self.gateway):
+                self.gateway.set_current_city(target_cid)
             resp_bld = self.gateway.building_list(target_cid) or {}
             b_list = resp_bld.get("items") or resp_bld.get("infos") or resp_bld.get("buildings") or []
             for b in b_list:
                 if isinstance(b, (list, tuple)) and len(b) >= 2 and int(b[1]) in (6, 59):
                     return int(b[0]), int(b[1])
                 if isinstance(b, dict):
-                    bgid = int(b.get("m_lgid") if b.get("m_lgid") is not None else b.get("gid", 0))
-                    if bgid in (6, 59):
-                        bpid = int(b.get("m_lpos") if b.get("m_lpos") is not None else b.get("pid", 0))
-                        return bpid, bgid
+                    gid = int(b.get("m_lgid", b.get("gid", 0)) or 0)
+                    if gid in (6, 59):
+                        return int(b.get("m_lpos", b.get("pid", 0)) or 0), gid
             return None, None
 
         univ_pid, univ_gid = _find_univ(cid)
@@ -1264,6 +1520,8 @@ class AccountSession:
         else:
             for t in self.profile.research.techs:
                 tid = int(t.get("id", 0))
+                if tid in TECH_NAMES:
+                    t["name"] = TECH_NAMES[tid]
                 if tid in levels:
                     t["current_level"] = levels[tid]
         self.profile.research.city_id = cid
@@ -1302,13 +1560,7 @@ class AccountSession:
             cdata = b_prof.cities.get(str(cid))
             plan_dicts = cdata.plans if cdata else b_prof.plans
             plans = [
-                BuildingPlan(
-                    pid=int(p["pid"]),
-                    gid=int(p["gid"]),
-                    target_level=int(p["target_level"]),
-                    name=p.get("name", ""),
-                    enabled=bool(p.get("enabled", True)),
-                )
+                BuildingPlan.from_dict(p)
                 for p in (plan_dicts or [])
                 if p.get("enabled", True)
             ]
@@ -1339,6 +1591,7 @@ class AccountSession:
                         target_cid, rdata, from_auto_cycle=True
                     ),
                     on_city_missing=self._trigger_roster_resync_async,
+                    on_loop_direction_change=self._on_building_loop_direction_change,
                 )
             )
         if not tasks:
@@ -1347,6 +1600,24 @@ class AccountSession:
         interval = max(3.0, _safe_float(b_prof.interval, 20.0))
         self.engine.start("building", tasks, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
+
+    def _on_building_loop_direction_change(self, city_id: int, pid: int, new_direction: str) -> None:
+        direction = "down" if new_direction == "down" else "up"
+        changed = False
+        with self._lock:
+            cdata = self.profile.building.cities.get(str(city_id))
+            plans = cdata.plans if cdata else self.profile.building.plans
+            for entry in plans:
+                try:
+                    if int(entry.get("pid", 0)) == int(pid) and entry.get("loop_enabled"):
+                        if entry.get("loop_direction") != direction:
+                            entry["loop_direction"] = direction
+                            changed = True
+                except (ValueError, TypeError):
+                    continue
+            if changed:
+                self.save_profile()
+                self._emit("profile_updated", self.profile.to_dict())
 
     def stop_building(self) -> None:
         self.engine.stop("building")
@@ -1361,7 +1632,7 @@ class AccountSession:
             TechPlan(
                 tech_id=int(t["id"]),
                 target_level=int(t.get("target_level", 20)),
-                name=t.get("name", ""),
+                name=TECH_NAMES.get(int(t["id"])) or t.get("name", ""),
                 enabled=True,
             )
             for t in r_prof.techs
@@ -1418,72 +1689,67 @@ class AccountSession:
         if not res_cids:
             raise ValueError("Vui lòng chọn ít nhất 1 thành hợp lệ để giám sát tài nguyên.")
 
-        self._res_monitor_running = True
         stop_ev = threading.Event()
         self._res_monitor_stop = stop_ev
-        self.append_log("building", f"▶️ Bắt đầu giám sát Tài Nguyên (Chợ / mở rương theo ngưỡng) cho {len(res_cids)} thành...")
+        self._res_monitor_running = True
+        self.append_log("building", f"▶️ Bắt đầu giám sát tài nguyên cho {len(res_cids)} thành...")
         market_cache = CityMarketCache()
         warned_conflicts: set[tuple[int, str]] = set()
 
-        def _parse_gold_th(raw_val: Any) -> int:
-            raw_s = str(raw_val).replace(",", "").strip()
-            if "." in raw_s and all(len(part) == 3 for part in raw_s.split(".")[1:]):
-                raw_s = raw_s.replace(".", "")
-            return max(0, _safe_int(raw_s, 100000000))
-
         def _loop():
-            try:
-                while self._res_monitor_running and not stop_ev.is_set():
-                    r_cfg = self.profile.resource
-                    cur_valid_ids = {b.id for b in self.roster.bases} if self.roster and self.roster.bases else None
-                    raw_cids = list(r_cfg.resource_cities) or res_cids
-                    cids = [cid for cid in raw_cids if cur_valid_ids is None or cid in cur_valid_ids]
-                    g_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.gold_box_idx)))
-                    tn_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.tn_box_idx)))
-                    settings = ResourceMonitorSettings(
-                        gold_threshold=_parse_gold_th(r_cfg.gold_threshold),
-                        buy_pcts={
-                            "wood": max(0.0, _safe_float(r_cfg.wood_pct, 70.0)),
-                            "iron": max(0.0, _safe_float(r_cfg.iron_pct, 70.0)),
-                            "stone": max(0.0, _safe_float(r_cfg.stone_pct, 70.0)),
-                            "food": max(0.0, _safe_float(r_cfg.food_pct, 70.0)),
-                        },
-                        gold_box_id=BOX_OPTION_IDS[g_idx],
-                        tn_box_id=BOX_OPTION_IDS[tn_idx],
-                        prefer_market_buy=bool(getattr(r_cfg, "prefer_market_buy", False)),
-                        auto_sell_resource=bool(getattr(r_cfg, "auto_sell_resource", False)),
-                        sell_threshold_pct=parse_sell_threshold_pct(getattr(r_cfg, "sell_threshold_pct", "90")),
-                    )
-                    for cid in cids:
-                        if not self._res_monitor_running or stop_ev.is_set():
-                            break
-                        try:
-                            base = self.roster.base_by_id(cid)
-                            cname = base.name if base else f"Thành {cid}"
-                            summary = process_city_resource_cycle(
-                                self.gateway,
-                                cid,
-                                cname,
-                                settings,
-                                market_cache,
-                                notify=lambda msg: self.append_log("building", msg),
-                                warned_conflicts=warned_conflicts,
-                            )
-                            if summary.get("city_missing"):
-                                self._trigger_roster_resync_async(cid)
-                                continue
-                        except CaptchaRequired:
-                            self._handle_captcha("Kiểm tra/giao dịch tài nguyên gặp Captcha (mã 110).")
-                            stop_ev.set()
-                            break
-                        except Exception as exc:
-                            self.append_log("building", f"❌ Lỗi giám sát TN thành {cid}: {exc}")
-                    if stop_ev.wait(30.0):
+            while self._res_monitor_running and not stop_ev.is_set():
+                r_cfg = self.profile.resource
+                cur_valid_ids = {b.id for b in self.roster.bases} if self.roster and self.roster.bases else None
+                raw_cids = list(r_cfg.resource_cities) or res_cids
+                cids = [cid for cid in raw_cids if cur_valid_ids is None or cid in cur_valid_ids]
+
+                g_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.gold_box_idx)))
+                tn_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.tn_box_idx)))
+                settings = ResourceMonitorSettings(
+                    gold_threshold=_safe_int(r_cfg.gold_threshold, 100000000),
+                    buy_pcts={
+                        "wood": max(0.0, _safe_float(r_cfg.wood_pct, 70.0)),
+                        "iron": max(0.0, _safe_float(r_cfg.iron_pct, 70.0)),
+                        "stone": max(0.0, _safe_float(r_cfg.stone_pct, 70.0)),
+                        "food": max(0.0, _safe_float(r_cfg.food_pct, 70.0)),
+                    },
+                    gold_box_id=BOX_OPTION_IDS[g_idx],
+                    tn_box_id=BOX_OPTION_IDS[tn_idx],
+                    prefer_market_buy=bool(getattr(r_cfg, "prefer_market_buy", False)),
+                    auto_sell_resource=bool(getattr(r_cfg, "auto_sell_resource", False)),
+                    sell_threshold_pct=parse_sell_threshold_pct(getattr(r_cfg, "sell_threshold_pct", "90")),
+                )
+
+                for cid in cids:
+                    if not self._res_monitor_running or stop_ev.is_set():
                         break
-            finally:
-                if self._res_monitor_thread is threading.current_thread():
-                    self._res_monitor_running = False
-                    self._emit("status_changed", self.get_status_snapshot())
+                    try:
+                        base = self.roster.base_by_id(cid)
+                        cname = base.name if base else f"Thành {cid}"
+                        res = process_city_resource_cycle(
+                            self.gateway,
+                            cid,
+                            cname,
+                            settings,
+                            market_cache,
+                            notify=lambda m: self.append_log("building", m),
+                            warned_conflicts=warned_conflicts,
+                        )
+                        if res.get("city_missing"):
+                            self._trigger_roster_resync_async(cid)
+                            continue
+                    except CaptchaRequired:
+                        self._handle_captcha("Giám sát tài nguyên gặp Captcha (mã 110).")
+                        if self._res_monitor_thread is threading.current_thread():
+                            self._res_monitor_running = False
+                        break
+                    except Exception as exc:
+                        self.append_log("building", f"❌ Lỗi giám sát TN thành {cid}: {exc}")
+                if stop_ev.wait(30.0):
+                    break
+            if self._res_monitor_thread is threading.current_thread():
+                self._res_monitor_running = False
+                self._emit("status_changed", self.get_status_snapshot())
 
         self._res_monitor_thread = threading.Thread(target=_loop, daemon=True)
         self._res_monitor_thread.start()
@@ -1580,7 +1846,8 @@ class AccountSession:
                             succ += 1
                             bonus = str(r1.get("bonus", "") or "")
                             m = re.search(r"获得：([^×<\n]+)", bonus)
-                            item = m.group(1).strip() if m else (bonus.strip() or "Vật phẩm")
+                            raw_item = m.group(1).strip() if m else bonus.strip()
+                            item = translate_game_term(raw_item) if raw_item else "Vật phẩm"
                             self.append_log("building", f"🧭 Thám bảo lượt {idx}/{turns}: Nhận được {item}")
                         else:
                             self.append_log("building", f"❌ Thám bảo lượt {idx}/{turns} thất bại.")
@@ -1638,15 +1905,27 @@ class AccountSession:
         threading.Thread(target=_run, daemon=True).start()
 
     def tribute_city(self, city_id: int, building_gid: int = 1) -> None:
+        cid = int(city_id)
+        gid = int(building_gid)
+        if cid <= 0:
+            raise ValueError("Cống quận chỉ áp dụng cho Thành, không áp dụng cho Doanh trại.")
+        if gid not in (1, 2):
+            raise ValueError("Công trình Cống quận chỉ hỗ trợ Quan Phủ (1) hoặc Tường Thành (2).")
+
         def _worker():
             try:
                 resp = self.gateway.call(
-                    "OPT.ashx", 146, {"tid": str(city_id), "gid": str(building_gid), "_": ""}
+                    "OPT.ashx", 146, {"tid": str(cid), "gid": str(gid), "_": ""}
                 ) or {}
-                if resp.get("ret", -1) == 0:
-                    self.append_log("building", f"✅ Đã gửi lệnh Cống quận cho thành {city_id}.")
+                ret = resp.get("ret", -1)
+                if ret == 110:
+                    self._handle_captcha("Cống quận tạm dừng do Captcha.")
+                elif ret == 0:
+                    self.append_log("building", f"✅ Đã gửi lệnh Cống quận cho thành {cid}.")
                 else:
-                    self.append_log("building", f"⚠️ Cống quận thành {city_id} trả về mã lỗi {resp.get('ret')}.")
+                    self.append_log("building", f"⚠️ Cống quận thành {cid} trả về mã lỗi {ret}.")
+            except CaptchaRequired:
+                self._handle_captcha("Cống quận tạm dừng do Captcha.")
             except Exception as exc:
                 self.append_log("building", f"❌ Lỗi Cống quận: {exc}")
 
@@ -1658,17 +1937,27 @@ class AccountSession:
         today = _game_today_str()
         if not lg.tribute_enabled or self._tribute_last_date == today:
             return
-        self._tribute_last_date = today
         self._ensure_roster_loaded()
+        if not self.roster or not self.roster.cities:
+            return
+        valid = {c.id for c in self.roster.cities}
         city_ids = [
             int(cid) for cid, cfg in self.profile.building.cities.items()
-            if cfg.enabled and int(cid) > 0
+            if cfg.enabled and int(cid) > 0 and int(cid) in valid
         ]
-        valid = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+        if not city_ids:
+            return
         for cid in city_ids:
-            if valid is not None and cid not in valid:
-                continue
             self.tribute_city(cid, lg.tribute_building_gid)
+        self._tribute_last_date = today
+
+    # -------------------------------------------------------------------------
+    # ĐÀO TẠO TƯỚNG (ĐIỂM TƯỚNG ĐÀI & TỤ HIỀN LẦU — LẶP LẠI HÀNG NGÀY)
+    # -------------------------------------------------------------------------
+    def _log_training(self, msg: str, *, forward_to_building: bool = False) -> None:
+        self.append_log("training", msg)
+        if forward_to_building:
+            self.append_log("building", msg)
 
     def _check_general_visit_once(self) -> None:
         """Kiểm tra Danh tướng / Danh sỹ viếng thăm tại 1 Thành chính duy nhất (chu kỳ ~60s)."""
@@ -1714,14 +2003,6 @@ class AccountSession:
             on_log=lambda m: self.append_log("building", m),
             on_web_event=lambda ev: self._emit("notification", ev),
         )
-
-    # -------------------------------------------------------------------------
-    # ĐÀO TẠO TƯỚNG (ĐIỂM TƯỚNG ĐÀI & TỤ HIỀN LẦU — LẶP LẠI HÀNG NGÀY)
-    # -------------------------------------------------------------------------
-    def _log_training(self, msg: str, *, forward_to_building: bool = False) -> None:
-        self.append_log("training", msg)
-        if forward_to_building:
-            self.append_log("building", msg)
 
     def fetch_training_status(self) -> dict:
         self._ensure_roster_loaded()
@@ -1852,12 +2133,15 @@ class AccountSession:
         ]
 
     def start_transfer_loop(self) -> None:
-        """Chạy lặp bảng Chuyển quân giới bằng Chợ; dừng ngay khi thiếu quân giới hoặc lỗi."""
+        """Chạy lặp bảng Chuyển quân giới bằng Chợ; dừng ngay khi Thành nguồn thiếu hàng (ADR-0042)."""
         if self._transfer_running:
             return
         orders = self.transfer_loop_orders()
         if not orders:
             raise ValueError("Chưa có lệnh Chuyển quân giới nào trong bảng.")
+        for order in orders:
+            if order.from_city_id <= 0 or order.to_city_id <= 0 or order.from_city_id == order.to_city_id:
+                raise ValueError("Chuyển quân giới bằng Chợ yêu cầu 2 Thành khác nhau (không hỗ trợ Doanh trại).")
         interval = max(3.0, _safe_float(self.profile.logistics.transfer_interval, 60.0))
         self._transfer_running = True
         self._transfer_stop.clear()
@@ -1873,21 +2157,22 @@ class AccountSession:
             stopped_reason: Optional[str] = None
             try:
                 while not self._transfer_stop.is_set():
-                    for order in self.transfer_loop_orders():
+                    cur_orders = self.transfer_loop_orders()
+                    if not cur_orders:
+                        self.append_log("logistics", "⏹️ Không còn lệnh Chuyển quân giới — dừng vòng lặp.")
+                        stopped_reason = "Đã dừng: không có lệnh"
+                        return
+                    for order in cur_orders:
                         if self._transfer_stop.is_set():
                             break
-                        if order.from_city_id <= 0 or order.to_city_id <= 0 or order.from_city_id == order.to_city_id:
-                            self.append_log("logistics", "⏹️ Lệnh Chuyển quân giới không hợp lệ (cần 2 Thành khác nhau) — dừng.")
-                            stopped_reason = "Đã dừng: lệnh không hợp lệ"
-                            return
-                        stock = task.get_garrison_troops(order.from_city_id)
-                        available = stock.get(order.army_id, 0)
-                        wname = get_transfer_weapon_name(order.army_id)
+                        garrison = task.get_garrison_troops(order.from_city_id)
+                        available = garrison.get(order.army_id, 0)
                         if available < order.amount:
+                            wname = get_transfer_weapon_name(order.army_id)
                             self.append_log(
                                 "logistics",
-                                f"⏹️ Thành {order.from_city_id} thiếu {wname} (ID {order.army_id}: "
-                                f"{available:,}/{order.amount:,}) — dừng vòng lặp Chuyển quân giới.",
+                                f"⏹️ Thành {order.from_city_id} thiếu {wname} (ID {order.army_id}) "
+                                f"({available:,}/{order.amount:,}) — dừng vòng lặp Chuyển quân giới.",
                             )
                             stopped_reason = "Đã dừng: thiếu quân giới"
                             return
@@ -1916,36 +2201,45 @@ class AccountSession:
     def stop_transfer_loop(self) -> None:
         self._transfer_running = False
         self._transfer_stop.set()
+        self._army_xfer_running = False
+        self._army_xfer_stop.set()
         self._transfer_status = "Đã dừng"
         self._emit("aux_updated", self.get_aux_status())
         self._emit("status_changed", self.get_status_snapshot())
 
     def start_army_transfer(
         self,
-        from_city_id: int,
-        to_city_id: int,
-        weapon_id: int,
-        general_ids: list[int],
+        from_city_id: Optional[int] = None,
+        to_city_id: Optional[int] = None,
+        weapon_id: Optional[int] = None,
+        general_ids: Optional[list[int]] = None,
         *,
-        loop: bool = True,
+        loop: Optional[bool] = None,
     ) -> None:
         """Chạy Chuyển quân giới bằng Quân đội (điều phái Võ tướng qua lại giữa 2 Thành)."""
         if self._army_xfer_running:
             raise RuntimeError("Tiến trình Chuyển quân giới bằng Quân đội đang chạy.")
-        if int(from_city_id) <= 0 or int(to_city_id) <= 0:
+        lg = self.profile.logistics
+        src_cid = int(lg.army_transfer_from_city_id if from_city_id is None else from_city_id)
+        dst_cid = int(lg.army_transfer_to_city_id if to_city_id is None else to_city_id)
+        wid = int(lg.army_transfer_weapon_id if weapon_id is None else weapon_id)
+        raw_gids = lg.army_transfer_general_ids if general_ids is None else general_ids
+        run_loop = bool(lg.army_transfer_loop if loop is None else loop)
+
+        if src_cid <= 0 or dst_cid <= 0:
             raise ValueError("Chuyển quân giới bằng Quân đội chỉ hỗ trợ giữa các Thành.")
-        if int(from_city_id) == int(to_city_id):
+        if src_cid == dst_cid:
             raise ValueError("Thành chứa Quân giới và Thành nhận phải khác nhau.")
-        clean_gids = [int(g) for g in general_ids if int(g) > 0]
+        clean_gids = [int(g) for g in raw_gids if int(g) > 0]
         if not clean_gids:
             raise ValueError("Vui lòng chọn ít nhất 1 Võ tướng.")
-        if int(weapon_id) <= 0:
+        if wid <= 0:
             raise ValueError("Vui lòng chọn Quân giới hợp lệ.")
 
         self._ensure_roster_loaded()
         self._army_xfer_running = True
         self._army_xfer_stop.clear()
-        wname = get_transfer_weapon_name(int(weapon_id))
+        wname = get_transfer_weapon_name(wid)
         self._army_xfer_status = f"Đang chạy ({wname}, {len(clean_gids)} tướng)"
 
         def _set_status(msg: str) -> None:
@@ -1957,12 +2251,12 @@ class AccountSession:
             final_status = "Đã dừng"
             try:
                 res = task.run(
-                    from_city_id=int(from_city_id),
-                    to_city_id=int(to_city_id),
-                    weapon_id=int(weapon_id),
+                    from_city_id=src_cid,
+                    to_city_id=dst_cid,
+                    weapon_id=wid,
                     general_ids=clean_gids,
                     roster=self.roster,
-                    loop=bool(loop),
+                    loop=run_loop,
                     stop_event=self._army_xfer_stop,
                     status_cb=_set_status,
                 )
@@ -1997,6 +2291,7 @@ class AccountSession:
         self._army_xfer_status = "Đã dừng"
         self._emit("aux_updated", self.get_aux_status())
         self._emit("status_changed", self.get_status_snapshot())
+
     # -------------------------------------------------------------------------
     # DI TRẠI ĐỘC LẬP
     # -------------------------------------------------------------------------
@@ -2076,7 +2371,7 @@ class AccountSession:
         combo_val = combo_opts[idx] if 0 <= idx < len(combo_opts) else combo_opts[0]
         action_mode, fixed_id = parse_attack_action_combo(combo_val)
 
-        stratagem_ids = [0, 93, 95, 94]  # khớp Desktop (ADR-0043)
+        stratagem_ids = [0, 93, 95, 94]  # khớp Desktop (ADR-0042)
         s_idx = int(cb.stratagem_combo_idx or 0)
         s_id = stratagem_ids[s_idx] if 0 <= s_idx < len(stratagem_ids) else 0
 
@@ -2252,26 +2547,48 @@ class AccountSession:
         def _worker():
             try:
                 self.append_log("thaophat", "⚔️ Bắt đầu biên chế quân đội Thảo Phạt...")
+                fresh = fetch_roster(
+                    self.gateway,
+                    only_base_ids=[cid],
+                    include_civil=False,
+                    include_cities=False,
+                )
+                if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
+                    self.append_log(
+                        "thaophat",
+                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                    )
+                    return
+                comfort_attempted: set[int] = set()
+                exhausted_cities: set[int] = set()
                 if tp.auto_recruit:
-                    fresh = fetch_roster(self.gateway)
                     needed = 0
                     for gid in tp.generals:
                         a = fresh.army_of(gid)
-                        needed += max(0, target_army.infantry - (a.infantry if a else 0))
-                        needed += max(0, target_army.cavalry - (a.cavalry if a else 0))
-                        needed += max(0, target_army.archers - (a.archers if a else 0))
-                    comfort_attempted: set[int] = set()
-                    exhausted_cities: set[int] = set()
+                        if a is None:
+                            self.append_log(
+                                "thaophat",
+                                f"⚠️ Không có dữ liệu quân số tin cậy cho tướng #{gid}, bỏ qua biên chế.",
+                            )
+                            return
+                        needed += max(0, target_army.infantry - a.infantry)
+                        needed += max(0, target_army.cavalry - a.cavalry)
+                        needed += max(0, target_army.archers - a.archers)
                     if needed > 0:
                         avail = self.tp_executor.check_recruits(cid)
-                        if avail is not None and avail < needed:
+                        if avail is None:
+                            self.append_log(
+                                "thaophat",
+                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                            )
+                            return
+                        if avail < needed:
                             self.tp_executor.buy_recruits(
                                 cid,
                                 needed - avail,
                                 comfort_attempted=comfort_attempted,
                                 on_log=lambda m: self.append_log("thaophat", m),
                             )
-                fresh = fetch_roster(self.gateway)
                 for gid in tp.generals:
                     self.tp_executor.adjust_troops(
                         cid, gid, fresh.army_of(gid), target_army,
@@ -2306,12 +2623,12 @@ class AccountSession:
                     return sess.gateway
         return None
 
-    def _resolve_goidan_caller_password(self, username: str) -> str:
+    def _resolve_goiman_caller_password(self, username: str) -> str:
         usr = (username or "").strip()
         if not usr:
             return ""
         key = canonical_account_key(usr, self.server_id)
-        pwd = self._goidan_caller_passwords.get(key, "")
+        pwd = self._goiman_caller_passwords.get(key, "")
         if pwd:
             return pwd
         ws = getattr(self, "_workspace", None)
@@ -2333,11 +2650,11 @@ class AccountSession:
                     return ""
         return ""
 
-    def get_goidan_caller_status(self, username: Optional[str] = None) -> dict:
+    def get_goiman_caller_status(self, username: Optional[str] = None) -> dict:
         usr = (
             username
             if username is not None
-            else (self.profile.goi_dan.caller_username or "")
+            else (self.profile.goi_man.caller_username or "")
         ).strip()
         if not usr:
             return {
@@ -2349,7 +2666,7 @@ class AccountSession:
             }
         key = canonical_account_key(usr, self.server_id)
         reused = self._lookup_workspace_gateway(self.server_id, usr) is not None
-        has_ram = bool(self._goidan_caller_passwords.get(key))
+        has_ram = bool(self._goiman_caller_passwords.get(key))
         ws = getattr(self, "_workspace", None)
         vault = getattr(ws, "vault", None) if ws is not None else None
         has_vault = False
@@ -2366,7 +2683,7 @@ class AccountSession:
             "ready": bool(reused or has_ram or has_vault),
         }
 
-    def set_goidan_caller_credentials(
+    def set_goiman_caller_credentials(
         self,
         username: str,
         password: str = "",
@@ -2377,14 +2694,14 @@ class AccountSession:
             raise ValueError("Vui lòng nhập tên Tài Khoản Gọi Hộ.")
         key = canonical_account_key(usr, self.server_id)
         if password:
-            self._goidan_caller_passwords[key] = password
+            self._goiman_caller_passwords[key] = password
 
         ws = getattr(self, "_workspace", None)
         vault = getattr(ws, "vault", None) if ws is not None else None
         if save_to_vault is True:
             if not vault or not vault.is_unlocked():
                 raise VaultError("Két Mật Khẩu Mã Hóa chưa được mở khóa.")
-            eff_pwd = password or self._resolve_goidan_caller_password(usr)
+            eff_pwd = password or self._resolve_goiman_caller_password(usr)
             if not eff_pwd:
                 raise ValueError(f"Vui lòng nhập mật khẩu cho Tài Khoản Gọi Hộ '{usr}' để lưu vào Két.")
             managed_acc = ws.accounts.get(key) if ws is not None else None
@@ -2395,11 +2712,35 @@ class AccountSession:
             if not managed_acc:
                 vault.remove_entry(key)
 
-        status = self.get_goidan_caller_status(usr)
+        status = self.get_goiman_caller_status(usr)
         self._emit("aux_updated", self.get_aux_status())
         return status
 
-    def _on_goidan_caller_alert(self, alert_type: str, msg: str) -> None:
+    def get_goiman_map_index_status(self) -> dict:
+        if self.server_id <= 0:
+            return {
+                "server_id": 0,
+                "completed": False,
+                "cursor": 0,
+                "total_chunks": 0,
+                "active_chunks": 0,
+                "pooled_targets": 0,
+                "updated_at": 0.0,
+            }
+        return get_world_map_index(self.server_id, data_dir=self.data_dir).status_dict()
+
+    def reset_goiman_map_index(self) -> dict:
+        if self.server_id <= 0:
+            return self.get_goiman_map_index_status()
+        info = reset_world_map_index(self.server_id, data_dir=self.data_dir)
+        self.append_log(
+            "goiman",
+            f"🔄 Đã xóa Chỉ Mục Bản Đồ Máy Chủ S{self.server_id}. Lượt Gọi Man tới sẽ lập lại chỉ mục.",
+        )
+        self._emit("aux_updated", self.get_aux_status())
+        return info
+
+    def _on_goiman_caller_alert(self, alert_type: str, msg: str) -> None:
         self._emit(
             "notification",
             {
@@ -2409,20 +2750,20 @@ class AccountSession:
             },
         )
 
-    def _build_goidan_caller_provider(self) -> Optional[HelperCallerSession]:
-        gd = self.profile.goi_dan
-        if not gd.caller_enabled:
+    def _build_goiman_caller_provider(self) -> Optional[HelperCallerSession]:
+        gm = self.profile.goi_man
+        if not gm.caller_enabled:
             return None
-        target_types = list(gd.target_types) if gd.target_types else [gd.target_type or VONG_LINH]
+        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or VONG_LINH]
         if any(int(t) == VONG_LINH for t in target_types):
             raise ValueError(
                 "Chế độ Tài Khoản Gọi Hộ chỉ hỗ trợ Man Thường (Cấp 1–10), không hỗ trợ Vong Linh (301)."
             )
-        usr = (gd.caller_username or "").strip()
+        usr = (gm.caller_username or "").strip()
         if not usr:
             raise ValueError("Đã bật Tài Khoản Gọi Hộ nhưng chưa nhập tên tài khoản.")
         existing_gw = self._lookup_workspace_gateway(self.server_id, usr)
-        pwd = self._resolve_goidan_caller_password(usr)
+        pwd = self._resolve_goiman_caller_password(usr)
         if existing_gw is None and not pwd:
             raise ValueError(
                 f"Chưa có mật khẩu cho Tài Khoản Gọi Hộ '{usr}'. Vui lòng nhập mật khẩu hoặc lưu Két."
@@ -2436,10 +2777,10 @@ class AccountSession:
             proxy_pass=self.proxy_pass,
             proxy_pool=self.proxy_pool,
             session_lookup=self._lookup_workspace_gateway,
-            notify=lambda m: self.append_log("goidan", m),
+            notify=lambda m: self.append_log("goiman", m),
         )
 
-    def test_goidan_caller_login(
+    def test_goiman_caller_login(
         self,
         username: str,
         password: str = "",
@@ -2449,8 +2790,8 @@ class AccountSession:
         if not usr:
             raise ValueError("Vui lòng nhập tên Tài Khoản Gọi Hộ.")
         if password or save_to_vault is not None:
-            self.set_goidan_caller_credentials(usr, password=password, save_to_vault=save_to_vault)
-        pwd = self._resolve_goidan_caller_password(usr)
+            self.set_goiman_caller_credentials(usr, password=password, save_to_vault=save_to_vault)
+        pwd = self._resolve_goiman_caller_password(usr)
         provider = HelperCallerSession(
             server_id=self.server_id,
             username=usr,
@@ -2460,179 +2801,213 @@ class AccountSession:
             proxy_pass=self.proxy_pass,
             proxy_pool=self.proxy_pool,
             session_lookup=self._lookup_workspace_gateway,
-            notify=lambda m: self.append_log("goidan", m),
+            notify=lambda m: self.append_log("goiman", m),
         )
         info = provider.test_connection()
         if info["reused_session"]:
-            self.append_log("goidan", f"✅ Tài Khoản Gọi Hộ '{usr}' đang đăng nhập sẵn — sẵn sàng dùng lại phiên.")
+            self.append_log("goiman", f"✅ Tài Khoản Gọi Hộ '{usr}' đang đăng nhập sẵn — sẵn sàng dùng lại phiên.")
         else:
-            self.append_log("goidan", f"✅ Kiểm tra đăng nhập Tài Khoản Gọi Hộ '{usr}' thành công!")
-        status = self.get_goidan_caller_status(usr)
+            self.append_log("goiman", f"✅ Kiểm tra đăng nhập Tài Khoản Gọi Hộ '{usr}' thành công!")
+        status = self.get_goiman_caller_status(usr)
         self._emit("aux_updated", self.get_aux_status())
         return {**info, "status": status}
 
-    def _create_goidan_task(self) -> GoiDan:
-        gd = self.profile.goi_dan
-        cid = gd.city_id or self._default_city_id()
+    def _create_goiman_task(self) -> GoiMan:
+        gm = self.profile.goi_man
+        cid = gm.city_id or self._default_city_id()
         if not cid:
             raise ValueError("Vui lòng chọn thành trì Gọi Man.")
-        if not gd.generals:
+        if not gm.generals:
             raise ValueError("Vui lòng chọn ít nhất 1 võ tướng xuất kích Gọi Man.")
         city = self.roster.base_by_id(cid)
-        target_types = list(gd.target_types) if gd.target_types else [gd.target_type or 301]
+        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or 301]
         first_t = target_types[0]
-        mode = "vong_linh" if first_t == 301 else "dan"
-        caller_provider = self._build_goidan_caller_provider()
+        mode = "vong_linh" if first_t == 301 else "man"
+        caller_provider = self._build_goiman_caller_provider()
         scanner = Scanner(
             self.gateway, self.shared_target_locks, delay=0.0, sleep=lambda _s: None,
             map_cache_ttl=4.0, capitals_cache_ttl=300.0,
         )
-        ctx = TaskContext(self.gateway, scanner, self.shared_target_locks, notify=lambda m: self.append_log("goidan", m))
+        ctx = TaskContext(self.gateway, scanner, self.shared_target_locks, notify=lambda m: self.append_log("goiman", m))
         target_army = TargetArmy(
-            infantry=max(0, _safe_int(gd.target_infantry, 0)),
-            cavalry=max(0, _safe_int(gd.target_cavalry, 0)),
-            archers=max(0, _safe_int(gd.target_archers, 0)),
+            infantry=max(0, _safe_int(gm.target_infantry, 0)),
+            cavalry=max(0, _safe_int(gm.target_cavalry, 0)),
+            archers=max(0, _safe_int(gm.target_archers, 0)),
         )
-        return GoiDan(
+        scan_full_map = bool(getattr(gm, "scan_full_map", True))
+        map_index = (
+            get_world_map_index(self.server_id, data_dir=self.data_dir)
+            if scan_full_map and self.server_id > 0
+            else None
+        )
+        extra_origins = [
+            (b.pos_x, b.pos_y)
+            for b in (self.roster.bases if self.roster else [])
+            if b.id != cid and (b.pos_x, b.pos_y) != (0, 0)
+        ]
+        return GoiMan(
             ctx=ctx,
-            generals=list(gd.generals),
+            generals=list(gm.generals),
             origin=(city.pos_x, city.pos_y) if city else (0, 0),
-            radius=max(1, _safe_int(gd.radius, 5)),
+            radius=max(1, _safe_int(gm.radius, 5)),
             mode=mode,
             target_type=first_t,
             target_types=target_types,
             city_id=cid,
-            auto_recover=gd.auto_recover,
+            auto_recover=gm.auto_recover,
             refill_amount=500,
             sleep_fn=time.sleep,
-            combat_config=self._build_combat_config(gd.action_combo_idx),
+            combat_config=self._build_combat_config(gm.action_combo_idx),
             on_battle_found=lambda bid: setattr(self, "_battle_id", bid),
             on_battle_state=self._on_battle_state,
             target_army=target_army,
-            auto_recruit=gd.auto_recruit,
-            auto_morale=gd.auto_morale,
-            min_morale=max(0, min(100, _safe_int(gd.min_morale, 95))),
-            auto_swap_tactician=bool(getattr(gd, "auto_swap_tactician", False)),
-            min_tactician_stamina=parse_stamina_threshold(getattr(gd, "min_tactician_stamina", "30")),
+            auto_recruit=gm.auto_recruit,
+            auto_morale=gm.auto_morale,
+            min_morale=max(0, min(100, _safe_int(gm.min_morale, 95))),
+            auto_swap_tactician=bool(getattr(gm, "auto_swap_tactician", False)),
+            min_tactician_stamina=parse_stamina_threshold(getattr(gm, "min_tactician_stamina", "30")),
             caller_provider=caller_provider,
-            caller_username=gd.caller_username,
-            on_caller_alert=self._on_goidan_caller_alert,
-            even_troops=bool(getattr(gd, "even_troops", False)),
+            caller_username=gm.caller_username,
+            on_caller_alert=self._on_goiman_caller_alert,
+            even_troops=bool(getattr(gm, "even_troops", False)),
+            scan_full_map=scan_full_map,
+            world_map_index=map_index,
+            extra_origins=extra_origins,
+            on_map_index_progress=lambda _st: self._emit("aux_updated", self.get_aux_status()),
+            dest_rotator=self._goiman_dest_rotator,
         )
 
-    def start_goidan(self) -> None:
-        task = self._create_goidan_task()
-        interval = max(3.0, _safe_float(self.profile.goi_dan.interval, 10.0))
-        self.engine.start("goidan", task, interval=interval, jitter=2.0)
+    def start_goiman(self) -> None:
+        task = self._create_goiman_task()
+        interval = max(3.0, _safe_float(self.profile.goi_man.interval, 10.0))
+        self.engine.start("goiman", task, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
 
-    def stop_goidan(self) -> None:
-        self.engine.stop("goidan")
+    def stop_goiman(self) -> None:
+        self.engine.stop("goiman")
         self._emit("status_changed", self.get_status_snapshot())
 
-    def run_goidan_once(self) -> None:
-        task = self._create_goidan_task()
+    def run_goiman_once(self) -> None:
+        task = self._create_goiman_task()
 
         def _worker():
             try:
                 res = task.run_once()
-                self.append_log("goidan", f"⚡ Kết quả chạy 1 lượt Gọi Man: {res}")
+                self.append_log("goiman", f"⚡ Kết quả chạy 1 lượt Gọi Man: {res}")
             except CaptchaRequired:
                 self._handle_captcha("Gọi Man gặp Captcha (mã 110).")
             except Exception as exc:
-                self.append_log("goidan", f"❌ Lỗi chạy 1 lượt Gọi Man: {exc}")
+                self.append_log("goiman", f"❌ Lỗi chạy 1 lượt Gọi Man: {exc}")
             finally:
                 task.close()
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def adjust_goidan_troops(self) -> None:
-        gd = self.profile.goi_dan
-        cid = gd.city_id or self._default_city_id()
-        if not cid or not gd.generals:
+    def adjust_goiman_troops(self) -> None:
+        gm = self.profile.goi_man
+        cid = gm.city_id or self._default_city_id()
+        if not cid or not gm.generals:
             raise ValueError("Vui lòng chọn thành và võ tướng Gọi Man.")
         target_army = TargetArmy(
-            infantry=max(0, _safe_int(gd.target_infantry, 0)),
-            cavalry=max(0, _safe_int(gd.target_cavalry, 0)),
-            archers=max(0, _safe_int(gd.target_archers, 0)),
+            infantry=max(0, _safe_int(gm.target_infantry, 0)),
+            cavalry=max(0, _safe_int(gm.target_cavalry, 0)),
+            archers=max(0, _safe_int(gm.target_archers, 0)),
         )
-        min_morale = max(0, min(100, _safe_int(gd.min_morale, 95)))
-        auto_swap_tac = bool(getattr(gd, "auto_swap_tactician", False))
-        min_tac_stam = parse_stamina_threshold(getattr(gd, "min_tactician_stamina", "30"))
-        even_troops = bool(getattr(gd, "even_troops", False))
+        min_morale = max(0, min(100, _safe_int(gm.min_morale, 95)))
+        auto_swap_tac = bool(getattr(gm, "auto_swap_tactician", False))
+        min_tac_stam = parse_stamina_threshold(getattr(gm, "min_tactician_stamina", "30"))
+        even_troops = bool(getattr(gm, "even_troops", False))
 
         def _worker():
             try:
-                self.append_log("goidan", "⚔️ Bắt đầu biên chế Gọi Man & Luyện sĩ khí...")
+                self.append_log("goiman", "⚔️ Bắt đầu biên chế Gọi Man & Luyện sĩ khí...")
                 prov = ArmyProvisioner(self.gateway, sleep_fn=time.sleep)
-                for gid in gd.generals:
-                    prov.heal_general(cid, gid)
-                if auto_swap_tac:
-                    fresh = fetch_roster(self.gateway, only_base_ids=[cid], include_civil=True, include_cities=False)
-                else:
+                with self.shared_target_locks.base_provision_lock(cid):
+                    for gid in gm.generals:
+                        prov.heal_general(cid, gid)
                     fresh = fetch_roster(self.gateway, only_base_ids=[cid])
-                city_gens = {g.id: g for g in fresh.generals_of(cid) if g.role == "vo"}
-                current_armies = {gid: fresh.army_of(gid) for gid in gd.generals}
-                troops_balanced = False
-                if even_troops:
-                    current_armies, troops_balanced = prov.balance_troops(
-                        base_id=cid,
-                        general_ids=list(gd.generals),
-                        current_armies=current_armies,
-                        base_gens=city_gens,
-                        on_log=lambda m: self.append_log("goidan", m),
-                    )
-                troops_added = False
-                if target_army.total > 0 and gd.auto_recruit:
-                    comfort_attempted: set[int] = set()
-                    exhausted_cities: set[int] = set()
-                    needed = 0
-                    for gid in gd.generals:
-                        a = current_armies.get(gid)
-                        needed += max(0, target_army.infantry - (a.infantry if a else 0))
-                        needed += max(0, target_army.cavalry - (a.cavalry if a else 0))
-                        needed += max(0, target_army.archers - (a.archers if a else 0))
-                    if needed > 0:
-                        avail = prov.check_recruits(cid)
-                        if avail is not None and avail < needed:
-                            prov.buy_recruits(
-                                cid,
-                                needed - avail,
-                                comfort_attempted=comfort_attempted,
-                                on_log=lambda m: self.append_log("goidan", m),
-                            )
-                    for gid in gd.generals:
-                        res = prov.adjust_troops(
-                            base_id=cid, general_id=gid, current_army=current_armies.get(gid),
-                            target_army=target_army, auto_recruit=True,
-                            on_log=lambda m: self.append_log("goidan", m),
-                            comfort_attempted=comfort_attempted,
-                            exhausted_cities=exhausted_cities,
-                            apply_min_batch_guard=False,
+                    if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
+                        self.append_log(
+                            "goiman",
+                            "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
                         )
-                        if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
-                            troops_added = True
-                if auto_swap_tac:
-                    auto_swap_low_stamina_tacticians(
-                        self.gateway,
-                        roster=fresh,
-                        base_id=cid,
-                        general_ids=list(gd.generals),
-                        min_stamina_pct=min_tac_stam,
-                        on_log=lambda m: self.append_log("goidan", m),
-                    )
-                if gd.auto_morale:
-                    MoraleTrainer(self.gateway).adjust_squad_morale(
-                        base_id=cid, general_ids=list(gd.generals), target_morale=min_morale,
-                        base_gens=city_gens, on_notify=lambda m: self.append_log("goidan", m),
-                        refresh_from_server=troops_added or troops_balanced,
-                    )
-                self.append_log("goidan", "🏁 Hoàn tất biên chế Gọi Man!")
+                        return
+                    city_gens = {g.id: g for g in fresh.generals_of(cid) if g.role == "vo"}
+                    if auto_swap_tac:
+                        auto_swap_low_stamina_tacticians(
+                            gateway=self.gateway,
+                            roster=fresh,
+                            base_id=cid,
+                            general_ids=list(gm.generals),
+                            min_stamina_pct=min_tac_stam,
+                            on_log=lambda m: self.append_log("goiman", m),
+                        )
+                    current_armies = {gid: fresh.army_of(gid) for gid in gm.generals}
+                    troops_balanced = False
+                    if even_troops:
+                        current_armies, troops_balanced = prov.balance_troops(
+                            base_id=cid,
+                            general_ids=list(gm.generals),
+                            current_armies=current_armies,
+                            base_gens=city_gens,
+                            on_log=lambda m: self.append_log("goiman", m),
+                        )
+                    troops_added = False
+                    if target_army.total > 0 and gm.auto_recruit:
+                        recruitable_gens, blocked_gens = partition_morale_blocked_generals(
+                            list(gm.generals), city_gens
+                        )
+                        if blocked_gens:
+                            self.append_log(
+                                "goiman",
+                                f"⏳ [Biên chế] Bỏ qua {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                            )
+                        comfort_attempted: set[int] = set()
+                        exhausted_cities: set[int] = set()
+                        needed = 0
+                        for gid in recruitable_gens:
+                            a = current_armies.get(gid)
+                            needed += max(0, target_army.infantry - (a.infantry if a else 0))
+                            needed += max(0, target_army.cavalry - (a.cavalry if a else 0))
+                            needed += max(0, target_army.archers - (a.archers if a else 0))
+                        if needed > 0:
+                            avail = prov.check_recruits(cid)
+                            if avail is None:
+                                self.append_log(
+                                    "goiman",
+                                    "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                                )
+                                return
+                            if avail < needed:
+                                prov.buy_recruits(
+                                    cid,
+                                    needed - avail,
+                                    comfort_attempted=comfort_attempted,
+                                    on_log=lambda m: self.append_log("goiman", m),
+                                )
+                        for gid in recruitable_gens:
+                            res = prov.adjust_troops(
+                                base_id=cid, general_id=gid, current_army=current_armies.get(gid),
+                                target_army=target_army, auto_recruit=True,
+                                on_log=lambda m: self.append_log("goiman", m),
+                                comfort_attempted=comfort_attempted,
+                                exhausted_cities=exhausted_cities,
+                                apply_min_batch_guard=False,
+                            )
+                            if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
+                                troops_added = True
+                    if gm.auto_morale:
+                        MoraleTrainer(self.gateway).adjust_squad_morale(
+                            base_id=cid, general_ids=list(gm.generals), target_morale=min_morale,
+                            base_gens=city_gens, on_notify=lambda m: self.append_log("goiman", m),
+                            refresh_from_server=troops_added or troops_balanced,
+                        )
+                self.append_log("goiman", "🏁 Hoàn tất biên chế Gọi Man!")
                 self.reload_roster()
             except CaptchaRequired:
                 self._handle_captcha("Đổi Mưu sĩ Gọi Man gặp Captcha (mã 110).")
             except Exception as exc:
-                self.append_log("goidan", f"❌ Lỗi biên chế Gọi Man: {exc}")
+                self.append_log("goiman", f"❌ Lỗi biên chế Gọi Man: {exc}")
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -2687,6 +3062,9 @@ class AccountSession:
                 archers=max(0, _safe_int(cfg.target_archers, 0)),
             )
             b_types = cfg.target_types or [7, 8, 9, 10]
+            legacy_th = max(0, _safe_int(cfg.threshold, 30))
+            stamina_th = max(0, _safe_int(getattr(cfg, "stamina_threshold", cfg.threshold), legacy_th))
+            army_th = max(0, _safe_int(getattr(cfg, "army_threshold", cfg.threshold), legacy_th))
             tasks.append(
                 BinhMan(
                     ctx=ctx,
@@ -2697,7 +3075,9 @@ class AccountSession:
                     camp_id=camp_id,
                     parent_city_id=parent_id,
                     city_id=b.id if mode == 2 else parent_id,
-                    return_threshold=max(0, _safe_int(cfg.threshold, 30)),
+                    return_threshold=army_th,
+                    stamina_threshold=stamina_th,
+                    army_threshold=army_th,
                     mode=mode,
                     sleep_fn=time.sleep,
                     combat_config=self._build_combat_config(cfg.action_combo_idx),
@@ -2707,11 +3087,11 @@ class AccountSession:
                     auto_recruit=cfg.auto_recruit,
                     auto_morale=cfg.auto_morale,
                     min_morale=max(0, min(100, _safe_int(cfg.min_morale, 95))),
-                    auto_swap_tactician=bool(getattr(cfg, "auto_swap_tactician", False)),
-                    min_tactician_stamina=parse_stamina_threshold(getattr(cfg, "min_tactician_stamina", "30")),
                     peers=[p for p in all_peers if p.base_id != b.id],
                     non_blocking_relocate=True,
                     base_name=b.name,
+                    auto_swap_tactician=bool(getattr(cfg, "auto_swap_tactician", False)),
+                    min_tactician_stamina=parse_stamina_threshold(getattr(cfg, "min_tactician_stamina", "30")),
                     even_troops=bool(getattr(cfg, "even_troops", False)),
                 )
             )
@@ -2785,74 +3165,97 @@ class AccountSession:
                     auto_swap_tac = bool(getattr(cfg, "auto_swap_tactician", False))
                     min_tac_stam = parse_stamina_threshold(getattr(cfg, "min_tactician_stamina", "30"))
                     even_troops = bool(getattr(cfg, "even_troops", False))
-                    for gid in cfg.generals:
-                        prov.heal_general(b.id, gid)
-                    fresh = fetch_roster(self.gateway, only_base_ids=[b.id], include_civil=auto_swap_tac, include_cities=False)
-                    gens = {g.id: g for g in fresh.generals_of(b.id) if g.role == "vo"}
-                    current_armies = {gid: fresh.army_of(gid) for gid in cfg.generals}
-                    troops_balanced = False
-                    if even_troops:
-                        current_armies, troops_balanced = prov.balance_troops(
-                            base_id=b.id,
-                            general_ids=list(cfg.generals),
-                            current_armies=current_armies,
-                            base_gens=gens,
-                            on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                        )
-                    troops_added = False
-                    moved_to_parent = False
-                    comfort_attempted: set[int] = set()
-                    exhausted_cities: set[int] = set()
-                    if target_army.total > 0:
+                    with self.shared_target_locks.base_provision_lock(b.id):
                         for gid in cfg.generals:
-                            res = prov.adjust_troops(
-                                base_id=b.id, general_id=gid, current_army=current_armies.get(gid),
-                                target_army=target_army, auto_recruit=(cfg.mode == 2 and cfg.auto_recruit),
-                                on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                                comfort_attempted=comfort_attempted,
-                                exhausted_cities=exhausted_cities,
-                                apply_min_batch_guard=False,
+                            prov.heal_general(b.id, gid)
+                        fresh = fetch_roster(self.gateway, only_base_ids=[b.id], include_civil=auto_swap_tac, include_cities=False)
+                        if not getattr(fresh, "has_reliable_armies", lambda _b: True)(b.id):
+                            self.append_log(
+                                "binhman",
+                                f"⚠️ [{b.name}] Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
                             )
-                            if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
-                                troops_added = True
-                        if cfg.mode == 1 and cfg.parent_city_id and str(cfg.parent_city_id).isdigit():
-                            post_armies = current_armies
-                            if troops_added:
-                                post_roster = fetch_roster(
-                                    self.gateway,
-                                    only_base_ids=[b.id],
-                                    include_civil=False,
-                                    include_cities=False,
-                                )
-                                post_armies = {gid: post_roster.army_of(gid) for gid in cfg.generals}
-                            prov.provision_camp_generals_with_parent_city(
-                                camp_id=b.id, parent_city_id=int(cfg.parent_city_id),
-                                general_ids=list(cfg.generals), target_army=target_army,
-                                current_armies=post_armies,
-                                min_morale=min_morale,
-                                on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                            )
-                            moved_to_parent = True
-                    if auto_swap_tac:
-                        if moved_to_parent:
-                            fresh = fetch_roster(self.gateway, only_base_ids=[b.id], include_civil=True, include_cities=False)
-                        auto_swap_low_stamina_tacticians(
-                            self.gateway,
-                            roster=fresh,
-                            base_id=b.id,
-                            general_ids=list(cfg.generals),
-                            min_stamina_pct=min_tac_stam,
-                            on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                        )
-                    if cfg.auto_morale:
+                            continue
                         gens = {g.id: g for g in fresh.generals_of(b.id) if g.role == "vo"}
-                        MoraleTrainer(self.gateway).adjust_squad_morale(
-                            base_id=b.id, general_ids=list(cfg.generals), target_morale=min_morale,
-                            base_gens=gens, on_notify=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
-                            refresh_from_server=troops_added or troops_balanced,
-                        )
+                        if auto_swap_tac:
+                            auto_swap_low_stamina_tacticians(
+                                gateway=self.gateway,
+                                roster=fresh,
+                                base_id=b.id,
+                                general_ids=list(cfg.generals),
+                                min_stamina_pct=min_tac_stam,
+                                on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                            )
+                        current_armies = {gid: fresh.army_of(gid) for gid in cfg.generals}
+                        troops_balanced = False
+                        if even_troops:
+                            current_armies, troops_balanced = prov.balance_troops(
+                                base_id=b.id,
+                                general_ids=list(cfg.generals),
+                                current_armies=current_armies,
+                                base_gens=gens,
+                                on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                            )
+                        troops_added = False
+                        moved_to_parent = False
+                        comfort_attempted: set[int] = set()
+                        exhausted_cities: set[int] = set()
+                        if target_army.total > 0:
+                            recruitable_gens, blocked_gens = partition_morale_blocked_generals(
+                                list(cfg.generals), gens
+                            )
+                            if blocked_gens:
+                                self.append_log(
+                                    "binhman",
+                                    f"⏳ [{b.name}] Bỏ qua bổ sung/điều quân cho {format_morale_blocked_generals(blocked_gens)} vì đang Đếm Ngược Luyện Sĩ Khí.",
+                                )
+                            for gid in recruitable_gens:
+                                res = prov.adjust_troops(
+                                    base_id=b.id, general_id=gid, current_army=current_armies.get(gid),
+                                    target_army=target_army, auto_recruit=(cfg.mode == 2 and cfg.auto_recruit),
+                                    on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                                    comfort_attempted=comfort_attempted,
+                                    exhausted_cities=exhausted_cities,
+                                    apply_min_batch_guard=False,
+                                )
+                                if any(succ and diff > 0 for _, diff, succ, _ in (res or [])):
+                                    troops_added = True
+                            if cfg.mode == 1 and cfg.parent_city_id and str(cfg.parent_city_id).isdigit() and recruitable_gens:
+                                post_armies = current_armies
+                                can_move_parent = True
+                                if troops_added:
+                                    post_roster = fetch_roster(
+                                        self.gateway,
+                                        only_base_ids=[b.id],
+                                        include_civil=False,
+                                        include_cities=False,
+                                    )
+                                    if not getattr(post_roster, "has_reliable_armies", lambda _b: True)(b.id):
+                                        self.append_log(
+                                            "binhman",
+                                            f"⚠️ [{b.name}] Không đọc lại được quân số từ máy chủ (Common.ashx?id=76), bỏ qua điều về Thành mẹ.",
+                                        )
+                                        can_move_parent = False
+                                    else:
+                                        post_armies = {gid: post_roster.army_of(gid) for gid in cfg.generals}
+                                if can_move_parent:
+                                    prov.provision_camp_generals_with_parent_city(
+                                        camp_id=b.id, parent_city_id=int(cfg.parent_city_id),
+                                        general_ids=recruitable_gens, target_army=target_army,
+                                        current_armies=post_armies,
+                                        min_morale=min_morale,
+                                        on_log=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                                        apply_min_batch_guard=False,
+                                    )
+                                    moved_to_parent = True
+                        if cfg.auto_morale:
+                            MoraleTrainer(self.gateway).adjust_squad_morale(
+                                base_id=b.id, general_ids=list(cfg.generals), target_morale=min_morale,
+                                base_gens=gens, on_notify=lambda m, bn=b.name: self.append_log("binhman", f"[{bn}] {m}"),
+                                refresh_from_server=troops_added or troops_balanced or moved_to_parent,
+                            )
                 except CaptchaRequired:
-                    self._handle_captcha(f"[{b.name}] Đổi Mưu sĩ Bình Man gặp Captcha (mã 110).")
+                    self._handle_captcha(f"Đổi Mưu sĩ Bình Man [{b.name}] gặp Captcha (mã 110).")
+                    break
                 except Exception as exc:
                     self.append_log("binhman", f"❌ [{b.name}] Lỗi biên chế: {exc}")
             self.append_log("binhman", "🏁 Hoàn tất biên chế Bình Man!")
@@ -2952,16 +3355,23 @@ class AccountSession:
         targets = []
         id_set = set(int(g) for g in general_ids)
         for base in self.roster.bases:
+            base_reliable = getattr(self.roster, "has_reliable_armies", lambda _b: True)(base.id)
             for g in self.roster.generals_of(base.id):
                 if g.id not in id_set:
                     continue
-                army = self.roster.army_of(g.id)
-                if not army or army.total <= 0:
+                disp_fn = getattr(self.roster, "display_army_of", None)
+                if callable(disp_fn):
+                    army, army_rel = disp_fn(g.id, base.id)
+                else:
+                    army = self.roster.army_of(g.id)
+                    army_rel = base_reliable
+                if (not army or army.total <= 0) and army_rel:
                     continue
                 targets.append({
                     "city_id": base.id,
                     "general_id": g.id,
                     "current_morale": g.morale,
+                    "morale_reliable": bool(getattr(g, "morale_reliable", True)) and bool(army_rel),
                     "name": g.name,
                     "city_name": base.name,
                     "army": army,
@@ -3111,6 +3521,307 @@ class AccountSession:
         self._craft_stop.set()
         self._emit("status_changed", self.get_status_snapshot())
 
+    # -------------------------------------------------------------------------
+    # NÂNG CẤP QUÂN GIỚI TẠI QUÂN GIỚI KHỐ (ADR-0055)
+    # -------------------------------------------------------------------------
+    def fetch_army_upgrade_status(self) -> dict:
+        upgrader = ArmyEquipmentUpgrader(self.gateway)
+        try:
+            state = upgrader.fetch_status()
+        except CaptchaRequired:
+            self._handle_captcha("Đọc trạng thái Quân Giới Khố gặp Captcha (mã 110).")
+            raise RuntimeError("Server yêu cầu xác nhận Captcha (mã 110).")
+        if state is None:
+            raise RuntimeError("Không đọc được trạng thái Quân Giới Khố (Common.ashx?id=149).")
+        self._army_upgrade_state = state
+        out = state.to_dict()
+        self._emit("aux_updated", self.get_aux_status())
+        return out
+
+    def fetch_army_upgrade_city_stocks(self, city_id: int) -> dict:
+        cid = _safe_int(city_id, 0)
+        if cid <= 0:
+            raise ValueError("Vui lòng chọn một Thành hợp lệ (ID dương).")
+        upgrader = ArmyEquipmentUpgrader(self.gateway)
+        try:
+            stocks = upgrader.fetch_city_stocks(cid)
+        except CaptchaRequired:
+            self._handle_captcha("Tải tồn kho Quân Giới gặp Captcha (mã 110).")
+            raise RuntimeError("Server yêu cầu xác nhận Captcha (mã 110).")
+        self._army_upgrade_stocks[cid] = dict(stocks)
+        upgradeable = []
+        for wid in ARMY_UPGRADE_ORDER:
+            pair = ARMY_UPGRADE_PAIRS[wid]
+            cnt = int(stocks.get(wid, 0))
+            upgradeable.append({
+                "weapon_id": wid,
+                "name": pair["src_name"],
+                "dst_id": pair["dst_id"],
+                "dst_name": pair["dst_name"],
+                "category": pair["category"],
+                "count": cnt,
+            })
+        self._emit("aux_updated", self.get_aux_status())
+        return {
+            "city_id": cid,
+            "stocks": {str(k): int(v) for k, v in stocks.items()},
+            "upgradeable": upgradeable,
+        }
+
+    def run_army_upgrade_once(
+        self,
+        city_id: int,
+        weapon_id: int,
+        batch_mode: str = "max_8h",
+        amount: Any = 1000,
+        reserve: Any = 0,
+    ) -> None:
+        if self._army_upgrade_once_running:
+            raise RuntimeError("Đang thực hiện một lượt Nâng Cấp Quân Giới.")
+        cid = _safe_int(city_id, 0)
+        wid = _safe_int(weapon_id, 0)
+        if cid <= 0:
+            raise ValueError("Vui lòng chọn một Thành hợp lệ.")
+        if get_upgrade_pair(wid) is None:
+            raise ValueError(f"Quân giới #{wid} không hỗ trợ nâng cấp.")
+        mode = "fixed" if str(batch_mode or "").strip() == "fixed" else "max_8h"
+        amt = max(1, _safe_int(amount, 1000))
+        res = max(0, _safe_int(reserve, 0))
+
+        self._army_upgrade_once_running = True
+        self._army_upgrade_status = f"Đang nâng cấp {get_upgrade_weapon_name(wid)}..."
+        self._emit("aux_updated", self.get_aux_status())
+
+        def _worker():
+            try:
+                upgrader = ArmyEquipmentUpgrader(self.gateway)
+                ok, _ret, msg, new_state = upgrader.upgrade_once(
+                    cid,
+                    wid,
+                    batch_mode=mode,
+                    amount=amt,
+                    reserve=res,
+                    notify=lambda m: self.append_log("army_upgrade", m),
+                )
+                if new_state is not None:
+                    self._army_upgrade_state = new_state
+                self._army_upgrade_status = msg
+                self._army_upgrade_item_statuses[f"{cid}:{wid}"] = (
+                    f"Đang nâng ({time.strftime('%H:%M:%S')})" if ok else msg
+                )
+                if ok:
+                    try:
+                        self._army_upgrade_stocks[cid] = dict(upgrader.fetch_city_stocks(cid))
+                    except CaptchaRequired:
+                        raise
+                    except Exception:
+                        pass
+            except CaptchaRequired:
+                self._army_upgrade_status = "Tạm dừng (Captcha)"
+                self.append_log("army_upgrade", "⚠️ Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+                self._handle_captcha("Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._army_upgrade_status = f"❌ Lỗi: {exc}"
+                self.append_log("army_upgrade", f"❌ Lỗi Nâng Cấp Quân Giới: {exc}")
+            finally:
+                self._army_upgrade_once_running = False
+                self._emit("aux_updated", self.get_aux_status())
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def start_army_upgrade(self) -> None:
+        if self._army_upgrade_running:
+            return
+        self._ensure_roster_loaded()
+        valid_city_ids = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+        enabled_items = [
+            it for it in self.profile.army_upgrade.items
+            if it.enabled
+            and it.city_id > 0
+            and get_upgrade_pair(it.weapon_id) is not None
+            and (valid_city_ids is None or it.city_id in valid_city_ids)
+        ]
+        if not enabled_items:
+            raise ValueError("Vui lòng bật ít nhất 1 mục hợp lệ trong hàng đợi Nâng Cấp Quân Giới.")
+
+        self._army_upgrade_running = True
+        self._army_upgrade_stop.clear()
+        self._army_upgrade_status = "Đang khởi chạy..."
+
+        def _loop():
+            upgrader = ArmyEquipmentUpgrader(self.gateway)
+            try:
+                while self._army_upgrade_running and not self._army_upgrade_stop.is_set():
+                    state = upgrader.fetch_status()
+                    if state is None:
+                        self._army_upgrade_status = "Lỗi đọc Quân Giới Khố, thử lại sau 30s..."
+                        self.append_log("army_upgrade", "⚠️ Không đọc được Common.ashx?id=149, thử lại sau 30s.")
+                        self._emit("aux_updated", self.get_aux_status())
+                        if self._army_upgrade_stop.wait(30.0):
+                            break
+                        continue
+
+                    self._army_upgrade_state = state
+                    if not state.is_unlocked:
+                        self._army_upgrade_status = "Chưa đủ cấp Quân Giới Khố (ret=323)"
+                        self.append_log(
+                            "army_upgrade",
+                            "⏹️ Dừng Nâng Cấp Quân Giới: Chưa đủ cấp Quân Giới Khố quận thành (ret=323).",
+                        )
+                        break
+
+                    if state.is_busy:
+                        rem = state.live_remaining_seconds()
+                        active_name = get_upgrade_weapon_name(state.active_src_gid)
+                        self._army_upgrade_status = (
+                            f"Đang nâng {active_name} ×{state.active_src_amount:,} "
+                            f"(chờ {format_duration_hms(rem)})"
+                        )
+                        self._emit("aux_updated", self.get_aux_status())
+                        wait_s = max(1.0, float(rem) + UPGRADE_WAIT_BUFFER_SECONDS)
+                        if self._army_upgrade_stop.wait(wait_s):
+                            break
+                        continue
+
+                    cur_valid = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+                    items = [
+                        it for it in list(self.profile.army_upgrade.items)
+                        if it.enabled
+                        and it.city_id > 0
+                        and get_upgrade_pair(it.weapon_id) is not None
+                        and (cur_valid is None or it.city_id in cur_valid)
+                    ]
+                    if not items:
+                        self._army_upgrade_status = "Hàng đợi trống"
+                        self.append_log("army_upgrade", "⏹️ Hàng đợi Nâng Cấp Quân Giới trống.")
+                        break
+
+                    city_stocks_cache: dict[int, Optional[dict[int, int]]] = {}
+                    had_stock_read_ok = False
+                    dispatched = False
+                    stop_now = False
+                    need_wait_busy = False
+
+                    for it in items:
+                        if self._army_upgrade_stop.is_set() or not self._army_upgrade_running:
+                            stop_now = True
+                            break
+                        cid = int(it.city_id)
+                        wid = int(it.weapon_id)
+                        item_key = f"{cid}:{wid}"
+                        if cid not in city_stocks_cache:
+                            try:
+                                fetched = upgrader.fetch_city_stocks(cid)
+                                city_stocks_cache[cid] = fetched
+                                self._army_upgrade_stocks[cid] = dict(fetched)
+                                had_stock_read_ok = True
+                            except CaptchaRequired:
+                                raise
+                            except Exception as exc:
+                                city_stocks_cache[cid] = None
+                                self._army_upgrade_item_statuses[item_key] = f"Lỗi đọc kho ({exc})"
+                                self.append_log("army_upgrade", f"⚠️ Thành {cid}: lỗi đọc kho ({exc}).")
+                                continue
+                        else:
+                            if city_stocks_cache[cid] is not None:
+                                had_stock_read_ok = True
+
+                        stocks_map = city_stocks_cache[cid]
+                        if stocks_map is None:
+                            continue
+
+                        stock = int(stocks_map.get(wid, 0))
+                        reserve_val = max(0, _safe_int(it.reserve, 0))
+                        amt_val = max(1, _safe_int(it.amount, 1000))
+                        calc = calculate_upgrade_batch(
+                            stock=stock,
+                            reserve=reserve_val,
+                            rate_per_1000=state.rate_per_1000,
+                            batch_per_10min=state.batch_per_10min,
+                            batch_mode=it.batch_mode,
+                            fixed_amount=amt_val,
+                        )
+                        if calc.expected_output <= 0:
+                            self._army_upgrade_item_statuses[item_key] = "Hết kho khả dụng"
+                            continue
+
+                        ok, ret, msg, new_state = upgrader.upgrade_once(
+                            cid,
+                            wid,
+                            batch_mode=it.batch_mode,
+                            amount=amt_val,
+                            reserve=reserve_val,
+                            notify=lambda m: self.append_log("army_upgrade", m),
+                            state=state,
+                            known_stock=stock,
+                        )
+                        if new_state is not None:
+                            self._army_upgrade_state = new_state
+                            state = new_state
+
+                        if ok:
+                            dispatched = True
+                            rem_stock = max(0, stock - calc.send_amount)
+                            stocks_map[wid] = rem_stock
+                            self._army_upgrade_stocks[cid] = dict(stocks_map)
+                            self._army_upgrade_item_statuses[item_key] = f"Đang nâng ({time.strftime('%H:%M:%S')})"
+                            self._army_upgrade_status = msg
+                            self._emit("aux_updated", self.get_aux_status())
+                            break
+                        if ret == 323:
+                            self._army_upgrade_status = "Chưa đủ cấp Quân Giới Khố (ret=323)"
+                            self._army_upgrade_item_statuses[item_key] = "Thiếu cấp Quân Giới Khố"
+                            stop_now = True
+                            break
+                        if ret == 48:
+                            need_wait_busy = True
+                            break
+                        if ret in (42, 321):
+                            self._army_upgrade_item_statuses[item_key] = "Hết kho / Dưới mức tối thiểu"
+                            continue
+
+                        self._army_upgrade_item_statuses[item_key] = msg
+
+                    if stop_now:
+                        break
+                    if dispatched or need_wait_busy:
+                        continue
+                    if had_stock_read_ok:
+                        self._army_upgrade_status = "Hoàn tất / Hết kho"
+                        self.append_log(
+                            "army_upgrade",
+                            "✅ Nâng Cấp Quân Giới: Hoàn tất / Hết kho khả dụng trên toàn bộ hàng đợi.",
+                        )
+                        break
+
+                    self._army_upgrade_status = "Lỗi đọc kho Thành, thử lại sau 30s..."
+                    self._emit("aux_updated", self.get_aux_status())
+                    if self._army_upgrade_stop.wait(30.0):
+                        break
+            except CaptchaRequired:
+                self._army_upgrade_status = "Tạm dừng (Captcha)"
+                self.append_log("army_upgrade", "⚠️ Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+                self._handle_captcha("Nâng Cấp Quân Giới gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._army_upgrade_status = f"❌ Lỗi: {exc}"
+                self.append_log("army_upgrade", f"❌ Lỗi vòng lặp Nâng Cấp Quân Giới: {exc}")
+            finally:
+                self._army_upgrade_running = False
+                self._emit("aux_updated", self.get_aux_status())
+                self._emit("status_changed", self.get_status_snapshot())
+
+        self._army_upgrade_thread = threading.Thread(target=_loop, daemon=True)
+        self._army_upgrade_thread.start()
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_army_upgrade(self) -> None:
+        self._army_upgrade_running = False
+        self._army_upgrade_stop.set()
+        self._army_upgrade_status = "Đã dừng"
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
     def run_tactician_action(self, mode: str, general_ids: list[int], reassign: bool = False) -> None:
         if self._tac_running:
             raise RuntimeError("Đang xử lý Thiết lập Mưu sĩ.")
@@ -3147,6 +3858,92 @@ class AccountSession:
     def stop_tactician_action(self) -> None:
         self._tac_stop.set()
 
+    def _has_enabled_civil_leveling_city(self) -> bool:
+        cl = self.profile.civil_leveling
+        valid_city_ids = {c.id for c in self.roster.cities} if self.roster and self.roster.cities else None
+        for cid_str, cfg in (cl.cities or {}).items():
+            if not (cfg.mayor_enabled or cfg.advisor_enabled):
+                continue
+            try:
+                cid = int(cfg.city_id or cid_str)
+            except (TypeError, ValueError):
+                continue
+            if cid > 0 and (valid_city_ids is None or cid in valid_city_ids):
+                return True
+        return False
+
+    def _on_civil_leveling_cycle_done(self, summary: CivilLevelingSummary, latest_roster: Roster) -> None:
+        self._civil_leveling_city_statuses.update(summary.city_statuses)
+        self._civil_leveling_status = (
+            f"Kiểm tra {summary.checked_cities} thành: đổi {summary.swapped}, "
+            f"bổ nhiệm {summary.appointed} ({time.strftime('%H:%M:%S')})"
+        )
+        if latest_roster and latest_roster.bases:
+            self.roster = latest_roster
+            if summary.swapped > 0 or summary.appointed > 0:
+                self._emit("roster_updated", serialize_roster(latest_roster))
+        self._emit("aux_updated", self.get_aux_status())
+
+    def start_civil_leveling(self) -> None:
+        self._ensure_roster_loaded()
+        if not self._has_enabled_civil_leveling_city():
+            raise ValueError("Vui lòng bật ít nhất 1 Thành (Thái thú hoặc Quân sư) để Luyện Văn.")
+        cl = self.profile.civil_leveling
+        interval_sec = max(60.0, parse_interval_minutes(cl.interval, 10.0) * 60.0)
+        task = CivilLevelingTask(
+            gateway=self.gateway,
+            get_profile=lambda: self.profile.civil_leveling,
+            on_log=lambda m: self.append_log("civil_leveling", m),
+            on_cycle_done=self._on_civil_leveling_cycle_done,
+            lock=self._civil_leveling_lock,
+        )
+        self._civil_leveling_status = "Đang khởi động..."
+        self.engine.start("civil_leveling", task, interval=interval_sec, jitter=2.0)
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_civil_leveling(self) -> None:
+        self.engine.stop("civil_leveling")
+        self._civil_leveling_status = "Đang dừng..."
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def run_civil_leveling_once(self) -> None:
+        if self._civil_leveling_once_running:
+            raise RuntimeError("Đang kiểm tra Luyện Văn.")
+        self._ensure_roster_loaded()
+        if not self._has_enabled_civil_leveling_city():
+            raise ValueError("Vui lòng bật ít nhất 1 Thành (Thái thú hoặc Quân sư) để Luyện Văn.")
+        self._civil_leveling_once_running = True
+        self._civil_leveling_status = "Đang kiểm tra & đổi Văn quan..."
+        self._emit("aux_updated", self.get_aux_status())
+
+        def _worker():
+            try:
+                cl = self.profile.civil_leveling
+                tl = parse_target_level(cl.target_level)
+                with self._civil_leveling_lock:
+                    summary, latest_roster = run_civil_leveling_cycle(
+                        self.gateway,
+                        city_configs=cl.cities,
+                        target_level=tl,
+                        roster=None,
+                        on_log=lambda m: self.append_log("civil_leveling", m),
+                    )
+                self._on_civil_leveling_cycle_done(summary, latest_roster)
+            except CaptchaRequired:
+                self._civil_leveling_status = "Tạm dừng (Captcha)"
+                self.append_log("civil_leveling", "⚠️ Luyện Văn gặp Captcha (mã 110).")
+                self._handle_captcha("Luyện Văn gặp Captcha (mã 110).")
+            except Exception as exc:
+                self._civil_leveling_status = f"❌ Lỗi: {exc}"
+                self.append_log("civil_leveling", f"❌ Lỗi Luyện Văn: {exc}")
+            finally:
+                self._civil_leveling_once_running = False
+                self._emit("aux_updated", self.get_aux_status())
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def fetch_equip_inventory(self) -> dict:
         inv = fetch_equipment_inventory(self.gateway)
         data = {
@@ -3164,11 +3961,36 @@ class AccountSession:
         self._equip_inventory = data
         return data
 
-    def run_equip_action(self, mode: str, general_ids: list[int], reassign: bool = False) -> None:
+    def run_equip_action(
+        self,
+        mode: str,
+        general_ids: list[int],
+        reassign: bool = False,
+        vo_stat_priority: Optional[str] = None,
+        van_stat_priority: Optional[str] = None,
+    ) -> None:
         if self._equip_running:
             raise RuntimeError("Đang xử lý Trang bị.")
         if not general_ids:
             raise ValueError("Vui lòng chọn ít nhất 1 tướng.")
+        vo_prio = normalize_equip_priority(
+            vo_stat_priority if vo_stat_priority is not None else self.profile.equip.vo_stat_priority,
+            "vo",
+        )
+        van_prio = normalize_equip_priority(
+            van_stat_priority if van_stat_priority is not None else self.profile.equip.van_stat_priority,
+            "van",
+        )
+        if (
+            vo_prio != self.profile.equip.vo_stat_priority
+            or van_prio != self.profile.equip.van_stat_priority
+        ):
+            with self._lock:
+                self.profile.equip.vo_stat_priority = vo_prio
+                self.profile.equip.van_stat_priority = van_prio
+            self.save_profile()
+            self._emit("profile_updated", self.profile.to_dict())
+
         self._equip_running = True
         self._equip_stop.clear()
         self._equip_status = "Đang xử lý Trang bị..."
@@ -3185,6 +4007,8 @@ class AccountSession:
                     reassign_existing=reassign,
                     stop_event=self._equip_stop,
                     on_log=lambda m: self.append_log("equip", m),
+                    vo_stat_priority=vo_prio,
+                    van_stat_priority=van_prio,
                 )
                 self._equip_status = f"Hoàn tất: {summary.equipped} mặc, {summary.unequipped} tháo, {summary.failed} lỗi"
                 self.fetch_equip_inventory()
@@ -3202,7 +4026,7 @@ class AccountSession:
         self._equip_stop.set()
 
     # -------------------------------------------------------------------------
-    # CƯỜNG HÓA TRANG BỊ & HỦY TRANG BỊ (ADR-0045)
+    # CƯỜNG HÓA TRANG BỊ & HỦY TRANG BỊ (ADR-0043)
     # -------------------------------------------------------------------------
     def fetch_enhance_resources(self) -> dict:
         try:
@@ -3388,7 +4212,7 @@ class AccountSession:
         self.append_log("enhance", "⏹️ Đã gửi yêu cầu dừng tác vụ Cường Hóa / Hủy Trang Bị.")
 
     # -------------------------------------------------------------------------
-    # ĐỒNG BỘ QUÂN GIỚI VÕ TƯỚNG (ADR-0039 / ADR-0043)
+    # ĐỒNG BỘ QUÂN GIỚI VÕ TƯỚNG (ADR-0041 / ADR-0042)
     # -------------------------------------------------------------------------
     def fetch_all_armaments(self) -> dict:
         self._ensure_roster_loaded()
@@ -3402,29 +4226,36 @@ class AccountSession:
                 snap = fetch_armament(self.gateway, gen.id, base.id)
                 if snap is not None:
                     out[str(gen.id)] = {
-                        "description": describe_armament(snap),
+                        "infantry": list(snap.infantry),
+                        "cavalry": list(snap.cavalry),
+                        "bowman": list(snap.bowman),
+                        "mangonel": snap.mangonel,
                         "battle_array": snap.battle_array,
+                        "formation_name": FORMATION_NAMES.get(snap.battle_array, str(snap.battle_array)),
                         "labels": {s: snap.label(s) for s in ARM_ALL_SCOPES},
-                        "eids": {s: list(snap.eids(s)) for s in ARM_ALL_SCOPES},
+                        "summary": describe_armament(snap),
                     }
         return out
 
     def armament_template_info(self, general_id: int) -> dict:
         self._ensure_roster_loaded()
-        located = find_general_base(self.roster, int(general_id))
-        if located is None:
+        loc = find_general_base(self.roster, int(general_id))
+        if loc is None:
             raise ValueError("Không tìm thấy Võ tướng mẫu.")
-        base_id, gen = located
+        base_id, gen = loc
         snap = fetch_armament(self.gateway, gen.id, base_id)
         if snap is None:
             raise RuntimeError(f"Không đọc được cấu hình quân giới của {gen.name}.")
         return {
             "general_id": gen.id,
-            "name": gen.name,
-            "description": describe_armament(snap),
+            "general_name": gen.name,
             "battle_array": snap.battle_array,
-            "scopes": {s: {"label": snap.label(s), "eids": list(snap.eids(s))} for s in ARM_ALL_SCOPES},
-            "scope_names": dict(ARM_SCOPE_NAMES),
+            "formation_name": FORMATION_NAMES.get(snap.battle_array, str(snap.battle_array)),
+            "scopes": {
+                s: {"name": ARM_SCOPE_NAMES[s], "eids": list(snap.eids(s)), "label": snap.label(s)}
+                for s in ARM_ALL_SCOPES
+            },
+            "summary": describe_armament(snap),
         }
 
     def armament_compare(
@@ -3494,7 +4325,7 @@ class AccountSession:
         self._arm_stop.set()
 
     # -------------------------------------------------------------------------
-    # ĐỔI TÊN VĂN QUAN & VÕ TƯỚNG (ADR-0043)
+    # ĐỔI TÊN VĂN QUAN & VÕ TƯỚNG (ADR-0042)
     # -------------------------------------------------------------------------
     def preview_rename(self, general_ids: list[int], prefix: str, numbered: bool = True, start_index: int = 1) -> dict:
         self._ensure_roster_loaded()
@@ -3630,6 +4461,7 @@ class AccountSession:
 
     def stop_add_points(self) -> None:
         self._add_pts_stop.set()
+
     # -------------------------------------------------------------------------
     # CAPTCHA / PROXY / RELOGIN / AUTO-RESUME / SHUTDOWN
     # -------------------------------------------------------------------------
@@ -3682,24 +4514,32 @@ class AccountSession:
 
     def resume_tasks(self, task_names: list[str]) -> list[str]:
         started = []
+        seen: set[str] = set()
         actions = {
             "building": self.start_building,
             "research": self.start_research,
             "thaophat": self.start_thaophat,
             "binhman": self.start_binhman,
-            "goidan": self.start_goidan,
+            "goiman": self.start_goiman,
             "nienthu": self.start_nienthu,
             "resource_monitor": self.start_resource_monitor,
             "crafting": self.start_crafting,
+            "army_upgrade": self.start_army_upgrade,
             "transfer_loop": self.start_transfer_loop,
+            "army_transfer": self.start_army_transfer,
+            "civil_leveling": self.start_civil_leveling,
         }
         for name in task_names:
-            fn = actions.get(name)
+            norm_name = "goiman" if name == "goidan" else name
+            if norm_name in seen:
+                continue
+            fn = actions.get(norm_name)
             if not fn:
                 continue
+            seen.add(norm_name)
             try:
                 fn()
-                started.append(name)
+                started.append(norm_name)
             except Exception as exc:
                 self.append_log("global", f"⚠️ Không thể tự động khôi phục tác vụ '{name}': {exc}")
         return started
@@ -3710,6 +4550,8 @@ class AccountSession:
         self._res_monitor_stop.set()
         self._craft_running = False
         self._craft_stop.set()
+        self._army_upgrade_running = False
+        self._army_upgrade_stop.set()
         self._transfer_running = False
         self._transfer_stop.set()
         self._army_xfer_running = False
@@ -3877,6 +4719,8 @@ class WorkspaceManager:
                         "status_text": "Chưa đăng nhập",
                         "captcha_required": False,
                         "captcha_reason": "",
+                        "incoming_attack_count": 0,
+                        "under_attack": False,
                         "tasks_summary": "Nghỉ",
                         "tasks": {},
                         "proxy": {
@@ -4133,12 +4977,12 @@ class WorkspaceManager:
 
     def start_all_accounts(self) -> int:
         count = 0
+        batch_tasks = [t for t in RESUMABLE_TASKS if t not in ("resource_monitor", "transfer_loop")]
         with self._lock:
             sessions = list(self.sessions.values())
-        tasks_to_start = [t for t in RESUMABLE_TASKS if t not in ("resource_monitor", "transfer_loop")]
         for sess in sessions:
             try:
-                started = sess.resume_tasks(tasks_to_start)
+                started = sess.resume_tasks(batch_tasks)
                 if started:
                     count += 1
             except Exception:
@@ -4199,7 +5043,7 @@ class WorkspaceManager:
                 restored.append(key)
                 tasks_to_start = list(_normalize_auto_start_tasks(acc.get("auto_start_tasks")))
                 if acc.get("auto_resume", True) and entry.get("auto_resume", True):
-                    for tname in saved_state.get(key, {}).get("running_tasks", []):
+                    for tname in _normalize_auto_start_tasks(saved_state.get(key, {}).get("running_tasks", [])):
                         if tname not in tasks_to_start:
                             tasks_to_start.append(tname)
                 if tasks_to_start:

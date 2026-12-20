@@ -3,7 +3,7 @@
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox as _default_messagebox, ttk
+from tkinter import messagebox, ttk
 from typing import Optional
 
 from ..profile import CityCraftConfig
@@ -48,11 +48,30 @@ class CraftingMixin:
         return True
 
     def _build_crafting_panel(self, parent) -> None:
-        f_craft = ttk.LabelFrame(parent, text="🛠️ Chế Tạo Quân Giới (Đa Thành)", style="Card.TLabelframe")
+        f_craft = ttk.LabelFrame(parent, text="🛠️ Quân Giới (Chế Tạo & Nâng Cấp)", style="Card.TLabelframe")
         f_craft.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
+
+        self._qg_subtab_bar = tk.Frame(f_craft, bg=CARD)
+        self._qg_subtab_bar.pack(fill="x", padx=6, pady=(4, 2))
+        self._qg_active_subtab = "craft"
+        self.qg_tab_craft_btn = ttk.Button(
+            self._qg_subtab_bar,
+            text="🛠️ Chế Tạo Quân Giới",
+            style="Success.TButton",
+            command=lambda: self._switch_qg_subtab("craft"),
+        )
+        self.qg_tab_craft_btn.pack(side="left", padx=(0, 4))
+        self.qg_tab_upgrade_btn = ttk.Button(
+            self._qg_subtab_bar,
+            text="⬆️ Nâng Cấp Quân Giới",
+            style="Action.TButton",
+            command=lambda: self._switch_qg_subtab("upgrade"),
+        )
+        self.qg_tab_upgrade_btn.pack(side="left")
 
         craft_ctrl_f = tk.Frame(f_craft, bg=CARD)
         craft_ctrl_f.pack(fill="x", padx=6, pady=4)
+        self._craft_ctrl_frame = craft_ctrl_f
 
         cr_row1 = tk.Frame(craft_ctrl_f, bg=CARD)
         cr_row1.pack(fill="x", pady=(0, 2))
@@ -109,21 +128,17 @@ class CraftingMixin:
         cr_row3 = tk.Frame(craft_ctrl_f, bg=CARD)
         cr_row3.pack(fill="x", pady=(2, 0))
 
-        ttk.Button(cr_row3, text="⚡ Chế tạo ngay", style="Action.TButton", command=self._do_craft_now).pack(
-            side="left", padx=(2, 3)
-        )
+        ttk.Button(cr_row3, text="⚡ Chế tạo ngay", style="Action.TButton", command=self._do_craft_now).pack(side="left", padx=(2, 3))
 
-        self.craft_start_btn = ttk.Button(
-            cr_row3, text="▶️ Bắt đầu", style="Success.TButton", command=self._toggle_craft_running
-        )
+        self.craft_start_btn = ttk.Button(cr_row3, text="▶️ Bắt đầu", style="Success.TButton", command=self._toggle_craft_running)
         self.craft_start_btn.pack(side="left", padx=3)
 
         self.craft_status_lbl = tk.Label(cr_row3, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9))
         self.craft_status_lbl.pack(side="left", padx=(6, 4))
 
-        # Bảng trạng thái chế tạo đa thành
         craft_table_frame = tk.Frame(f_craft, bg=CARD)
         craft_table_frame.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        self._craft_table_frame = craft_table_frame
 
         craft_columns = ("sel", "city", "weapon", "amount", "interval", "status")
         self.craft_tree = ttk.Treeview(craft_table_frame, columns=craft_columns, show="headings", selectmode="browse")
@@ -150,6 +165,37 @@ class CraftingMixin:
         self.craft_tree.bind("<ButtonRelease-1>", self._on_craft_tree_click)
         self.craft_tree.bind("<<TreeviewSelect>>", self._on_craft_tree_select)
 
+        if hasattr(self, "_build_army_upgrade_subpanel"):
+            self._build_army_upgrade_subpanel(f_craft)
+
+    def _switch_qg_subtab(self, tab_name: str) -> None:
+        target = "upgrade" if tab_name == "upgrade" else "craft"
+        self._qg_active_subtab = target
+        if hasattr(self, "qg_tab_craft_btn") and hasattr(self, "qg_tab_upgrade_btn"):
+            self.qg_tab_craft_btn.configure(style="Success.TButton" if target == "craft" else "Action.TButton")
+            self.qg_tab_upgrade_btn.configure(style="Success.TButton" if target == "upgrade" else "Action.TButton")
+        if target == "craft":
+            if hasattr(self, "_au_container"):
+                self._au_container.pack_forget()
+            if hasattr(self, "_craft_ctrl_frame"):
+                self._craft_ctrl_frame.pack(fill="x", padx=6, pady=4)
+            if hasattr(self, "_craft_table_frame"):
+                self._craft_table_frame.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+        else:
+            if hasattr(self, "_craft_ctrl_frame"):
+                self._craft_ctrl_frame.pack_forget()
+            if hasattr(self, "_craft_table_frame"):
+                self._craft_table_frame.pack_forget()
+            if hasattr(self, "_au_container"):
+                self._au_container.pack(fill="both", expand=True, padx=6, pady=(2, 6))
+            if (
+                not getattr(self, "_au_auto_loaded", False)
+                and getattr(self, "gateway", None) is not None
+                and hasattr(self, "_refresh_au_armory_state")
+            ):
+                self._au_auto_loaded = True
+                self._refresh_au_armory_state()
+
     def _get_current_craft_city_id(self) -> Optional[int]:
         if not hasattr(self, "craft_city_combo"):
             return None
@@ -164,9 +210,7 @@ class CraftingMixin:
         if not cid:
             return
         if cid not in self.craft_configs:
-            self.craft_configs[cid] = CityCraftConfig(
-                city_id=cid, weapon_id=101, weapon_ids=[101], amount="1000", interval="5", enabled=False
-            )
+            self.craft_configs[cid] = CityCraftConfig(city_id=cid, weapon_id=101, weapon_ids=[101], amount="1000", interval="5", enabled=False)
         cfg = self.craft_configs[cid]
         with self._suppress_auto_save():
             self.craft_amount_var.set(str(cfg.amount))
@@ -262,7 +306,7 @@ class CraftingMixin:
         except ValueError:
             return
 
-        if col == "#1":  # Bấm vào cột checkbox
+        if col == "#1":
             cfg = self.craft_configs.get(cid, CityCraftConfig(city_id=cid, enabled=False))
             cfg.enabled = not cfg.enabled
             self.craft_configs[cid] = cfg
@@ -295,12 +339,12 @@ class CraftingMixin:
                 break
 
     def _do_craft_now(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         crafter_cls = resolve_dashboard_symbol("WeaponCrafter", _DefaultWeaponCrafter)
         self._save_current_craft_form_to_config()
         cid = self._get_current_craft_city_id()
         if not cid:
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn thành trì cần chế tạo quân giới!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn thành trì cần chế tạo quân giới!")
             return
         cfg = self.craft_configs.get(cid)
         if not cfg:
@@ -308,7 +352,7 @@ class CraftingMixin:
 
         wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
         if not wids:
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 loại quân giới để chế tạo!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 loại quân giới để chế tạo!")
             return
 
         amount = int(cfg.amount) if str(cfg.amount).isdigit() else 1000
@@ -332,7 +376,7 @@ class CraftingMixin:
                     success_count += 1
                 else:
                     err_msg = msg
-                    if ret == 32:  # Thiếu tài nguyên
+                    if ret == 32:
                         break
 
             def _update_ui():
@@ -341,11 +385,7 @@ class CraftingMixin:
                 else:
                     res_txt = f"Chế tạo {success_count}/{len(wids)} loại. {err_msg}"
                 self.craft_status_lbl.config(text=res_txt)
-                self._craft_statuses[cid] = (
-                    f"OK {success_count}/{len(wids)} ({time.strftime('%H:%M:%S')})"
-                    if success_count > 0
-                    else (err_msg or "Lỗi")
-                )
+                self._craft_statuses[cid] = f"OK {success_count}/{len(wids)} ({time.strftime('%H:%M:%S')})" if success_count > 0 else (err_msg or "Lỗi")
                 self._refresh_craft_tree()
 
             try:
@@ -356,12 +396,12 @@ class CraftingMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_craft_running(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         if not self._craft_running:
             self._save_current_craft_form_to_config()
             enabled_count = sum(1 for cfg in self.craft_configs.values() if cfg.enabled)
             if enabled_count == 0:
-                msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 thành cần chế tạo quân giới!")
+                mb.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 thành cần chế tạo quân giới!")
                 return
             self._craft_running = True
             self._craft_stop_event.clear()
@@ -399,7 +439,6 @@ class CraftingMixin:
                     def _set_pending(city_id=cid, count=len(wids)):
                         self._craft_statuses[city_id] = f"Đang chế tạo {count} loại quân giới..."
                         self._refresh_craft_tree()
-
                     try:
                         self.after(0, _set_pending)
                     except (RuntimeError, tk.TclError):
@@ -421,7 +460,6 @@ class CraftingMixin:
                         if succ:
                             succ_cnt += 1
                         elif ret == 32:
-                            # Hết tài nguyên trong thành, dừng các loại còn lại trong chu kỳ này
                             break
 
                     self._craft_last_run[cid] = time.time()
@@ -435,7 +473,6 @@ class CraftingMixin:
                     def _set_done(city_id=cid, status_str=res_status):
                         self._craft_statuses[city_id] = status_str
                         self._refresh_craft_tree()
-
                     try:
                         self.after(0, _set_done)
                     except (RuntimeError, tk.TclError):

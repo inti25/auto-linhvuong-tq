@@ -1,4 +1,4 @@
-"""Các thành phần giao diện dùng chung, hằng số theme và tiện ích tương thích cho Dashboard."""
+"""Thành phần giao diện dùng chung, bảng màu và helper điều phối cho Dashboard."""
 
 import sys
 import tkinter as tk
@@ -26,11 +26,37 @@ COMBAT_TRIM_LINES = 60  # Số dòng cắt tỉa theo khối cho tab Chiến Tr�
 
 
 def resolve_dashboard_symbol(name: str, default: Any) -> Any:
-    """Lấy symbol từ namespace `linhvuong.dashboard` để tương thích với mock/patch trong test."""
+    """Truy xuất phụ thuộc qua namespace `linhvuong.dashboard` để giữ tương thích mock/patch."""
     pkg = sys.modules.get("linhvuong.dashboard")
     if pkg is not None and hasattr(pkg, name):
         return getattr(pkg, name)
     return default
+
+
+def format_army_cells(
+    roster: Any, general_id: int, base_id: Optional[int] = None
+) -> tuple[Any, Any, Any, Any]:
+    """Định dạng 4 cột (Bộ, Kỵ, Cung, Tổng) cho bảng tướng UI; không hiển thị 0 khi lỗi đọc."""
+    disp_fn = getattr(roster, "display_army_of", None)
+    if callable(disp_fn):
+        army, reliable = disp_fn(general_id, base_id)
+    else:
+        army = roster.army_of(general_id)
+        reliable = (
+            getattr(roster, "has_reliable_armies", lambda _b: True)(base_id)
+            if base_id is not None
+            else True
+        )
+    if army is None:
+        return ("-", "-", "-", "-") if not reliable else (0, 0, 0, 0)
+    if not reliable:
+        return (
+            f"{army.infantry}?",
+            f"{army.cavalry}?",
+            f"{army.archers}?",
+            f"{army.total}?",
+        )
+    return (army.infantry, army.cavalry, army.archers, army.total)
 
 
 def sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
@@ -101,7 +127,6 @@ class MultiSelectDropdown(ttk.Menubutton):
                             if iid in self.vars:
                                 self.vars[iid].set(select)
                         self._on_toggle()
-
                     return _fn
 
                 sub.add_command(label=f"✅ Chọn tất cả ({len(item_ids)})", command=_make_cat_toggle(item_ids, True))

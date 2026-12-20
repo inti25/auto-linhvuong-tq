@@ -1,4 +1,4 @@
-"""Tab Tổng quan, Thành/Tướng, Ban thưởng toàn bộ và Luyện Sĩ Khí trên Dashboard."""
+"""Tab Tổng quan & Quân đội, Ban Thưởng toàn bộ và Luyện Sĩ Khí đa thành trên Dashboard."""
 
 import logging
 import queue
@@ -16,66 +16,89 @@ logger = logging.getLogger("linhvuong.dashboard")
 
 
 class OverviewMixin:
-    """Quản lý Tab 1: Tổng quan, Ban thưởng toàn bộ và Luyện sĩ khí quân đội."""
+    """Quản lý Tab Tổng quan: Roster, Ban Thưởng toàn bộ và Luyện Sĩ Khí quân đội."""
 
     def _build_overview_tab(self, parent):
-        # Giữ biến profile_path_var ở mức nội bộ cho ProfileSyncMixin (không hiển thị ở Tab Tổng quan)
-        if not hasattr(self, "profile_path_var"):
-            self.profile_path_var = tk.StringVar(value=self.default_profile_name)
+        # Thanh Hồ Sơ Cấu Hình (Quản lý tập trung toàn bộ tính năng)
+        profile_frame = tk.Frame(parent, bg=BG)
+        profile_frame.pack(fill="x", pady=(2, 6))
 
-        # Thanh nút thao tác Văn quan & Võ tướng
-        actions_frame = tk.Frame(parent, bg=BG)
-        actions_frame.pack(fill="x", pady=(2, 6))
+        tk.Label(profile_frame, text="📁 Hồ Sơ Cấu Hình:", bg=BG, fg=FG, font=("Segoe UI", 10, "bold")).pack(
+            side="left", padx=(4, 6)
+        )
+        self.profile_path_var = tk.StringVar(value=self.default_profile_name)
+        ttk.Label(profile_frame, textvariable=self.profile_path_var, style="Dark.TLabel", font=("Consolas", 10)).pack(
+            side="left", padx=(0, 12)
+        )
 
+        ttk.Button(
+            profile_frame,
+            text="💾 Lưu Cấu Hình Tổng",
+            style="Action.TButton",
+            command=self._save_unified_profile_dialog,
+        ).pack(side="left", padx=3)
+        ttk.Button(
+            profile_frame,
+            text="📂 Nạp Cấu Hình Tổng",
+            style="Action.TButton",
+            command=self._load_unified_profile_dialog,
+        ).pack(side="left", padx=3)
         self.reward_all_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="🎁 Ban Thưởng Toàn Bộ",
             style="Success.TButton",
             command=self._on_reward_all_clicked,
         )
-        self.reward_all_btn.pack(side="left", padx=(4, 3))
+        self.reward_all_btn.pack(side="left", padx=(8, 3))
         self.tactician_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="🧠 Thiết Lập Mưu Sĩ",
             style="Action.TButton",
             command=self._open_tactician_dialog,
         )
         self.tactician_btn.pack(side="left", padx=3)
         self.equip_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="🛡️ Trang Bị Tướng",
             style="Action.TButton",
             command=self._open_equip_dialog,
         )
         self.equip_btn.pack(side="left", padx=3)
         self.armament_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="⚔️ Quân Giới Tướng",
             style="Action.TButton",
             command=self._open_armament_dialog,
         )
         self.armament_btn.pack(side="left", padx=3)
         self.rename_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="✏️ Đổi Tên Tướng",
             style="Action.TButton",
             command=self._open_rename_dialog,
         )
         self.rename_btn.pack(side="left", padx=3)
         self.add_points_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="✨ Cộng Điểm",
             style="Action.TButton",
             command=self._open_add_points_dialog,
         )
         self.add_points_btn.pack(side="left", padx=3)
         self.training_btn = ttk.Button(
-            actions_frame,
+            profile_frame,
             text="🎓 Đào Tạo Tướng",
             style="Action.TButton",
             command=self._open_training_dialog,
         )
         self.training_btn.pack(side="left", padx=3)
+        self.civil_leveling_btn = ttk.Button(
+            profile_frame,
+            text="📜 Luyện Văn",
+            style="Action.TButton",
+            command=self._open_civil_leveling_dialog,
+        )
+        self.civil_leveling_btn.pack(side="left", padx=3)
 
         # Tầng trên: Thành & Doanh trại, Tướng đồn trú, Chi tiết biên chế
         top_body = tk.Frame(parent, bg=BG)
@@ -115,9 +138,7 @@ class OverviewMixin:
             ("status", "Trạng thái", 85),
         ):
             self.gen_tree.heading(col, text=text)
-            anchor = (
-                "center" if col in ("role", "lv", "loyalty", "status") else ("w" if col in ("#0", "tactician") else "e")
-            )
+            anchor = "center" if col in ("role", "lv", "loyalty", "status") else ("w" if col in ("#0", "tactician") else "e")
             self.gen_tree.column(col, width=w, anchor=anchor)
         self.gen_tree.pack(fill="both", expand=True, padx=6, pady=6)
         self.gen_tree.bind("<<TreeviewSelect>>", self._on_general)
@@ -134,20 +155,14 @@ class OverviewMixin:
         ttk.Label(details, textvariable=self.info_var, foreground=MUTED).pack(anchor="w", pady=(0, 14))
 
         self.bars = {}
-        for key, text, _color in (
-            ("infantry", "Bộ binh", "#4da3ff"),
-            ("cavalry", "Kỵ binh", "#ff9f43"),
-            ("archers", "Cung binh", "#2ed573"),
-        ):
+        for key, text, color in (("infantry", "Bộ binh", "#4da3ff"), ("cavalry", "Kỵ binh", "#ff9f43"), ("archers", "Cung binh", "#2ed573")):
             row = tk.Frame(details, bg=CARD)
             row.pack(fill="x", pady=4)
             tk.Label(row, text=text, bg=CARD, fg=FG, width=10, anchor="w", font=("Segoe UI", 10)).pack(side="left")
             val = tk.StringVar(value="-")
             bar = ttk.Progressbar(row, orient="horizontal", mode="determinate")
             bar.pack(side="left", fill="x", expand=True, padx=8)
-            tk.Label(row, textvariable=val, bg=CARD, fg=FG, width=8, anchor="e", font=("Segoe UI", 10, "bold")).pack(
-                side="right"
-            )
+            tk.Label(row, textvariable=val, bg=CARD, fg=FG, width=8, anchor="e", font=("Segoe UI", 10, "bold")).pack(side="right")
             self.bars[key] = (bar, val)
 
         ttk.Label(details, textvariable=self.total_var, font=("Segoe UI", 11, "bold"), foreground=ACCENT).pack(
@@ -290,19 +305,31 @@ class OverviewMixin:
         if g.role == "vo":
             info_parts.append(f"Mưu sĩ: {g.tactician_name or 'Chưa có'}")
         self.info_var.set("  •  ".join(info_parts))
-        army = self.roster.army_of(g.id)
+        disp_fn = getattr(self.roster, "display_army_of", None)
+        if callable(disp_fn):
+            sel_base_id = None
+            base_sel = self.city_tree.selection() if hasattr(self, "city_tree") else ()
+            if base_sel:
+                try:
+                    sel_base_id = int(base_sel[0])
+                except (ValueError, TypeError):
+                    sel_base_id = None
+            army, army_reliable = disp_fn(g.id, sel_base_id)
+        else:
+            army = self.roster.army_of(g.id)
+            army_reliable = True
         if army is None:
-            self.total_var.set("Không có biên chế quân")
+            self.total_var.set("Không đọc được quân số (lỗi máy chủ)" if not army_reliable else "Không có biên chế quân")
             for bar, val in self.bars.values():
                 bar.configure(value=0)
-                val.set("-")
+                val.set("?" if not army_reliable else "-")
             return
         top = max(army.infantry, army.cavalry, army.archers, 1)
         for key, (bar, val) in self.bars.items():
             n = getattr(army, key)
             bar.configure(maximum=top, value=n)
-            val.set(str(n))
-        self.total_var.set(f"Tổng quân: {army.total}")
+            val.set(str(n) if army_reliable else f"{n}?")
+        self.total_var.set(f"Tổng quân: {army.total}" if army_reliable else f"Tổng quân (cũ): {army.total}?")
 
     # -------------------------------------------------------------------------
     # BAN THƯỞNG TOÀN BỘ VĂN QUAN & VÕ TƯỚNG
@@ -315,12 +342,12 @@ class OverviewMixin:
 
     def _on_reward_all_clicked(self):
         """Tải lại roster mới nhất rồi mở hộp thoại xác nhận Ban thưởng toàn bộ."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        fetch_roster = resolve_dashboard_symbol("fetch_roster", _default_fetch_roster)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        fetch_roster_fn = resolve_dashboard_symbol("fetch_roster", _default_fetch_roster)
         if getattr(self, "_reward_running", False):
             return
         if self.gateway is None:
-            messagebox.showwarning("Ban Thưởng Toàn Bộ", "Chưa kết nối tài khoản game.", parent=self)
+            msgbox.showwarning("Ban Thưởng Toàn Bộ", "Chưa kết nối tài khoản game.", parent=self)
             return
         self._set_reward_busy(True)
         self.status.set("Đang kiểm tra Lòng trung thành của Văn quan & Võ tướng...")
@@ -329,7 +356,7 @@ class OverviewMixin:
 
         def _fetch_worker():
             try:
-                fresh_roster = fetch_roster(self.gateway)
+                fresh_roster = fetch_roster_fn(self.gateway)
                 q.put(("fetched", fresh_roster, None))
             except Exception as exc:
                 q.put(("fetched", None, str(exc)))
@@ -366,7 +393,7 @@ class OverviewMixin:
 
     def _confirm_and_run_reward(self, fresh_roster: Optional[Roster], error: Optional[str] = None):
         """Hiển thị xác nhận số tướng và ước tính Vàng, sau đó chạy Ban thưởng nền."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         if getattr(self, "_closing", False):
             return
         if error is not None or fresh_roster is None:
@@ -374,14 +401,14 @@ class OverviewMixin:
             err_msg = error or "Không tải được danh sách tướng."
             self.status.set(f"Lỗi kiểm tra Lòng trung thành: {err_msg}")
             self._log_global(f"❌ Ban thưởng thất bại khi tải dữ liệu: {err_msg}")
-            messagebox.showerror("Ban Thưởng Toàn Bộ", f"Không thể tải danh sách tướng:\n{err_msg}", parent=self)
+            msgbox.showerror("Ban Thưởng Toàn Bộ", f"Không thể tải danh sách tướng:\n{err_msg}", parent=self)
             return
 
         targets = collect_reward_targets(fresh_roster)
         if not targets:
             self._set_reward_busy(False)
             self.status.set("Tất cả Văn quan và Võ tướng đều đã đạt 100 Lòng trung thành.")
-            messagebox.showinfo(
+            msgbox.showinfo(
                 "Ban Thưởng Toàn Bộ",
                 "Tất cả Văn quan và Võ tướng đều đã đạt 100 Lòng trung thành.",
                 parent=self,
@@ -391,7 +418,7 @@ class OverviewMixin:
         total_gold = sum(t.money_needed for t in targets)
         van_count = sum(1 for t in targets if t.general.role == "van")
         vo_count = len(targets) - van_count
-        confirmed = messagebox.askyesno(
+        confirmed = msgbox.askyesno(
             "Xác nhận Ban Thưởng Toàn Bộ",
             (
                 f"Tìm thấy {len(targets)} tướng có Lòng trung thành < 100 "
@@ -431,7 +458,7 @@ class OverviewMixin:
 
     def _on_reward_finished(self, summary: Optional[RewardSummary], error: Optional[str] = None):
         """Tổng kết Ban thưởng và làm mới Roster nếu có ít nhất 1 tướng thành công."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         if getattr(self, "_closing", False):
             return
         self._set_reward_busy(False)
@@ -439,7 +466,7 @@ class OverviewMixin:
             err_msg = error or "Lỗi không xác định."
             self.status.set(f"Ban thưởng lỗi: {err_msg}")
             self._log_global(f"❌ Ban thưởng lỗi: {err_msg}")
-            messagebox.showerror("Ban Thưởng Toàn Bộ", f"Đã xảy ra lỗi khi Ban thưởng:\n{err_msg}", parent=self)
+            msgbox.showerror("Ban Thưởng Toàn Bộ", f"Đã xảy ra lỗi khi Ban thưởng:\n{err_msg}", parent=self)
             return
 
         summary_msg = (
@@ -455,15 +482,15 @@ class OverviewMixin:
             f"{summary.failed} thất bại, chi {summary.total_gold_spent:,} Vàng."
         )
         if summary.failed > 0:
-            messagebox.showwarning("Kết quả Ban Thưởng", summary_msg, parent=self)
+            msgbox.showwarning("Kết quả Ban Thưởng", summary_msg, parent=self)
         else:
-            messagebox.showinfo("Kết quả Ban Thưởng", summary_msg, parent=self)
+            msgbox.showinfo("Kết quả Ban Thưởng", summary_msg, parent=self)
 
         if summary.success > 0:
             self.reload()
 
     # -------------------------------------------------------------------------
-    # LUYỆN SĨ KHÍ QUÂN ĐỘI (ĐA THÀNH)
+    # LUYỆN SĨ KHÍ QUÂN ĐỘI ĐA THÀNH (CONCURRENT MULTI-CITY MORALE TRAINING)
     # -------------------------------------------------------------------------
     def _on_mo_city_selected(self, _event=None):
         self._refresh_morale_generals()
@@ -574,12 +601,14 @@ class OverviewMixin:
         self.mo_tree.item(item, values=vals)
 
     def _start_morale_training(self):
-        MoraleTrainer = resolve_dashboard_symbol("MoraleTrainer", _DefaultMoraleTrainer)
         if not hasattr(self, "_morale_generals_data") or not self._morale_generals_data:
             self.mo_status_lbl.configure(text="⚠️ Không có tướng có quân đội nào để luyện.")
             return
 
-        targets = [data for gid, data in self._morale_generals_data.items() if gid in self._selected_morale_generals]
+        targets = [
+            data for gid, data in self._morale_generals_data.items()
+            if gid in self._selected_morale_generals
+        ]
 
         if not targets:
             self.mo_status_lbl.configure(text="⚠️ Vui lòng chọn ít nhất một tướng.")
@@ -603,11 +632,11 @@ class OverviewMixin:
                 self.mo_tree.item(iid, values=vals)
 
         self._morale_stop_event = threading.Event()
-        trainer = MoraleTrainer(self.gateway)
+        trainer_cls = resolve_dashboard_symbol("MoraleTrainer", _DefaultMoraleTrainer)
+        trainer = trainer_cls(self.gateway)
 
         def _worker_thread():
             try:
-
                 def _on_prog(completed, total, res):
                     def _update_ui():
                         gid = res["general_id"]
@@ -628,7 +657,7 @@ class OverviewMixin:
                     except (RuntimeError, tk.TclError):
                         pass
 
-                def _on_step(gid, cur, _tgt, step_msg):
+                def _on_step(gid, cur, tgt, step_msg):
                     def _update_row():
                         iid = str(gid)
                         if self.mo_tree.exists(iid):

@@ -1833,3 +1833,246 @@ def test_building_task_returns_city_not_found_and_runner_prunes_dead_city():
     assert dead_task not in runner.tasks
     upgrade_calls = [c for c in server.calls if c[0] == "/api/building/update"]
     assert len(upgrade_calls) == 0
+
+
+def test_continuous_loop_bounds_validation_and_plan_from_dict():
+    from linhvuong.tasks.building import (
+        compute_initial_loop_direction,
+        validate_loop_bounds,
+    )
+
+    assert validate_loop_bounds(0, 10)[0] is False
+    assert validate_loop_bounds(10, 10)[0] is False
+    assert validate_loop_bounds(15, 10)[0] is False
+    assert validate_loop_bounds(10, 41)[0] is False
+    assert validate_loop_bounds(True, 10)[0] is False
+    assert validate_loop_bounds("abc", 10)[0] is False
+    assert validate_loop_bounds(1, 40) == (True, "")
+    assert validate_loop_bounds("5", "20") == (True, "")
+
+    assert compute_initial_loop_direction(5, 5, 20) == "up"
+    assert compute_initial_loop_direction(12, 5, 20) == "up"
+    assert compute_initial_loop_direction(20, 5, 20) == "down"
+    assert compute_initial_loop_direction(25, 5, 20) == "down"
+
+    valid_plan = BuildingPlan.from_dict({
+        "pid": 3,
+        "gid": 3,
+        "target_level": 20,
+        "loop_enabled": True,
+        "loop_min": 5,
+        "loop_max": 15,
+        "loop_direction": "down",
+    })
+    assert valid_plan.loop_enabled is True
+    assert valid_plan.loop_min == 5
+    assert valid_plan.loop_max == 15
+    assert valid_plan.loop_direction == "down"
+
+    invalid_plan = BuildingPlan.from_dict({
+        "pid": 3,
+        "gid": 3,
+        "target_level": 20,
+        "loop_enabled": True,
+        "loop_min": 0,
+        "loop_max": 15,
+    })
+    assert invalid_plan.loop_enabled is False
+
+
+def test_continuous_loop_full_cycle_up_down_up_and_callbacks():
+    cur_level = 10
+
+    def bld_list_handler():
+        return {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": cur_level}]}}
+
+    server = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": bld_list_handler,
+            "/api/building/update": {"ret": 0},
+        }
+    )
+    gw = GatewayClient(58, server, sleep=lambda s: None)
+    plan = BuildingPlan(
+        pid=3, gid=3, target_level=12, loop_enabled=True, loop_min=10, loop_max=12, loop_direction="up"
+    )
+    dir_events = []
+    task = BuildingTask(
+        gw,
+        city_id=101,
+        plans=[plan],
+        auto_comfort=False,
+        auto_boost=False,
+        on_loop_direction_change=lambda cid, pid, d: dir_events.append((cid, pid, d)),
+    )
+
+    assert task.run_once() == "upgrading"
+    assert server.calls[-1][1]["type"] == "1"
+    cur_level = 11
+
+    assert task.run_once() == "upgrading"
+    assert server.calls[-1][1]["type"] == "1"
+    cur_level = 12
+
+    assert task.run_once() == "upgrading"
+    assert plan.loop_direction == "down"
+    assert dir_events == [(101, 3, "down")]
+    assert server.calls[-1][1]["type"] == "2"
+    cur_level = 11
+
+    assert task.run_once() == "upgrading"
+    assert server.calls[-1][1]["type"] == "2"
+    cur_level = 10
+
+    assert task.run_once() == "upgrading"
+    assert plan.loop_direction == "up"
+    assert dir_events == [(101, 3, "down"), (101, 3, "up")]
+    assert server.calls[-1][1]["type"] == "1"
+
+
+def test_continuous_loop_preserves_persisted_direction_and_handles_start_at_max():
+    server_down = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": 15}]}},
+            "/api/building/update": {"ret": 0},
+        }
+    )
+    gw_down = GatewayClient(58, server_down, sleep=lambda s: None)
+    p_down = BuildingPlan(
+        pid=3, gid=3, target_level=20, loop_enabled=True, loop_min=10, loop_max=20, loop_direction="down"
+    )
+    t_down = BuildingTask(gw_down, city_id=101, plans=[p_down], auto_comfort=False, auto_boost=False)
+    assert t_down.run_once() == "upgrading"
+    assert [d for k, d in server_down.calls if k == "/api/building/update"][0]["type"] == "2"
+
+    server_over = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": 22}]}},
+            "/api/building/update": {"ret": 0},
+        }
+    )
+    gw_over = GatewayClient(58, server_over, sleep=lambda s: None)
+    p_over = BuildingPlan(
+        pid=3, gid=3, target_level=20, loop_enabled=True, loop_min=10, loop_max=20, loop_direction="up"
+    )
+    events = []
+    t_over = BuildingTask(
+        gw_over,
+        city_id=101,
+        plans=[p_over],
+        auto_comfort=False,
+        auto_boost=False,
+        on_loop_direction_change=lambda cid, pid, d: events.append(d),
+    )
+    assert t_over.run_once() == "upgrading"
+    assert p_over.loop_direction == "down"
+    assert events == ["down"]
+    assert [d for k, d in server_over.calls if k == "/api/building/update"][0]["type"] == "2"
+
+
+def test_continuous_loop_ret36_flips_up_and_245_261_32_keep_normal_handling():
+    opt_responses = [{"ret": 36}, {"ret": 0}]
+    server = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": 5}]}},
+            "/api/building/update": opt_responses,
+        }
+    )
+    gw = GatewayClient(58, server, sleep=lambda s: None)
+    plan = BuildingPlan(
+        pid=3, gid=3, target_level=10, loop_enabled=True, loop_min=2, loop_max=10, loop_direction="down"
+    )
+    flips = []
+    task = BuildingTask(
+        gw,
+        city_id=101,
+        plans=[plan],
+        auto_comfort=False,
+        auto_boost=False,
+        on_loop_direction_change=lambda _c, _p, d: flips.append(d),
+    )
+    task.run_once()
+    assert plan.loop_direction == "up"
+    assert flips == ["up"]
+    assert 3 not in task.skipped_pids
+    assert task.run_once() == "upgrading"
+    opt_calls = [d for k, d in server.calls if k == "/api/building/update"]
+    assert [c["type"] for c in opt_calls] == ["2", "1"]
+
+    server245 = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": 5}]}},
+            "/api/building/update": {"ret": 245},
+        }
+    )
+    gw245 = GatewayClient(58, server245, sleep=lambda s: None)
+    plan245 = BuildingPlan(
+        pid=3, gid=3, target_level=10, loop_enabled=True, loop_min=2, loop_max=10, loop_direction="up"
+    )
+    task245 = BuildingTask(gw245, city_id=101, plans=[plan245], auto_comfort=False, auto_boost=False)
+    assert task245.run_once() == "prerequisites_not_met"
+    assert plan245.loop_direction == "up"
+    assert 3 in task245.deferred_pids
+
+    box_opened = False
+
+    def opt32_handler():
+        return {"ret": 0} if box_opened else {"ret": 32}
+
+    def box_handler():
+        nonlocal box_opened
+        box_opened = True
+        return {"ret": 0}
+
+    server32 = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 3, "m_lgid": 3, "m_llevel": 5}]}},
+            "/api/city/current": {"ret": 0},
+            "/api/resource/info": {"ret": 0, "data": {"m_lmax_storage": 1000000, "m_lwood_balance": 1000}},
+            "Common.ashx?id=48": box_handler,
+            "/api/building/update": opt32_handler,
+        }
+    )
+    gw32 = GatewayClient(58, server32, sleep=lambda s: None)
+    plan32 = BuildingPlan(
+        pid=3, gid=3, target_level=10, loop_enabled=True, loop_min=2, loop_max=10, loop_direction="up"
+    )
+    task32 = BuildingTask(gw32, city_id=101, plans=[plan32], auto_comfort=False, auto_boost=False, auto_open_box=True)
+    assert task32.run_once() == "upgrading"
+    assert plan32.loop_direction == "up"
+    assert len([c for c in server32.calls if c[0] == "Common.ashx?id=48"]) == 1
+
+
+def test_continuous_loop_intra_group_normal_before_loop_and_cross_gid_order():
+    server = FakeServer(
+        handlers={
+            "/api/city/pagebuilding": {"ret": 0, "data": {"plus_finish": 0, "list": []}},
+            "/api/building/list": {
+                "ret": 0,
+                "data": {
+                    "items": [
+                        {"m_lpos": 10, "m_lgid": 3, "m_llevel": 5},
+                        {"m_lpos": 11, "m_lgid": 3, "m_llevel": 2},
+                        {"m_lpos": 20, "m_lgid": 4, "m_llevel": 3},
+                    ]
+                },
+            },
+            "/api/building/update": {"ret": 0},
+        }
+    )
+    gw = GatewayClient(58, server, sleep=lambda s: None)
+    plans = [
+        BuildingPlan(pid=11, gid=3, target_level=10, loop_enabled=True, loop_min=2, loop_max=10, loop_direction="up"),
+        BuildingPlan(pid=10, gid=3, target_level=10, loop_enabled=False),
+        BuildingPlan(pid=20, gid=4, target_level=10, loop_enabled=False),
+    ]
+    task = BuildingTask(gw, city_id=101, plans=plans, max_slots=3, auto_comfort=False, auto_boost=False)
+    assert task.run_once() == "upgrading"
+    opt_pids = [d["posId"] for k, d in server.calls if k == "/api/building/update"]
+    assert opt_pids == ["10", "11", "20"]

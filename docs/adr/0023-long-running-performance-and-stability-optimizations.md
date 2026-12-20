@@ -36,7 +36,7 @@ Linh Vương Bot được thiết kế để vận hành nền tự động liê
    - Gắn `HTTPAdapter(pool_connections=4, pool_maxsize=32)` vào `requests.Session` khi khởi tạo gateway client.
 
 7. **Đồng bộ hóa dọn dẹp toàn diện trong `Dashboard.destroy()`**:
-   - Phát tín hiệu dừng `stop()` cho toàn bộ các runner (`_tp_runner`, `_gd_runner`, `_bm_runner`, `_bld_runner`, `_res_runner`).
+   - Phát tín hiệu dừng `stop()` cho toàn bộ các runner (`_tp_runner`, `_gm_runner`, `_bm_runner`, `_bld_runner`, `_res_runner`).
    - Hủy cờ `_res_monitor_running = False`, giải phóng timer `after_cancel`.
 
 ## Hệ Quả

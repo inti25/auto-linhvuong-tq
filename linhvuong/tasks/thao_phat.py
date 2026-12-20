@@ -308,6 +308,19 @@ class ThaoPhatAutoRunner:
                         include_civil=False,
                         include_cities=False,
                     )
+                    if not getattr(roster, "has_reliable_generals", lambda: True)():
+                        self.log("⚠️ Không đọc được danh sách võ tướng từ máy chủ (Common.ashx?id=32). Thử lại ở chu kỳ sau...")
+                        if self.wait_cycle(self.check_interval):
+                            break
+                        continue
+                    needs_army_data = bool(
+                        (self.auto_recruit and self.target_army.total > 0) or self.auto_morale
+                    )
+                    if needs_army_data and self.city_id and not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
+                        self.log("⚠️ Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.")
+                        if self.wait_cycle(self.check_interval):
+                            break
+                        continue
                     city_gens = {g.id: g for g in roster.generals_of(self.city_id)}
 
                     busy_list = []
@@ -385,7 +398,10 @@ class ThaoPhatAutoRunner:
 
                     if total_needed > 0:
                         avail = self.executor.check_recruits(self.city_id)
-                        if avail is not None and avail < total_needed:
+                        if avail is None:
+                            self.log("⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế chu kỳ này.")
+                            recruit_failed = True
+                        elif avail < total_needed:
                             missing = total_needed - avail
                             self.log(f"📦 [Tân binh] Kho hiện có {avail}/{total_needed}, tự động chiêu mộ thêm {missing} tân binh...")
                             b_succ, b_ret = self.executor.buy_recruits(
@@ -400,7 +416,7 @@ class ThaoPhatAutoRunner:
                                 err_desc = ERROR_MESSAGES.get(b_ret, f"Mã lỗi: {b_ret}")
                                 self.log(f"   [Chiêu mộ] ⚠️ Chiêu mộ tân binh thất bại ({err_desc})")
 
-                    for gid in self.general_ids:
+                    for gid in ([] if recruit_failed else self.general_ids):
                         if self.stop_event.is_set():
                             break
                         g = city_gens.get(gid)
@@ -460,19 +476,33 @@ class ThaoPhatAutoRunner:
                 first_morale_check = True
                 last_logged_morale_wait = None
                 morale_trainer = MoraleTrainer(self.gateway)
-                need_morale_refresh = troops_added
+                need_morale_refresh = troops_added or any(
+                    not getattr(city_gens.get(gid), "morale_reliable", True) for gid in self.general_ids
+                )
                 morale_state: dict[int, tuple[str, int, int]] = {}
                 while not self.stop_event.is_set():
                     if need_morale_refresh:
-                        api76_info = morale_trainer.get_city_generals_morale_info(self.city_id) if self.city_id else {}
+                        api76_info = (
+                            morale_trainer.fetch_city_generals_morale_info(self.city_id)
+                            if self.city_id
+                            else {}
+                        )
+                        if api76_info is None:
+                            self.log("⚠️ [Sĩ khí] Không đọc được sĩ khí từ máy chủ (Common.ashx?id=76), chờ thử lại...")
+                            wait_sec = self.check_interval if self.check_interval < 1.0 else min(10.0, self.check_interval)
+                            if self.wait(wait_sec):
+                                break
+                            continue
                         for gid in self.general_ids:
                             g = city_gens.get(gid)
                             gname = g.name if g else str(gid)
                             if gid in api76_info:
                                 cur_m, up_t = api76_info[gid]
-                            else:
+                            elif getattr(g, "morale_reliable", False):
                                 cur_m = g.morale if g else 0
                                 up_t = g.upgrading_time if g else 0
+                            else:
+                                cur_m, up_t = 0, 0
                             morale_state[gid] = (gname, cur_m, up_t)
                     else:
                         for gid in self.general_ids:
@@ -682,6 +712,11 @@ class ThaoPhatAutoRunner:
 
                 while not self.stop_event.is_set():
                     statuses = inspect_general_statuses(self.gateway, self.general_ids)
+                    if statuses is None:
+                        self.log("⚠️ Không đọc được trạng thái võ tướng (Common.ashx?id=32), chờ chu kỳ sau...")
+                        if self.wait_cycle(self.check_interval):
+                            break
+                        continue
                     busy_count = sum(1 for gid in self.general_ids if statuses.get(gid, 0) != 0)
 
                     if busy_count == 0:

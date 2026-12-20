@@ -17,11 +17,15 @@ from ..auth import LoginError
 from ..battle import ATTACK_ACTION_COMBO_OPTIONS, FORMATION_NAMES, STRATAGEMS
 from ..helper_caller import HelperCallerError
 from ..generals import (
-    ADD_POINT_MODES,
     ADD_POINT_MODE_LABELS,
     ADD_POINT_MODE_PAIR_1_3,
+    ADD_POINT_MODES,
     ADD_POINTS_MAX_STEP,
     ADD_POINTS_MIN_STEP,
+    EQUIP_VAN_PRIORITY_DEFAULT,
+    EQUIP_VAN_PRIORITY_OPTIONS,
+    EQUIP_VO_PRIORITY_DEFAULT,
+    EQUIP_VO_PRIORITY_OPTIONS,
     RENAME_MAX_WIDTH,
     RENAME_STATUS_BLOCKED,
     is_max_add_mode,
@@ -31,6 +35,8 @@ from ..paths import logs_dir
 from ..proxy import DEFAULT_FREE_PROXY_URL
 from ..runtime import AUTO_START_TASK_LABELS, LOG_CHANNELS, AccountSession, WorkspaceManager
 from ..security import SESSION_COOKIE_NAME, VaultError, WebAdminAuth
+from ..tasks.army_upgrade import ARMY_UPGRADE_ORDER, ARMY_UPGRADE_PAIRS
+from ..tasks.base import CaptchaRequired
 from ..tasks.binh_man import MAN_TARGET_OPTIONS
 from ..tasks.building import BUILDING_NAMES, CHEST_MAPPING, chest_needs_city_switch
 from ..tasks.crafting import WEAPONS_DATA
@@ -106,7 +112,7 @@ class ProxyTestRequest(BaseModel):
     proxy_url: str
 
 
-class GoiDanCallerRequest(BaseModel):
+class GoiManCallerRequest(BaseModel):
     username: str
     password: str = ""
     save_to_vault: Optional[bool] = None
@@ -293,6 +299,10 @@ def create_app(
             {"id": wid, "name": wname, "category": wcat}
             for wid, (wname, wcat) in sorted(TRANSFER_WEAPONS_DATA.items())
         ]
+        army_upgrade_weapons = [
+            dict(ARMY_UPGRADE_PAIRS[wid])
+            for wid in ARMY_UPGRADE_ORDER
+        ]
         missions = [
             {"idx": idx, "id": mid, "name": m["name"], "travel_time": m.get("travel_time", 300)}
             for idx, (mid, m) in enumerate(THAOPHAT_MISSIONS.items())
@@ -305,6 +315,7 @@ def create_app(
             "chests": chests,
             "weapons": weapons,
             "transfer_weapons": transfer_weapons,
+            "army_upgrade_weapons": army_upgrade_weapons,
             "attack_action_options": list(ATTACK_ACTION_COMBO_OPTIONS),
             "formations": [{"id": k, "name": v} for k, v in sorted(FORMATION_NAMES.items())],
             "stratagems": [{"id": k, "name": v} for k, v in sorted(STRATAGEMS.items())],
@@ -321,6 +332,12 @@ def create_app(
             ],
             "add_points_min_step": ADD_POINTS_MIN_STEP,
             "add_points_max_step": ADD_POINTS_MAX_STEP,
+            "equip_priority_options": {
+                "vo": [{"id": code, "label": lbl} for code, lbl in EQUIP_VO_PRIORITY_OPTIONS],
+                "van": [{"id": code, "label": lbl} for code, lbl in EQUIP_VAN_PRIORITY_OPTIONS],
+                "vo_default": EQUIP_VO_PRIORITY_DEFAULT,
+                "van_default": EQUIP_VAN_PRIORITY_DEFAULT,
+            },
         }
 
     # -------------------------------------------------------------------------
@@ -481,11 +498,14 @@ def create_app(
             "research": sess.start_research,
             "thaophat": sess.start_thaophat,
             "binhman": sess.start_binhman,
-            "goidan": sess.start_goidan,
+            "goiman": sess.start_goiman,
             "nienthu": sess.start_nienthu,
             "resource_monitor": sess.start_resource_monitor,
             "crafting": sess.start_crafting,
+            "army_upgrade": sess.start_army_upgrade,
             "transfer_loop": sess.start_transfer_loop,
+            "army_transfer": sess.start_army_transfer,
+            "civil_leveling": sess.start_civil_leveling,
         }
         fn = dispatch.get(task_name)
         if not fn:
@@ -504,11 +524,14 @@ def create_app(
             "research": sess.stop_research,
             "thaophat": sess.stop_thaophat,
             "binhman": sess.stop_binhman,
-            "goidan": sess.stop_goidan,
+            "goiman": sess.stop_goiman,
             "nienthu": sess.stop_nienthu,
             "resource_monitor": sess.stop_resource_monitor,
             "crafting": sess.stop_crafting,
+            "army_upgrade": sess.stop_army_upgrade,
             "transfer_loop": sess.stop_transfer_loop,
+            "army_transfer": sess.stop_army_transfer,
+            "civil_leveling": sess.stop_civil_leveling,
         }
         fn = dispatch.get(task_name)
         if not fn:
@@ -544,20 +567,20 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/once", dependencies=[Depends(require_admin)])
-    def goidan_once(account_key: str) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/once", dependencies=[Depends(require_admin)])
+    def goiman_once(account_key: str) -> dict:
         sess = _get_session(account_key)
         try:
-            sess.run_goidan_once()
+            sess.run_goiman_once()
             return {"ok": True}
         except (ValueError, RuntimeError, LoginError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/caller/credentials", dependencies=[Depends(require_admin)])
-    def goidan_caller_credentials(account_key: str, payload: GoiDanCallerRequest) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/caller/credentials", dependencies=[Depends(require_admin)])
+    def goiman_caller_credentials(account_key: str, payload: GoiManCallerRequest) -> dict:
         sess = _get_session(account_key)
         try:
-            status_info = sess.set_goidan_caller_credentials(
+            status_info = sess.set_goiman_caller_credentials(
                 username=payload.username,
                 password=payload.password,
                 save_to_vault=payload.save_to_vault,
@@ -566,11 +589,11 @@ def create_app(
         except (ValueError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/caller/test", dependencies=[Depends(require_admin)])
-    def goidan_caller_test(account_key: str, payload: GoiDanCallerRequest) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/caller/test", dependencies=[Depends(require_admin)])
+    def goiman_caller_test(account_key: str, payload: GoiManCallerRequest) -> dict:
         sess = _get_session(account_key)
         try:
-            res = sess.test_goidan_caller_login(
+            res = sess.test_goiman_caller_login(
                 username=payload.username,
                 password=payload.password,
                 save_to_vault=payload.save_to_vault,
@@ -579,14 +602,20 @@ def create_app(
         except (ValueError, RuntimeError, HelperCallerError, LoginError, VaultError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/accounts/{account_key}/tasks/goidan/provision", dependencies=[Depends(require_admin)])
-    def goidan_provision(account_key: str) -> dict:
+    @app.post("/api/accounts/{account_key}/tasks/goiman/provision", dependencies=[Depends(require_admin)])
+    def goiman_provision(account_key: str) -> dict:
         sess = _get_session(account_key)
         try:
-            sess.adjust_goidan_troops()
+            sess.adjust_goiman_troops()
             return {"ok": True}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/tasks/goiman/map-index/reset", dependencies=[Depends(require_admin)])
+    def goiman_map_index_reset(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        info = sess.reset_goiman_map_index()
+        return {"ok": True, "map_index": info}
 
     @app.post("/api/accounts/{account_key}/tasks/crafting/now", dependencies=[Depends(require_admin)])
     def craft_now(account_key: str, body: dict = Body(...)) -> dict:
@@ -595,6 +624,46 @@ def create_app(
             sess.craft_now(int(body["city_id"]))
             return {"ok": True}
         except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/accounts/{account_key}/tasks/army_upgrade/status", dependencies=[Depends(require_admin)])
+    def army_upgrade_status(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        try:
+            return {"ok": True, "state": sess.fetch_army_upgrade_status()}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/accounts/{account_key}/tasks/army_upgrade/stocks", dependencies=[Depends(require_admin)])
+    def army_upgrade_stocks(account_key: str, city_id: int) -> dict:
+        sess = _get_session(account_key)
+        try:
+            return {"ok": True, **sess.fetch_army_upgrade_city_stocks(int(city_id))}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/tasks/army_upgrade/now", dependencies=[Depends(require_admin)])
+    def army_upgrade_now(account_key: str, body: dict = Body(...)) -> dict:
+        sess = _get_session(account_key)
+        try:
+            sess.run_army_upgrade_once(
+                city_id=int(body["city_id"]),
+                weapon_id=int(body["weapon_id"]),
+                batch_mode=str(body.get("batch_mode", "max_8h")),
+                amount=body.get("amount", 1000),
+                reserve=body.get("reserve", 0),
+            )
+            return {"ok": True}
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/tasks/civil_leveling/once", dependencies=[Depends(require_admin)])
+    def civil_leveling_once(account_key: str) -> dict:
+        sess = _get_session(account_key)
+        try:
+            sess.run_civil_leveling_once()
+            return {"ok": True}
+        except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/accounts/{account_key}/aux/explore", dependencies=[Depends(require_admin)])
@@ -619,14 +688,17 @@ def create_app(
 
     @app.post("/api/accounts/{account_key}/aux/tribute", dependencies=[Depends(require_admin)])
     def tribute_city(account_key: str, body: dict = Body(...)) -> dict:
-        _get_session(account_key).tribute_city(int(body["city_id"]), int(body.get("building_gid", 1)))
-        return {"ok": True}
+        try:
+            _get_session(account_key).tribute_city(int(body["city_id"]), int(body.get("building_gid", 1)))
+            return {"ok": True}
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/accounts/{account_key}/training/status", dependencies=[Depends(require_admin)])
     def training_status(account_key: str) -> dict:
         try:
             return {"ok": True, "training": _get_session(account_key).fetch_training_status()}
-        except (ValueError, RuntimeError, KeyError, TypeError) as exc:
+        except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/accounts/{account_key}/training/run", dependencies=[Depends(require_admin)])
@@ -775,6 +847,8 @@ def create_app(
                 str(body["mode"]),
                 [int(x) for x in body.get("general_ids", [])],
                 bool(body.get("reassign", False)),
+                vo_stat_priority=body.get("vo_stat_priority"),
+                van_stat_priority=body.get("van_stat_priority"),
             )
             return {"ok": True}
         except (ValueError, RuntimeError, KeyError) as exc:
@@ -827,6 +901,12 @@ def create_app(
         _get_session(account_key).stop_enhance()
         return {"ok": True}
 
+    def _bad_req(fn):
+        try:
+            return fn()
+        except (ValueError, RuntimeError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/accounts/{account_key}/armament/snapshots", dependencies=[Depends(require_admin)])
     def armament_snapshots(account_key: str) -> dict:
         try:
@@ -836,27 +916,23 @@ def create_app(
 
     @app.post("/api/accounts/{account_key}/armament/template", dependencies=[Depends(require_admin)])
     def armament_template(account_key: str, body: dict = Body(...)) -> dict:
-        try:
-            return {"ok": True, "info": _get_session(account_key).armament_template_info(int(body["general_id"]))}
-        except (ValueError, RuntimeError, KeyError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _bad_req(lambda: {"ok": True, "info": _get_session(account_key).armament_template_info(int(body["general_id"]))})
 
     @app.post("/api/accounts/{account_key}/armament/compare", dependencies=[Depends(require_admin)])
     def armament_compare(account_key: str, body: dict = Body(...)) -> dict:
-        try:
-            res = _get_session(account_key).armament_compare(
+        return _bad_req(lambda: {
+            "ok": True,
+            "result": _get_session(account_key).armament_compare(
                 int(body["template_id"]),
                 [int(x) for x in body.get("general_ids", [])],
                 list(body.get("scopes", [])),
                 bool(body.get("sync_formation", False)),
-            )
-            return {"ok": True, "result": res}
-        except (ValueError, RuntimeError, KeyError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            ),
+        })
 
     @app.post("/api/accounts/{account_key}/armament/run", dependencies=[Depends(require_admin)])
     def armament_run(account_key: str, body: dict = Body(...)) -> dict:
-        try:
+        def _do():
             _get_session(account_key).run_armament_sync(
                 int(body["template_id"]),
                 [int(x) for x in body.get("general_ids", [])],
@@ -864,8 +940,7 @@ def create_app(
                 bool(body.get("sync_formation", False)),
             )
             return {"ok": True}
-        except (ValueError, RuntimeError, KeyError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _bad_req(_do)
 
     @app.post("/api/accounts/{account_key}/armament/stop", dependencies=[Depends(require_admin)])
     def armament_stop(account_key: str) -> dict:
@@ -874,26 +949,22 @@ def create_app(
 
     @app.post("/api/accounts/{account_key}/rename/preview", dependencies=[Depends(require_admin)])
     def rename_preview(account_key: str, body: dict = Body(...)) -> dict:
-        try:
-            return {
-                "ok": True,
-                **_get_session(account_key).preview_rename(
-                    [int(x) for x in body.get("general_ids", [])],
-                    str(body.get("prefix", "")),
-                    bool(body.get("numbered", True)),
-                    int(body.get("start_index", 1) or 1),
-                ),
-            }
-        except (ValueError, RuntimeError, KeyError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _bad_req(lambda: {
+            "ok": True,
+            **_get_session(account_key).preview_rename(
+                [int(x) for x in body.get("general_ids", [])],
+                str(body.get("prefix", "")),
+                bool(body.get("numbered", True)),
+                int(body.get("start_index", 1) or 1),
+            ),
+        })
 
     @app.post("/api/accounts/{account_key}/rename/run", dependencies=[Depends(require_admin)])
     def rename_run(account_key: str, body: dict = Body(...)) -> dict:
-        try:
+        def _do():
             _get_session(account_key).run_rename(list(body.get("items", [])))
             return {"ok": True}
-        except (ValueError, RuntimeError, KeyError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _bad_req(_do)
 
     @app.post("/api/accounts/{account_key}/rename/stop", dependencies=[Depends(require_admin)])
     def rename_stop(account_key: str) -> dict:
@@ -918,6 +989,7 @@ def create_app(
     def add_points_stop(account_key: str) -> dict:
         _get_session(account_key).stop_add_points()
         return {"ok": True}
+
     @app.post("/api/accounts/{account_key}/battle/load", dependencies=[Depends(require_admin)])
     def battle_load(account_key: str, body: dict = Body(...)) -> dict:
         try:
@@ -980,6 +1052,16 @@ def create_app(
     def notifications_test(account_key: str) -> dict:
         _get_session(account_key).test_notification()
         return {"ok": True}
+
+    @app.post("/api/accounts/{account_key}/attacks/check", dependencies=[Depends(require_admin)])
+    def attacks_check_now(account_key: str) -> dict:
+        try:
+            snap = _get_session(account_key).check_incoming_attacks_once(force=True)
+            return {"ok": True, "incoming_attacks": snap}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/accounts/{account_key}/logs/clear", dependencies=[Depends(require_admin)])
     def logs_clear(account_key: str, body: dict = Body(default={})) -> dict:

@@ -19,35 +19,35 @@ from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .building import parse_remaining_seconds
 
 TECH_NAMES = {
-    1: "种植技巧 - làm thực",
-    2: "冶炼技巧 - rèn sắt",
-    3: "挖掘技巧 - đào đá",
-    4: "伐木技巧 - chặt gỗ",
-    5: "谋略技巧 - mưu lược",
-    6: "侦察技巧 - trinh sát",
-    7: "统帅技巧 - thống soái",
-    8: "阵法技巧 - trận pháp",
-    9: "拔营技巧 - bạt doanh",
-    10: "储藏技巧 - trữ lương",
-    11: "城建技巧 - xây thành",
-    12: "战马驯服术 - thuần hóa ngựa",
-    13: "盔甲制造术 - chế tạo giáp",
-    14: "弓弩制造术 - chế tạo cung nỏ",
-    15: "武器制造术 - chế tạo vũ khí",
-    16: "弓手行军术 - hành quân cung thủ",
-    17: "弓手协作力 - phối hợp cung thủ",
-    18: "弓手防御术 - phòng ngự cung thủ",
-    19: "弓手熟练度 - thành thục cung thủ",
-    20: "骑兵行军术 - hành quân kỵ binh",
-    21: "骑兵协作力 - phối hợp kỵ binh",
-    22: "骑兵防御术 - phòng ngự kỵ binh",
-    23: "骑兵熟练度 - thành thục kỵ binh",
-    24: "步兵行军术 - hành quân bộ binh",
-    25: "步兵协作力 - phối hợp bộ binh",
-    26: "步兵防御术 - phòng ngự bộ binh",
-    27: "步兵熟练度 - thành thục bộ binh",
-    28: "抚民技巧 - an ủi dân",
-    29: "城防技巧 - xây tường thành",
+    1: "种植技巧 - Trồng Trọt",
+    2: "冶炼技巧 - Rèn Sắt",
+    3: "挖掘技巧 - Đào Đá",
+    4: "伐木技巧 - Chặt Cây",
+    5: "谋略技巧 - Mưu Lược",
+    6: "侦察技巧 - Trinh Sát",
+    7: "统帅技巧 - Thống Soái",
+    8: "阵法技巧 - Trận Pháp",
+    9: "拔营技巧 - Bạt Doanh",
+    10: "储藏技巧 - Cất Trữ",
+    11: "城建技巧 - Xây Thành",
+    12: "战马驯服术 - Thuần Hóa Ngựa",
+    13: "盔甲制造术 - Chế Khôi Giáp",
+    14: "弓弩制造术 - Chế Cung Nỏ",
+    15: "武器制造术 - Chế Vũ Khí",
+    16: "弓手行军术 - Hành Quân Cung",
+    17: "弓手协作力 - Phối Hợp Cung",
+    18: "弓手防御术 - Phòng Ngự Cung",
+    19: "弓手熟练度 - Thành Thục Cung",
+    20: "骑兵行军术 - Hành Quân Kỵ",
+    21: "骑兵协作力 - Phối Hợp Kỵ",
+    22: "骑兵防御术 - Phòng Ngự Kỵ",
+    23: "骑兵熟练度 - Thành Thục Kỵ",
+    24: "步兵行军术 - Hành Quân Bộ",
+    25: "步兵协作力 - Phối Hợp Bộ",
+    26: "步兵防御术 - Phòng Ngự Bộ",
+    27: "步兵熟练度 - Thành Thục Bộ",
+    28: "抚民技巧 - Vỗ Về Dân",
+    29: "城防技巧 - Thành Phòng",
 }
 
 
@@ -129,13 +129,21 @@ class ResearchTask:
         if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
             raise CaptchaRequired()
 
-        buildings = resp.get("items") or resp.get("infos") or []
+        buildings = resp.get("items") or resp.get("infos") or resp.get("buildings") or resp.get("build") or []
         for b in buildings:
-            if isinstance(b, dict):
-                gid = int(b.get("m_lgid") or b.get("gid") or 0)
+            if isinstance(b, (list, tuple)) and len(b) >= 2:
+                try:
+                    gid = int(b[1])
+                    if gid in (6, 59):
+                        info = (int(b[0]), gid)
+                        self._cached_univ_info = info
+                        return info
+                except (ValueError, TypeError):
+                    pass
+            elif isinstance(b, dict):
+                gid = int(b.get("m_lgid", b.get("gid", 0)) or 0)
                 if gid in (6, 59):
-                    pid = int(b.get("m_lpos") if b.get("m_lpos") is not None else b.get("pid", 0))
-                    info = (pid, gid)
+                    info = (int(b.get("m_lpos", b.get("pid", 0)) or 0), gid)
                     self._cached_univ_info = info
                     return info
         return None, 6
@@ -159,7 +167,6 @@ class ResearchTask:
             "tid": str(self.city_id),
             "_": "",
         }
-        # Chuyển focus thành thị trước khi đọc kiến trúc (bắt buộc trên server game thật)
         with gateway_city_context(self.gateway):
             self.gateway.set_current_city(self.city_id)
             resp = self.gateway.call("Build.ashx", 2, payload) or {}

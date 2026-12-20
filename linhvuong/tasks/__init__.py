@@ -1,9 +1,9 @@
-"""Các nhiệm vụ tự động: Gọi Dân, Bình Man, Thảo Phạt, Xây Dựng, Nghiên Cứu, Hậu Cần."""
+"""Các nhiệm vụ tự động: Gọi Man, Bình Man, Thảo Phạt, Xây Dựng, Nghiên Cứu, Hậu Cần."""
 
 from .binh_man import MAN_TARGET_OPTIONS, MODE_CAMP, MODE_CITY, BinhMan
 from .building import BuildingPlan, BuildingTask
 from .di_trai import DiTrai
-from .goi_dan import GoiDan, GoiMan
+from .goi_man import DestTileRotator, GoiMan
 from .logistics import ArmyTransferOrder, LogisticsTask
 from .nien_thu import NienThuTask
 from .research import ResearchTask, TechPlan
@@ -25,7 +25,7 @@ __all__ = [
     "BuildingPlan",
     "BuildingTask",
     "DiTrai",
-    "GoiDan",
+    "DestTileRotator",
     "GoiMan",
     "ArmyTransferOrder",
     "LogisticsTask",

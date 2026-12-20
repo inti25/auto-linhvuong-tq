@@ -1,8 +1,8 @@
-"""Đồng Bộ Quân Giới: sao chép cấu hình Quân Giới & Trận hình từ một Võ tướng mẫu (ADR-0039).
+"""Đồng Bộ Quân Giới: sao chép cấu hình Quân Giới & Trận hình từ một Võ tướng mẫu (ADR-0041).
 
 Công cụ độc lập theo yêu cầu, không lưu vào Hồ Sơ và không gắn vào Thảo Phạt / Bình Man / Gọi Man.
 
-API Server 58:
+API Linh Vương:
 - Đọc:  Common.ashx?id=12 (lGeneralID, lCityID) -> infantry_equip / cavalry_equip / bowman_equip /
         mangonel / battle_array / ratio_* / withdraw_*.
 - Ghi quân giới: OPT.ashx?id=56 (lGeneralID, lInfantryEID1..3, lCavalryEID1..3, lBowmanEID1..3, lMangonelEID).
@@ -14,7 +14,8 @@ import threading
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
-from .gateway import GatewayClient
+from .gateway import GatewayClient, call_read_api
+from .i18n import translate_game_term
 from .roster import General, Roster
 
 SCOPE_INFANTRY = "infantry"
@@ -58,7 +59,15 @@ class ArmamentSnapshot:
     def label(self, scope: str) -> str:
         eids = self.eids(scope)
         main = eids[0]
-        return self.names.get(main, str(main)) if main else "-"
+        if not main:
+            return "-"
+        from .tasks.logistics import TRANSFER_WEAPONS_DATA
+
+        info = TRANSFER_WEAPONS_DATA.get(int(main))
+        if info:
+            return str(info[0])
+        raw_name = self.names.get(main, "")
+        return translate_game_term(raw_name) if raw_name else str(main)
 
     def eids(self, scope: str) -> tuple[int, ...]:
         if scope == SCOPE_MANGONEL:
@@ -116,7 +125,8 @@ def parse_armament(resp: Optional[dict]) -> Optional[ArmamentSnapshot]:
 
 
 def fetch_armament(gateway: GatewayClient, general_id: int, base_id: int) -> Optional[ArmamentSnapshot]:
-    resp = gateway.call(
+    resp = call_read_api(
+        gateway,
         "Common.ashx",
         12,
         {"lGeneralID": str(int(general_id)), "lCityID": str(int(base_id)), "_": ""},
@@ -128,16 +138,27 @@ def fetch_general_armament_state(
     gateway: GatewayClient, general_id: int, base_id: int
 ) -> tuple[Optional[ArmamentSnapshot], dict[str, int], int, int]:
     """Đọc Common.ashx?id=12: trả về (snapshot, {branch: troop_count}, owner_city_id, ret)."""
-    resp = gateway.call(
-        "Common.ashx",
-        12,
-        {"lGeneralID": str(int(general_id)), "lCityID": str(int(base_id)), "_": ""},
-    )
+    last_ret = -1
+    sleeper = getattr(gateway, "_sleep", None)
+    payload = {"lGeneralID": str(int(general_id)), "lCityID": str(int(base_id)), "_": ""}
+    resp = None
+    for attempt in range(3):
+        cur = gateway.call("Common.ashx", 12, payload)
+        if isinstance(cur, dict):
+            last_ret = _to_int(cur.get("ret"), -1)
+            if last_ret in (110, 73):
+                from .tasks.base import CaptchaRequired
+
+                raise CaptchaRequired()
+            if last_ret == 0:
+                resp = cur
+                break
+        else:
+            last_ret = -1
+        if attempt < 2 and callable(sleeper):
+            sleeper(0.3)
     if not isinstance(resp, dict):
-        return None, {}, 0, -1
-    ret = _to_int(resp.get("ret"), -1)
-    if ret != 0:
-        return None, {}, 0, ret
+        return None, {}, 0, last_ret
     snap = parse_armament(resp)
     counts = {
         SCOPE_INFANTRY: _to_int(resp["infantry_equip"][0]) if isinstance(resp.get("infantry_equip"), (list, tuple)) and resp["infantry_equip"] else 0,

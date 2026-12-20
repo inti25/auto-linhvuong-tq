@@ -1,4 +1,4 @@
-"""Phân hệ Phụ Trợ Nội Chính: Tài nguyên, Mở rương, DS Kiến trúc, Thám bảo & Lịch Hậu Cần."""
+"""Phân hệ Phụ Trợ Nội Chính (Giám sát tài nguyên, Mở rương, Đốc thúc, Thám bảo, Chuyển quân)."""
 
 import logging
 import queue
@@ -6,12 +6,13 @@ import re
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox as _default_messagebox
+from tkinter import messagebox as _default_messagebox, ttk
 from typing import Any, Callable, Optional
 
 from ..gateway import gateway_city_context
+from ..gui import set_app_icon
+from ..i18n import translate_game_term
 from ..market import (
-    BOX_OPTION_IDS,
     CityMarketCache,
     ResourceMonitorSettings,
     parse_sell_threshold_pct,
@@ -35,13 +36,13 @@ from ..tasks.logistics import (
     LogisticsTask as _DefaultLogisticsTask,
     get_transfer_weapon_name,
 )
-from .shared import BG, MUTED, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, MUTED, format_army_cells, resolve_dashboard_symbol
 
 logger = logging.getLogger("linhvuong.dashboard")
 
 
 class InternalAuxMixin:
-    """Quản lý giám sát tài nguyên, mở rương hàng loạt, DS kiến trúc, thám bảo và lệnh chuyển quân."""
+    """Quản lý Cột 3 Tab Nội Chính: ngưỡng tài nguyên/rương, phụ trợ, mở rương hàng loạt, chuyển quân."""
 
     def _collect_resource_profile_dict(self) -> dict:
         return {
@@ -59,7 +60,7 @@ class InternalAuxMixin:
             "resource_cities": sorted(list(self._selected_resource_cities)),
         }
 
-    def _apply_resource_profile_dict(self, res_cfg: dict) -> str:
+    def _apply_resource_profile_dict(self, res_cfg: dict) -> Optional[str]:
         if hasattr(self, "res_gold_thresh_var") and "gold_threshold" in res_cfg:
             self.res_gold_thresh_var.set(str(res_cfg["gold_threshold"]))
         if hasattr(self, "res_wood_pct_var") and "wood_pct" in res_cfg:
@@ -72,12 +73,13 @@ class InternalAuxMixin:
             self.res_food_pct_var.set(str(res_cfg["food_pct"]))
         if hasattr(self, "bld_open_box_var") and "auto_open_box" in res_cfg:
             self.bld_open_box_var.set(bool(res_cfg["auto_open_box"]))
-        if hasattr(self, "res_prefer_market_var") and "prefer_market_buy" in res_cfg:
-            self.res_prefer_market_var.set(bool(res_cfg["prefer_market_buy"]))
-        if hasattr(self, "res_auto_sell_var") and "auto_sell_resource" in res_cfg:
-            self.res_auto_sell_var.set(bool(res_cfg["auto_sell_resource"]))
-        if hasattr(self, "res_sell_pct_var") and "sell_threshold_pct" in res_cfg:
-            self.res_sell_pct_var.set(str(res_cfg["sell_threshold_pct"]))
+        if hasattr(self, "res_prefer_market_var"):
+            self.res_prefer_market_var.set(bool(res_cfg.get("prefer_market_buy", False)))
+        if hasattr(self, "res_auto_sell_var"):
+            self.res_auto_sell_var.set(bool(res_cfg.get("auto_sell_resource", False)))
+        if hasattr(self, "res_sell_pct_var"):
+            raw_sell = res_cfg.get("sell_threshold_pct", "90")
+            self.res_sell_pct_var.set(str(raw_sell) if raw_sell not in (None, "") else "90")
         if hasattr(self, "res_gold_box_combo") and "gold_box_idx" in res_cfg:
             try:
                 g_idx = int(res_cfg["gold_box_idx"])
@@ -113,6 +115,10 @@ class InternalAuxMixin:
     def _collect_logistics_profile_dict(self) -> dict:
         army_from_cid = self._resolve_combo_city_id(getattr(self, "army_xfer_from_combo", None), cities_only=True)
         army_to_cid = self._resolve_combo_city_id(getattr(self, "army_xfer_to_combo", None), cities_only=True)
+        if not army_from_cid:
+            army_from_cid = int(getattr(self, "_pending_army_xfer_from_city_id", 0) or 0)
+        if not army_to_cid:
+            army_to_cid = int(getattr(self, "_pending_army_xfer_to_city_id", 0) or 0)
         army_wid = self._parse_weapon_id_from_combo(getattr(self, "army_xfer_weapon_combo", None), default=406)
         return {
             "transfer_mode": (
@@ -131,24 +137,19 @@ class InternalAuxMixin:
             "amount": self.log_amount_var.get() if hasattr(self, "log_amount_var") else "1000",
             "auto_daily_reward": bool(self.aux_daily_reward_var.get()) if hasattr(self, "aux_daily_reward_var") else True,
             "auto_explore": bool(self.aux_explore_var.get()) if hasattr(self, "aux_explore_var") else False,
-            "explore_use_whip": (
-                bool(self.aux_explore_whip_var.get()) if hasattr(self, "aux_explore_whip_var") else False
-            ),
-            "explore_use_coin": (
-                bool(self.aux_explore_coin_var.get()) if hasattr(self, "aux_explore_coin_var") else False
-            ),
+            "explore_use_whip": bool(self.aux_explore_whip_var.get()) if hasattr(self, "aux_explore_whip_var") else False,
+            "explore_use_coin": bool(self.aux_explore_coin_var.get()) if hasattr(self, "aux_explore_coin_var") else False,
             "explore_turns": self.aux_explore_turns_var.get() if hasattr(self, "aux_explore_turns_var") else "1",
             "notify_general_visit": (
                 bool(self.aux_general_visit_var.get()) if hasattr(self, "aux_general_visit_var") else True
             ),
         }
 
-    def _apply_logistics_profile_dict(self, log_data: dict) -> str:
+    def _apply_logistics_profile_dict(self, log_data: dict) -> None:
         if hasattr(self, "log_transfer_mode_var") and "transfer_mode" in log_data:
-            mode = str(log_data.get("transfer_mode", "market"))
+            mode = str(log_data["transfer_mode"] or "market").strip().lower()
             self.log_transfer_mode_var.set(mode if mode in ("market", "army") else "market")
-            if hasattr(self, "_on_transfer_mode_changed"):
-                self._on_transfer_mode_changed()
+            self._on_transfer_mode_changed()
         if "transfer_orders" in log_data and isinstance(log_data["transfer_orders"], list):
             self._market_xfer_orders = []
             for o in log_data["transfer_orders"]:
@@ -164,10 +165,16 @@ class InternalAuxMixin:
             self._render_market_xfer_tree()
         if hasattr(self, "log_interval_var") and "transfer_interval" in log_data:
             self.log_interval_var.set(str(log_data["transfer_interval"]))
-        if hasattr(self, "army_xfer_from_combo") and "army_transfer_from_city_id" in log_data:
-            self._select_city_in_combo(self.army_xfer_from_combo, int(log_data["army_transfer_from_city_id"] or 0), cities_only=True)
-        if hasattr(self, "army_xfer_to_combo") and "army_transfer_to_city_id" in log_data:
-            self._select_city_in_combo(self.army_xfer_to_combo, int(log_data["army_transfer_to_city_id"] or 0), cities_only=True)
+        if "army_transfer_from_city_id" in log_data:
+            p_from = int(log_data["army_transfer_from_city_id"] or 0)
+            self._pending_army_xfer_from_city_id = p_from or None
+            if hasattr(self, "army_xfer_from_combo"):
+                self._select_city_in_combo(self.army_xfer_from_combo, p_from, cities_only=True)
+        if "army_transfer_to_city_id" in log_data:
+            p_to = int(log_data["army_transfer_to_city_id"] or 0)
+            self._pending_army_xfer_to_city_id = p_to or None
+            if hasattr(self, "army_xfer_to_combo"):
+                self._select_city_in_combo(self.army_xfer_to_combo, p_to, cities_only=True)
         if hasattr(self, "army_xfer_weapon_combo") and "army_transfer_weapon_id" in log_data:
             self._select_weapon_in_combo(self.army_xfer_weapon_combo, int(log_data["army_transfer_weapon_id"] or 406))
         if "army_transfer_general_ids" in log_data and isinstance(log_data["army_transfer_general_ids"], list):
@@ -210,11 +217,433 @@ class InternalAuxMixin:
             self.aux_explore_turns_var.set(str(log_data["explore_turns"]))
         if hasattr(self, "aux_general_visit_var") and "notify_general_visit" in log_data:
             self.aux_general_visit_var.set(bool(log_data["notify_general_visit"]))
+        if hasattr(self, "_update_explore_turns_visibility"):
+            self._update_explore_turns_visibility()
+
+    def _build_internal_col3(self, body):
+        col3 = tk.Frame(body, bg=BG)
+        col3.grid(row=0, column=2, sticky="nsew", padx=(4, 0))
+
+        # 1. Thiết lập ngưỡng tài nguyên và rương
+        f_res_thresh = ttk.LabelFrame(col3, text="Thiết lập ngưỡng tài nguyên và rương", style="Card.TLabelframe")
+        f_res_thresh.pack(fill="x", padx=2, pady=(0, 4))
+
+        tk.Checkbutton(
+            f_res_thresh,
+            text="Mở khi thiếu lúc xây dựng",
+            variable=self.bld_open_box_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor="w", padx=6, pady=(2, 2))
+
+        r_v = tk.Frame(f_res_thresh, bg=BG)
+        r_v.pack(fill="x", padx=6, pady=1)
+        tk.Label(r_v, text="Vàng:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_v, textvariable=self.res_gold_thresh_var, width=12).pack(side="left", padx=4)
+
+        r_tn1 = tk.Frame(f_res_thresh, bg=BG)
+        r_tn1.pack(fill="x", padx=6, pady=1)
+        tk.Label(r_tn1, text="Gỗ (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_tn1, textvariable=self.res_wood_pct_var, width=4).pack(side="left", padx=(2, 10))
+        tk.Label(r_tn1, text="Sắt (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_tn1, textvariable=self.res_iron_pct_var, width=4).pack(side="left", padx=2)
+
+        r_tn2 = tk.Frame(f_res_thresh, bg=BG)
+        r_tn2.pack(fill="x", padx=6, pady=1)
+        tk.Label(r_tn2, text="Đá (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_tn2, textvariable=self.res_stone_pct_var, width=4).pack(side="left", padx=(2, 10))
+        tk.Label(r_tn2, text="Thực (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_tn2, textvariable=self.res_food_pct_var, width=4).pack(side="left", padx=2)
+
+        box_options = [
+            "1: 民生之囊 - Dân Sinh Bảo Nang",
+            "6: 民生之幡 - Dân Sinh Bảo Phiên",
+            "11: 民生之匣 - Dân Sinh Bảo Hạp",
+            "16: 民生之椟 - Dân Sinh Bảo Độc",
+            "24: 民生之鼎 - Dân Sinh Bảo Đỉnh",
+            "35: 白金资源礼盒 - Bạch Kim Tài Nguyên Lễ Hộp",
+        ]
+
+        r_box1 = tk.Frame(f_res_thresh, bg=BG)
+        r_box1.pack(fill="x", padx=6, pady=2)
+        tk.Label(r_box1, text="Rương Vàng:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.res_gold_box_combo = ttk.Combobox(r_box1, state="readonly", width=32, values=box_options)
+        self.res_gold_box_combo.set(box_options[2])
+        self.res_gold_box_combo.pack(side="left", fill="x", expand=True, padx=4)
+
+        r_box2 = tk.Frame(f_res_thresh, bg=BG)
+        r_box2.pack(fill="x", padx=6, pady=2)
+        tk.Label(r_box2, text="Rương TN:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.res_tn_box_combo = ttk.Combobox(r_box2, state="readonly", width=32, values=box_options)
+        self.res_tn_box_combo.set(box_options[4])
+        self.res_tn_box_combo.pack(side="left", fill="x", expand=True, padx=4)
+        self.bld_box_combo = self.res_tn_box_combo
+
+        tk.Checkbutton(
+            f_res_thresh,
+            text="Ưu tiên mua ở chợ (Thành có Chợ)",
+            variable=self.res_prefer_market_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=6, pady=(2, 1))
+
+        r_sell = tk.Frame(f_res_thresh, bg=BG)
+        r_sell.pack(fill="x", padx=6, pady=(1, 2))
+        tk.Checkbutton(
+            r_sell,
+            text="Bán tài nguyên nếu quá",
+            variable=self.res_auto_sell_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(side="left")
+        ttk.Entry(r_sell, textvariable=self.res_sell_pct_var, width=4).pack(side="left", padx=(4, 2))
+        tk.Label(r_sell, text="%", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+
+        ttk.Button(f_res_thresh, text="Áp Dụng Thiết Lập", style="Success.TButton", command=self._apply_resource_settings).pack(pady=4)
+
+        # 2. Chức năng phụ trợ
+        f_aux = ttk.LabelFrame(col3, text="Chức năng phụ trợ", style="Card.TLabelframe")
+        f_aux.pack(fill="x", padx=2, pady=4)
+
+        r_aux1 = tk.Frame(f_aux, bg=BG)
+        r_aux1.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(r_aux1, text="Thưởng hàng ngày", variable=self.aux_daily_reward_var, bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, font=("Segoe UI", 9)).pack(side="left", padx=2)
+        tk.Checkbutton(r_aux1, text="Tự an ủi", variable=self.aux_comfort_var, bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, font=("Segoe UI", 9)).pack(side="left", padx=2)
+
+        r_aux2 = tk.Frame(f_aux, bg=BG)
+        r_aux2.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(r_aux2, text="DS kiến trúc", variable=self.aux_boost_var, bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, font=("Segoe UI", 9)).pack(side="left", padx=2)
+        self.aux_boost_time_lbl = tk.Label(r_aux2, text="(Còn: --)", bg=BG, fg="#4ade80", font=("Segoe UI", 8, "bold"))
+        self.aux_boost_time_lbl.pack(side="left", padx=2)
+
+        r_aux3 = tk.Frame(f_aux, bg=BG)
+        r_aux3.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(r_aux3, text="Cống quận", variable=self.aux_tribute_var, bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, font=("Segoe UI", 9)).pack(side="left", padx=2)
+        self.aux_tribute_bld_combo = ttk.Combobox(r_aux3, state="readonly", width=16, values=["官府 (Quan Phủ)", "城墙 (Tường Thành)"])
+        self.aux_tribute_bld_combo.set("官府 (Quan Phủ)")
+        self.aux_tribute_bld_combo.pack(side="left", padx=4)
+
+        r_aux3b = tk.Frame(f_aux, bg=BG)
+        r_aux3b.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(
+            r_aux3b,
+            text="Đào tạo tướng",
+            variable=self.aux_training_var,
+            command=self._on_aux_training_toggled,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(side="left", padx=2)
+        self.aux_training_time_lbl = tk.Label(r_aux3b, text="(Tắt)", bg=BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"))
+        self.aux_training_time_lbl.pack(side="left", padx=2)
+        ttk.Button(r_aux3b, text="Chọn tướng", command=self._open_training_dialog).pack(side="right", padx=2)
+
+        r_aux_visit = tk.Frame(f_aux, bg=BG)
+        r_aux_visit.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(
+            r_aux_visit,
+            text="Báo danh tướng viếng thăm",
+            variable=self.aux_general_visit_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            activeforeground=FG,
+            font=("Segoe UI", 9),
+            command=lambda: self._check_and_notify_general_visit(async_check=True)
+            if hasattr(self, "_check_and_notify_general_visit")
+            else None,
+        ).pack(side="left", padx=2)
+        self.aux_visit_lbl = tk.Label(
+            r_aux_visit,
+            text="Không có khách viếng thăm",
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 8),
+        )
+        self.aux_visit_lbl.pack(side="left", padx=4)
+
+        r_aux4 = tk.Frame(f_aux, bg=BG)
+        r_aux4.pack(fill="x", padx=4, pady=2)
+        tk.Checkbutton(
+            r_aux4,
+            text="Thám bảo",
+            variable=self.aux_explore_var,
+            command=self._on_aux_explore_toggled,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(side="left", padx=2)
+        self.aux_explore_time_lbl = tk.Label(
+            r_aux4,
+            text="(Còn: --)",
+            bg=BG,
+            fg="#4ade80",
+            font=("Segoe UI", 8, "bold"),
+        )
+        self.aux_explore_time_lbl.pack(side="left", padx=2)
+
+        r_aux5 = tk.Frame(f_aux, bg=BG)
+        r_aux5.pack(fill="x", padx=4, pady=2)
+        self.aux_explore_whip_cb = tk.Checkbutton(
+            r_aux5,
+            text="Dùng Roi",
+            variable=self.aux_explore_whip_var,
+            command=lambda: self._on_explore_clear_mode_changed("whip"),
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        )
+        self.aux_explore_whip_cb.pack(side="left", padx=2)
+        self.aux_explore_coin_cb = tk.Checkbutton(
+            r_aux5,
+            text="Dùng Coin",
+            variable=self.aux_explore_coin_var,
+            command=lambda: self._on_explore_clear_mode_changed("coin"),
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        )
+        self.aux_explore_coin_cb.pack(side="left", padx=2)
+        self.aux_explore_turns_frame = tk.Frame(r_aux5, bg=BG)
+        tk.Label(
+            self.aux_explore_turns_frame,
+            text="Số lượt:",
+            bg=BG,
+            fg=FG,
+            font=("Segoe UI", 9),
+        ).pack(side="left", padx=(4, 2))
+        self.aux_explore_turns_entry = ttk.Entry(
+            self.aux_explore_turns_frame,
+            textvariable=self.aux_explore_turns_var,
+            width=4,
+        )
+        self.aux_explore_turns_entry.pack(side="left")
         self._update_explore_turns_visibility()
-        return "Hậu Cần"
+
+        # 2b. Mở Rương Hàng Loạt
+        f_chest = ttk.LabelFrame(col3, text="📦 Mở Rương Hàng Loạt", style="Card.TLabelframe")
+        f_chest.pack(fill="x", padx=2, pady=4)
+
+        r_c1 = tk.Frame(f_chest, bg=BG)
+        r_c1.pack(fill="x", padx=4, pady=2)
+        tk.Label(r_c1, text="Loại:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        chest_names = list(CHEST_MAPPING.keys())
+        self.chest_type_combo = ttk.Combobox(r_c1, state="readonly", width=30, values=chest_names)
+        if chest_names:
+            self.chest_type_combo.current(0)
+        self.chest_type_combo.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.chest_type_combo.bind("<<ComboboxSelected>>", self._on_chest_type_selected)
+
+        r_c2 = tk.Frame(f_chest, bg=BG)
+        r_c2.pack(fill="x", padx=4, pady=2)
+        tk.Label(r_c2, text="Thành:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.chest_city_combo = ttk.Combobox(r_c2, state="readonly", width=13)
+        self.chest_city_combo.pack(side="left", fill="x", expand=True, padx=(4, 6))
+        tk.Label(r_c2, text="Số lượt:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.chest_times_var = tk.StringVar(value="1")
+        self.chest_times_entry = ttk.Entry(r_c2, textvariable=self.chest_times_var, width=5)
+        self.chest_times_entry.pack(side="left", padx=(4, 0))
+
+        r_c3 = tk.Frame(f_chest, bg=BG)
+        r_c3.pack(fill="x", padx=4, pady=2)
+        self.chest_start_btn = ttk.Button(
+            r_c3, text="📦 Mở Rương", style="Success.TButton", command=self._start_open_chest_batch
+        )
+        self.chest_start_btn.pack(side="left", padx=(0, 3))
+        self.chest_stop_btn = ttk.Button(
+            r_c3, text="⏹ Dừng", style="Danger.TButton", state="disabled", command=self._stop_open_chest_batch
+        )
+        self.chest_stop_btn.pack(side="left", padx=(0, 6))
+        self.chest_progress_lbl = tk.Label(
+            r_c3, text="Tiến độ: 0% (0/0)", bg=BG, fg=MUTED, font=("Segoe UI", 8)
+        )
+        self.chest_progress_lbl.pack(side="right", padx=(2, 0))
+
+        self.chest_progress_bar = ttk.Progressbar(
+            f_chest, orient="horizontal", mode="determinate", maximum=100
+        )
+        self.chest_progress_bar.pack(fill="x", padx=4, pady=(0, 4))
+
+        # 3. Chuyển Quân Giới (2 chế độ: Bằng Chợ / Bằng Quân đội)
+        f_logis = ttk.LabelFrame(col3, text="Chuyển Quân Giới", style="Card.TLabelframe")
+        f_logis.pack(fill="both", expand=True, padx=2, pady=4)
+
+        mode_row = tk.Frame(f_logis, bg=BG)
+        mode_row.pack(fill="x", padx=4, pady=(2, 4))
+        tk.Radiobutton(
+            mode_row,
+            text="🏪 Bằng Chợ",
+            variable=self.log_transfer_mode_var,
+            value="market",
+            command=self._on_transfer_mode_changed,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="left", padx=(0, 8))
+        tk.Radiobutton(
+            mode_row,
+            text="🐎 Bằng Quân đội",
+            variable=self.log_transfer_mode_var,
+            value="army",
+            command=self._on_transfer_mode_changed,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="left")
+
+        weapon_choices = [f"{wid}: {wname}" for wid, (wname, _) in sorted(TRANSFER_WEAPONS_DATA.items())]
+        army_weapon_choices = [f"{wid}: {wname}" for wid, (wname, _) in sorted(TRANSFER_WEAPONS_DATA.items()) if wid < 500]
+
+        # 3a. Khung chế độ Bằng Chợ
+        self.log_market_frame = tk.Frame(f_logis, bg=BG)
+
+        r_l1 = tk.Frame(self.log_market_frame, bg=BG)
+        r_l1.pack(fill="x", padx=4, pady=1)
+        tk.Label(r_l1, text="Từ", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.log_from_city_combo = ttk.Combobox(r_l1, state="readonly", width=10)
+        self.log_from_city_combo.pack(side="left", padx=2)
+        tk.Label(r_l1, text="Đến", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.log_to_city_combo = ttk.Combobox(r_l1, state="readonly", width=10)
+        self.log_to_city_combo.pack(side="left", padx=2)
+        ttk.Button(r_l1, text="🔄", width=3, command=self._refresh_market_weapon_stock).pack(side="left", padx=2)
+
+        r_l2 = tk.Frame(self.log_market_frame, bg=BG)
+        r_l2.pack(fill="x", padx=4, pady=1)
+        tk.Label(r_l2, text="QG", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.log_army_combo = ttk.Combobox(r_l2, state="readonly", width=18, values=weapon_choices)
+        self._select_weapon_in_combo(self.log_army_combo, 108)
+        self.log_army_combo.pack(side="left", fill="x", expand=True, padx=2)
+        tk.Label(r_l2, text="SL", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_l2, textvariable=self.log_amount_var, width=6).pack(side="left", padx=2)
+
+        r_l3 = tk.Frame(self.log_market_frame, bg=BG)
+        r_l3.pack(fill="x", padx=4, pady=1)
+        tk.Label(r_l3, text="Lặp lại", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        ttk.Entry(r_l3, textvariable=self.log_interval_var, width=4).pack(side="left", padx=2)
+        tk.Label(r_l3, text="giây", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=2)
+        self.log_market_status_lbl = tk.Label(r_l3, textvariable=self.log_market_status_var, bg=BG, fg=MUTED, font=("Segoe UI", 8))
+        self.log_market_status_lbl.pack(side="right", padx=2)
+
+        r_l_btn = tk.Frame(self.log_market_frame, bg=BG)
+        r_l_btn.pack(fill="x", padx=4, pady=2)
+        ttk.Button(r_l_btn, text="Add", style="Success.TButton", command=self._add_army_transfer_order).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(r_l_btn, text="Xóa", style="Danger.TButton", command=self._delete_army_transfer_order).pack(side="left", expand=True, fill="x", padx=1)
+        self.log_market_loop_btn = ttk.Button(
+            r_l_btn, text="▶️ Chạy lặp", style="Success.TButton", command=self._toggle_market_transfer_loop
+        )
+        self.log_market_loop_btn.pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(r_l_btn, text="🚚 Ngay", style="Action.TButton", command=self._do_market_transfer_now).pack(side="left", expand=True, fill="x", padx=1)
+
+        self.log_transfers_tree = ttk.Treeview(
+            self.log_market_frame,
+            columns=("route", "amount", "army"),
+            show="headings",
+            selectmode="browse",
+            height=3,
+        )
+        self.log_transfers_tree.heading("route", text="Từ – Đến")
+        self.log_transfers_tree.heading("amount", text="SL")
+        self.log_transfers_tree.heading("army", text="Quân giới")
+        self.log_transfers_tree.column("route", width=110)
+        self.log_transfers_tree.column("amount", width=45, anchor="center")
+        self.log_transfers_tree.column("army", width=95, anchor="center")
+        self.log_transfers_tree.pack(fill="both", expand=True, padx=4, pady=2)
+
+        # 3b. Khung chế độ Bằng Quân đội
+        self.log_army_frame = tk.Frame(f_logis, bg=BG)
+
+        r_a1 = tk.Frame(self.log_army_frame, bg=BG)
+        r_a1.pack(fill="x", padx=4, pady=1)
+        tk.Label(r_a1, text="Kho", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.army_xfer_from_combo = ttk.Combobox(r_a1, state="readonly", width=10)
+        self.army_xfer_from_combo.pack(side="left", padx=2)
+        tk.Label(r_a1, text="Nhận", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.army_xfer_to_combo = ttk.Combobox(r_a1, state="readonly", width=10)
+        self.army_xfer_to_combo.pack(side="left", padx=2)
+        ttk.Button(r_a1, text="🔄", width=3, command=self._refresh_army_weapon_stock).pack(side="left", padx=2)
+
+        r_a2 = tk.Frame(self.log_army_frame, bg=BG)
+        r_a2.pack(fill="x", padx=4, pady=1)
+        tk.Label(r_a2, text="QG", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.army_xfer_weapon_combo = ttk.Combobox(r_a2, state="readonly", width=20, values=army_weapon_choices)
+        self._select_weapon_in_combo(self.army_xfer_weapon_combo, 406)
+        self.army_xfer_weapon_combo.pack(side="left", fill="x", expand=True, padx=2)
+        tk.Checkbutton(
+            r_a2,
+            text="Lặp",
+            variable=self.army_xfer_loop_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 8),
+        ).pack(side="left")
+
+        self.army_xfer_gen_tree = ttk.Treeview(
+            self.log_army_frame,
+            columns=("chk", "city", "troops"),
+            show="tree headings",
+            selectmode="browse",
+            height=3,
+        )
+        self.army_xfer_gen_tree.heading("#0", text="Võ tướng")
+        self.army_xfer_gen_tree.heading("chk", text="✓")
+        self.army_xfer_gen_tree.heading("city", text="Thành")
+        self.army_xfer_gen_tree.heading("troops", text="Quân")
+        self.army_xfer_gen_tree.column("#0", width=90)
+        self.army_xfer_gen_tree.column("chk", width=26, anchor="center")
+        self.army_xfer_gen_tree.column("city", width=65, anchor="center")
+        self.army_xfer_gen_tree.column("troops", width=55, anchor="e")
+        self.army_xfer_gen_tree.pack(fill="both", expand=True, padx=4, pady=2)
+        self.army_xfer_gen_tree.bind("<ButtonRelease-1>", self._on_army_xfer_gen_click)
+
+        r_a3 = tk.Frame(self.log_army_frame, bg=BG)
+        r_a3.pack(fill="x", padx=4, pady=2)
+        self.army_xfer_start_btn = ttk.Button(
+            r_a3, text="▶️ Bắt đầu", style="Success.TButton", command=self._toggle_army_transfer
+        )
+        self.army_xfer_start_btn.pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(r_a3, text="🐎 1 Chuyến", style="Action.TButton", command=self._do_army_transfer_once).pack(
+            side="left", expand=True, fill="x", padx=1
+        )
+        self.army_xfer_status_lbl = tk.Label(
+            self.log_army_frame, textvariable=self.army_xfer_status_var, bg=BG, fg=MUTED, font=("Segoe UI", 8), anchor="w"
+        )
+        self.army_xfer_status_lbl.pack(fill="x", padx=4, pady=(0, 2))
+
+        self._on_transfer_mode_changed()
+
+        # 4. Hàng nút chân trang Cột 3
+        footer = tk.Frame(col3, bg=BG)
+        footer.pack(fill="x", padx=2, pady=(4, 0))
+        ttk.Button(footer, text="Re-Login", style="Action.TButton", command=self._do_relogin).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(footer, text="💾 Lưu", style="Success.TButton", command=self._save_unified_profile_dialog).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(footer, text="📂 Load", style="Action.TButton", command=self._load_unified_profile_dialog).pack(side="left", expand=True, fill="x", padx=2)
 
     def _apply_resource_settings(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         gold_th = self.res_gold_thresh_var.get()
         w_pct = self.res_wood_pct_var.get()
         i_pct = self.res_iron_pct_var.get()
@@ -224,22 +653,25 @@ class InternalAuxMixin:
         tn_box = self.res_tn_box_combo.get() if hasattr(self, "res_tn_box_combo") else ""
         prefer_mkt = bool(self.res_prefer_market_var.get()) if hasattr(self, "res_prefer_market_var") else False
         auto_sell = bool(self.res_auto_sell_var.get()) if hasattr(self, "res_auto_sell_var") else False
-        sell_pct = parse_sell_threshold_pct(
+        sell_pct_val = parse_sell_threshold_pct(
             self.res_sell_pct_var.get() if hasattr(self, "res_sell_pct_var") else "90"
         )
-        sell_txt = f"{sell_pct:g}%" if auto_sell else "Tắt"
+        if hasattr(self, "res_sell_pct_var"):
+            self.res_sell_pct_var.set(f"{sell_pct_val:g}")
         self._append_bld_log(
             f"✅ Áp dụng thiết lập tài nguyên: Vàng<{gold_th}, TN G/S/Đ/T<{w_pct}%/{i_pct}%/{s_pct}%/{f_pct}%, "
-            f"Rương: {g_box.split(':')[0]} / {tn_box.split(':')[0]}, Chợ: {'Ưu tiên' if prefer_mkt else 'Tắt'}, Bán>{sell_txt}"
+            f"Rương: {g_box.split(':')[0]} / {tn_box.split(':')[0]}, "
+            f"Ưu tiên mua Chợ={'Bật' if prefer_mkt else 'Tắt'}, "
+            f"Bán quá {sell_pct_val:g}%={'Bật' if auto_sell else 'Tắt'}"
         )
         try:
             self._save_unified_profile()
         except Exception:
             pass
-        messagebox.showinfo("Thành công", "Đã lưu và áp dụng thiết lập ngưỡng tài nguyên, rương & Chợ!")
+        msgbox.showinfo("Thành công", "Đã lưu và áp dụng thiết lập ngưỡng tài nguyên & rương!")
 
     def _toggle_resource_monitor(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         if not self._res_monitor_running:
             valid_base_ids = (
                 {b.id for b in self.roster.bases} if (self.roster and self.roster.bases) else None
@@ -259,7 +691,7 @@ class InternalAuxMixin:
                         except ValueError:
                             pass
             if not target_cids:
-                messagebox.showwarning("Cảnh báo", "Vui lòng tích chọn cột 'Tài nguyên' cho ít nhất 1 thành!")
+                msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn cột 'Tài nguyên' cho ít nhất 1 thành!")
                 return
 
             self._res_monitor_running = True
@@ -272,98 +704,24 @@ class InternalAuxMixin:
             self.res_monitor_btn.configure(text="Tài Nguyên", style="Danger.TButton")
             self._append_bld_log("⏹️ Đã dừng giám sát tài nguyên.")
 
-    def _check_resource_thresholds_for_city(
-        self,
-        cid: int,
-        *,
-        market_cache: Optional[CityMarketCache] = None,
-        warned_conflicts: Optional[set[tuple[int, str]]] = None,
-    ) -> None:
-        """Kiểm tra ngưỡng Vàng/Khoáng sản và tự động giao dịch Chợ / mở rương cho một Thành."""
-        cname = f"Thành {cid}"
-        if self.roster:
-            b = self.roster.base_by_id(cid)
-            if b:
-                cname = b.name
+    def _run_resource_monitor_loop(self):
+        market_cache = CityMarketCache()
+        warned_conflicts: set[tuple[int, str]] = set()
 
-        try:
-            gold_th = int(self.res_gold_thresh_var.get().replace(",", "").replace(".", "").strip())
-        except ValueError:
-            gold_th = 100000000
-
-        def _parse_buy_pct(var_attr: str) -> float:
+        def _parse_pct_val(raw_val: str) -> float:
             try:
-                return max(0.0, float(getattr(self, var_attr).get()))
-            except (AttributeError, ValueError, TypeError):
+                return max(0.0, float(str(raw_val).replace(",", ".").strip()))
+            except (ValueError, TypeError):
                 return 70.0
 
-        def _parse_box_id(combo_attr: str, default_id: int) -> int:
-            combo = getattr(self, combo_attr, None)
-            if combo is None:
-                return default_id
-            box_str = combo.get()
+        def _parse_box_id(combo: Any, default_id: int) -> int:
+            box_str = combo.get() if combo is not None else str(default_id)
             try:
                 return int(str(box_str).split(":")[0].strip())
             except (ValueError, IndexError):
                 return default_id
 
-        settings = ResourceMonitorSettings(
-            gold_threshold=max(0, gold_th),
-            buy_pcts={
-                "wood": _parse_buy_pct("res_wood_pct_var"),
-                "iron": _parse_buy_pct("res_iron_pct_var"),
-                "stone": _parse_buy_pct("res_stone_pct_var"),
-                "food": _parse_buy_pct("res_food_pct_var"),
-            },
-            gold_box_id=_parse_box_id("res_gold_box_combo", BOX_OPTION_IDS[2]),
-            tn_box_id=_parse_box_id("res_tn_box_combo", BOX_OPTION_IDS[4]),
-            prefer_market_buy=bool(self.res_prefer_market_var.get()) if hasattr(self, "res_prefer_market_var") else False,
-            auto_sell_resource=bool(self.res_auto_sell_var.get()) if hasattr(self, "res_auto_sell_var") else False,
-            sell_threshold_pct=parse_sell_threshold_pct(
-                self.res_sell_pct_var.get() if hasattr(self, "res_sell_pct_var") else "90"
-            ),
-        )
-        cache = market_cache or CityMarketCache()
-
-        def _notify(msg: str) -> None:
-            logger.info(msg)
-            try:
-                self.after(0, self._append_bld_log, msg)
-            except (RuntimeError, tk.TclError):
-                pass
-            except Exception:
-                pass
-
-        try:
-            summary = process_city_resource_cycle(
-                self.gateway,
-                cid,
-                cname,
-                settings,
-                cache,
-                notify=_notify,
-                warned_conflicts=warned_conflicts,
-            )
-        except CaptchaRequired:
-            self._res_monitor_running = False
-            try:
-                self.after(0, self._append_bld_log, f"⚠️ [{cname}] Server yêu cầu Captcha khi kiểm tra/giao dịch Chợ!")
-            except (RuntimeError, tk.TclError):
-                pass
-            return
-
-        if summary.get("city_missing"):
-            logger.warning(f"[{cname}] (cid={cid}) không còn tồn tại trên máy chủ (mã 4); bỏ qua và đồng bộ lại danh sách căn cứ.")
-            try:
-                self.after(0, self._append_bld_log, f"⚠️ [{cname}] Không còn tồn tại trên máy chủ (mã 4); đang đồng bộ lại...")
-                self.after(0, self.reload)
-            except Exception:
-                pass
-
-    def _run_resource_monitor_loop(self):
-        market_cache = CityMarketCache()
-        warned_conflicts: set[tuple[int, str]] = set()
-        while self._res_monitor_running:
+        while self._res_monitor_running and not getattr(self, "_destroyed", False):
             valid_base_ids = (
                 {b.id for b in self.roster.bases} if (self.roster and self.roster.bases) else None
             )
@@ -375,15 +733,66 @@ class InternalAuxMixin:
                 if valid_base_ids is None or self._current_bld_city_id in valid_base_ids:
                     target_cids = [self._current_bld_city_id]
 
+            try:
+                try:
+                    gold_th = int(self.res_gold_thresh_var.get().replace(",", "").replace(".", "").strip())
+                except (ValueError, AttributeError):
+                    gold_th = 100000000
+
+                settings = ResourceMonitorSettings(
+                    gold_threshold=gold_th,
+                    buy_pcts={
+                        "wood": _parse_pct_val(self.res_wood_pct_var.get()),
+                        "iron": _parse_pct_val(self.res_iron_pct_var.get()),
+                        "stone": _parse_pct_val(self.res_stone_pct_var.get()),
+                        "food": _parse_pct_val(self.res_food_pct_var.get()),
+                    },
+                    gold_box_id=_parse_box_id(getattr(self, "res_gold_box_combo", None), 11),
+                    tn_box_id=_parse_box_id(getattr(self, "res_tn_box_combo", None), 24),
+                    prefer_market_buy=bool(self.res_prefer_market_var.get()) if hasattr(self, "res_prefer_market_var") else False,
+                    auto_sell_resource=bool(self.res_auto_sell_var.get()) if hasattr(self, "res_auto_sell_var") else False,
+                    sell_threshold_pct=parse_sell_threshold_pct(
+                        self.res_sell_pct_var.get() if hasattr(self, "res_sell_pct_var") else "90"
+                    ),
+                )
+            except (RuntimeError, tk.TclError):
+                break
+
             for cid in target_cids:
                 if not self._res_monitor_running:
                     break
                 try:
-                    self._check_resource_thresholds_for_city(
+                    cname = f"Thành {cid}"
+                    if self.roster:
+                        b = self.roster.base_by_id(cid)
+                        if b:
+                            cname = b.name
+
+                    res = process_city_resource_cycle(
+                        self.gateway,
                         cid,
-                        market_cache=market_cache,
+                        cname,
+                        settings,
+                        market_cache,
+                        notify=lambda m: self.after(0, self._append_bld_log, m),
                         warned_conflicts=warned_conflicts,
                     )
+                    if res.get("city_missing"):
+                        try:
+                            self.after(0, self._append_bld_log, f"⚠️ [{cname}] Không còn tồn tại trên máy chủ (mã 4); đang đồng bộ lại...")
+                            self.after(0, self.reload)
+                        except Exception:
+                            pass
+                        continue
+
+                except CaptchaRequired:
+                    self._res_monitor_running = False
+                    try:
+                        self.after(0, self._append_bld_log, "⚠️ Giám sát tài nguyên tạm dừng: Máy chủ yêu cầu giải Captcha (mã 110).")
+                        self.after(0, lambda: self.res_monitor_btn.configure(text="Tài Nguyên", style="Danger.TButton"))
+                    except Exception:
+                        pass
+                    return
                 except (RuntimeError, tk.TclError):
                     break
                 except Exception as e:
@@ -462,16 +871,16 @@ class InternalAuxMixin:
 
     def _start_open_chest_batch(self):
         """Khởi chạy tác vụ Mở Rương Hàng Loạt bằng đa luồng."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         if getattr(self, "_chest_running", False):
             return
         if self.gateway is None:
-            messagebox.showwarning("Cảnh báo", "Chưa kết nối tài khoản game!")
+            msgbox.showwarning("Cảnh báo", "Chưa kết nối tài khoản game!")
             return
 
         chest_name = self.chest_type_combo.get().strip() if hasattr(self, "chest_type_combo") else ""
         if chest_name not in CHEST_MAPPING:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn loại rương hợp lệ!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn loại rương hợp lệ!")
             return
 
         times_raw = self.chest_times_var.get().strip() if hasattr(self, "chest_times_var") else ""
@@ -480,11 +889,11 @@ class InternalAuxMixin:
             if times <= 0:
                 raise ValueError
         except (ValueError, TypeError):
-            messagebox.showerror("Lỗi", "Số lượt mở rương phải là số nguyên dương!")
+            msgbox.showerror("Lỗi", "Số lượt mở rương phải là số nguyên dương!")
             return
 
         if times > 5000:
-            if not messagebox.askyesno(
+            if not msgbox.askyesno(
                 "Xác nhận",
                 f"Bạn sắp mở {times} rương. Số lượng lớn có thể mất nhiều thời gian.\nBạn có muốn tiếp tục?",
             ):
@@ -494,7 +903,7 @@ class InternalAuxMixin:
         if needs_switch:
             city_id, city_name = self._get_selected_chest_city()
             if city_id is None or city_id <= 0:
-                messagebox.showwarning(
+                msgbox.showwarning(
                     "Cảnh báo",
                     "Vui lòng chọn một Thành hợp lệ (không phải Doanh trại) để mở loại rương này!",
                 )
@@ -684,7 +1093,7 @@ class InternalAuxMixin:
 
     def _check_and_update_boost_status(self, async_check: bool = True):
         """Kiểm tra thời gian còn lại của DS kiến trúc (xây 3 công trình) và tự kích hoạt nếu hết hạn."""
-        BuildingTask = resolve_dashboard_symbol("BuildingTask", _DefaultBuildingTask)
+        building_task_cls = resolve_dashboard_symbol("BuildingTask", _DefaultBuildingTask)
 
         def run_check():
             if not self.gateway:
@@ -692,6 +1101,8 @@ class InternalAuxMixin:
             try:
                 city_id = getattr(self, "_current_bld_city_id", 0) or 0
                 resp = self.gateway.page_building(city_id) or {}
+                if not isinstance(resp, dict) or resp.get("ret", -1) != 0:
+                    return
                 remaining = parse_boost_remaining_time(resp, city_id)
                 self._update_boost_countdown_ui(remaining)
 
@@ -700,11 +1111,11 @@ class InternalAuxMixin:
                         now_ts = time.time()
                         last_act = max(
                             getattr(self, "_last_boost_act_time", 0),
-                            getattr(BuildingTask, "_last_boost_act_time", 0),
+                            getattr(building_task_cls, "_last_boost_act_time", 0),
                         )
                         if now_ts - last_act > 60:
                             self._last_boost_act_time = now_ts
-                            BuildingTask._last_boost_act_time = now_ts
+                            building_task_cls._last_boost_act_time = now_ts
                             msg = "⚡ DS kiến trúc đã hết hạn. Đang tự kích hoạt lại (3 vị trí thi công)..."
                             if threading.current_thread() is threading.main_thread():
                                 self._append_bld_log(msg)
@@ -713,14 +1124,11 @@ class InternalAuxMixin:
                                     self.after(0, self._append_bld_log, msg)
                                 except RuntimeError:
                                     pass
-                            act_resp = (
-                                self.gateway.call(
-                                    "OPT.ashx",
-                                    69,
-                                    {"type": "3", "param1": "0", "param2": "0", "paytype": "2", "_": ""},
-                                )
-                                or {}
-                            )
+                            act_resp = self.gateway.call(
+                                "OPT.ashx",
+                                69,
+                                {"type": "3", "param1": "0", "param2": "0", "paytype": "2", "_": ""},
+                            ) or {}
                             ret = act_resp.get("ret", 0)
                             if ret == 0:
                                 ok_msg = "✅ Kích hoạt thành công DS kiến trúc (3 vị trí thi công)!"
@@ -751,7 +1159,6 @@ class InternalAuxMixin:
             return t
         else:
             run_check()
-            return None
 
     def _update_explore_turns_visibility(self):
         """Ẩn/hiện ô nhập số lượt Thám bảo tùy theo checkbox Dùng Roi / Dùng Coin."""
@@ -771,16 +1178,12 @@ class InternalAuxMixin:
         elif source == "coin" and self.aux_explore_coin_var.get():
             self.aux_explore_whip_var.set(False)
         self._update_explore_turns_visibility()
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
         if self.aux_explore_var.get() and (self.aux_explore_whip_var.get() or self.aux_explore_coin_var.get()):
             self._check_and_run_explore(async_check=True)
 
     def _on_aux_explore_toggled(self):
         """Kích hoạt hoặc dừng kiểm tra/chạy Thám bảo khi bật tắt checkbox."""
         self._explore_stop_requested = not bool(self.aux_explore_var.get())
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
         self._check_and_run_explore(async_check=True)
 
     def _log_explore(self, msg: str):
@@ -795,7 +1198,6 @@ class InternalAuxMixin:
 
     def _reset_explore_clear_mode_ui(self):
         """Bỏ tích Dùng Roi / Dùng Coin và ẩn ô Số lượt sau khi hoàn tất lượt."""
-
         def _do():
             try:
                 if hasattr(self, "aux_explore_whip_var"):
@@ -838,7 +1240,9 @@ class InternalAuxMixin:
             else None,
         )
 
-    def _update_explore_countdown_ui(self, left_seconds: Optional[int], error_text: str = "", seq: Optional[int] = None):
+    def _update_explore_countdown_ui(
+        self, left_seconds: Optional[int], error_text: str = "", seq: Optional[int] = None
+    ):
         def _apply():
             try:
                 if seq is not None and seq != self._explore_seq:
@@ -891,7 +1295,9 @@ class InternalAuxMixin:
     def _api_clear_explore_cooldown(self, clear_type: int) -> bool:
         """Gọi Common.ashx?id=140 (lAction=2) xóa thời gian chờ bằng Roi (1) hoặc Coin (2)."""
         try:
-            resp = self.gateway.call("Common.ashx", 140, {"lAction": "2", "lParam": str(clear_type), "_": ""})
+            resp = self.gateway.call(
+                "Common.ashx", 140, {"lAction": "2", "lParam": str(clear_type), "_": ""}
+            )
             return isinstance(resp, dict) and resp.get("ret", -1) == 0
         except Exception:
             return False
@@ -905,9 +1311,10 @@ class InternalAuxMixin:
             bonus = str(resp.get("bonus", "") or "")
             match = re.search(r"获得：([^×<\n]+)", bonus)
             if match:
-                item_name = match.group(1).strip()
+                item_name = translate_game_term(match.group(1).strip())
             else:
-                item_name = bonus.strip() or "Vật phẩm"
+                raw_bonus = bonus.strip()
+                item_name = translate_game_term(raw_bonus) if raw_bonus else "Vật phẩm"
             return True, item_name
         except Exception:
             return False, ""
@@ -1096,10 +1503,9 @@ class InternalAuxMixin:
                 else:
                     self._set_general_visit_label("Không có khách viếng thăm", MUTED, async_ui=async_check)
             except CaptchaRequired:
-                if hasattr(self, "_append_bld_log"):
-                    self._append_bld_log("⚠️ Kiểm tra Danh tướng viếng thăm gặp Captcha (mã 110).")
-            except Exception as exc:
-                logger.debug(f"Lỗi kiểm tra Danh tướng viếng thăm: {exc}")
+                self._set_general_visit_label("Cần giải Captcha", "#f87171", async_ui=async_check)
+            except Exception as e:
+                logger.debug(f"Lỗi kiểm tra danh tướng viếng thăm: {e}")
             finally:
                 lock.release()
 
@@ -1111,6 +1517,7 @@ class InternalAuxMixin:
         return None
 
     def _schedule_periodic_boost_check(self):
+        # Hủy timer cũ để tránh nhân bản chuỗi lặp mỗi lần reload roster
         old_id = getattr(self, "_boost_after_id", None)
         if old_id is not None:
             try:
@@ -1122,7 +1529,8 @@ class InternalAuxMixin:
             if hasattr(self, "aux_boost_time_lbl") and self.aux_boost_time_lbl.winfo_exists():
                 self._check_and_update_boost_status(async_check=True)
                 self._check_and_run_explore(async_check=True)
-                self._check_and_notify_general_visit(async_check=True)
+                if hasattr(self, "_check_and_notify_general_visit"):
+                    self._check_and_notify_general_visit(async_check=True)
                 if hasattr(self, "_check_and_run_training"):
                     self._check_and_run_training(async_check=True)
                 today_str = time.strftime("%Y-%m-%d")
@@ -1136,17 +1544,14 @@ class InternalAuxMixin:
 
     @staticmethod
     def _parse_weapon_id_from_combo(combo, default: int = 108) -> int:
-        if combo is None:
-            return default
-        raw = str(combo.get() or "").strip()
-        if ":" in raw:
-            head = raw.split(":", 1)[0].strip()
-            if head.isdigit():
-                return int(head)
-        if "." in raw:
-            head = raw.split(".", 1)[0].strip()
-            if head.isdigit():
-                return int(head)
+        raw = str(combo.get() or "") if combo is not None else ""
+        head = raw.split(":", 1)[0].strip()
+        try:
+            wid = int(head)
+            if wid > 0:
+                return wid
+        except ValueError:
+            pass
         return default
 
     def _resolve_combo_city_id(self, combo, *, cities_only: bool = False) -> int:
@@ -1211,8 +1616,8 @@ class InternalAuxMixin:
 
     def _refresh_weapon_stock_for(self, city_id: int, combo, *, exclude_siege: bool = False) -> None:
         if city_id <= 0:
-            messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn Thành hợp lệ để tải kho Quân giới!")
+            msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn Thành hợp lệ để tải kho Quân giới!")
             return
         LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
 
@@ -1266,16 +1671,16 @@ class InternalAuxMixin:
         self._refresh_weapon_stock_for(cid, self.army_xfer_weapon_combo, exclude_siege=True)
 
     def _add_army_transfer_order(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         f_city = self.log_from_city_combo.get()
         t_city = self.log_to_city_combo.get()
         if not f_city or not t_city or f_city == t_city:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành đi và đến khác nhau!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành đi và đến khác nhau!")
             return
         from_cid = self._resolve_combo_city_id(self.log_from_city_combo, cities_only=False)
         to_cid = self._resolve_combo_city_id(self.log_to_city_combo, cities_only=False)
         if from_cid < 0 or to_cid < 0:
-            messagebox.showwarning("Cảnh báo", "Chuyển quân giới bằng Chợ chỉ hỗ trợ giữa các Thành (không hỗ trợ Doanh trại)!")
+            msgbox.showwarning("Cảnh báo", "Chuyển quân giới bằng Chợ chỉ hỗ trợ giữa các Thành (không hỗ trợ Doanh trại)!")
             return
         army_label = self.log_army_combo.get()
         wid = self._parse_weapon_id_from_combo(self.log_army_combo, default=108)
@@ -1293,12 +1698,14 @@ class InternalAuxMixin:
         route = f"{f_city} ➔ {t_city}"
         self.log_transfers_tree.insert("", "end", values=(route, str(amt), army_label))
         self._append_bld_log(f"➕ Thêm lệnh chuyển quân giới: {route} | SL: {amt} | {army_label}")
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
 
     def _delete_army_transfer_order(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         sel = self.log_transfers_tree.selection()
         if not sel:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 1 lệnh chuyển quân giới trong bảng để xóa!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 1 lệnh chuyển quân giới trong bảng để xóa!")
             return
         children = list(self.log_transfers_tree.get_children())
         indices = sorted((children.index(item) for item in sel if item in children), reverse=True)
@@ -1308,14 +1715,16 @@ class InternalAuxMixin:
         for item in sel:
             self.log_transfers_tree.delete(item)
         self._append_bld_log("🗑️ Đã xóa lệnh chuyển quân giới đã chọn.")
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
 
     def _do_market_transfer_now(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
         from_cid = self._resolve_combo_city_id(self.log_from_city_combo, cities_only=False)
         to_cid = self._resolve_combo_city_id(self.log_to_city_combo, cities_only=False)
         if from_cid <= 0 or to_cid <= 0 or from_cid == to_cid:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành đi và đến khác nhau!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành đi và đến khác nhau!")
             return
         wid = self._parse_weapon_id_from_combo(self.log_army_combo, default=108)
         try:
@@ -1336,7 +1745,7 @@ class InternalAuxMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_market_transfer_loop(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
         if self._market_xfer_running:
             self._market_xfer_running = False
@@ -1345,7 +1754,7 @@ class InternalAuxMixin:
             self.log_market_loop_btn.configure(text="▶️ Chạy lặp", style="Success.TButton")
             return
         if not self._market_xfer_orders:
-            messagebox.showwarning("Cảnh báo", "Vui lòng thêm ít nhất 1 lệnh vào bảng hàng đợi!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng thêm ít nhất 1 lệnh vào bảng hàng đợi!")
             return
         try:
             interval = max(3.0, float(self.log_interval_var.get() or "60"))
@@ -1422,10 +1831,10 @@ class InternalAuxMixin:
                     continue
                 seen_gids.add(g.id)
                 chk = "☑" if g.id in self._army_xfer_selected_gids else "☐"
-                army = self.roster.army_of(g.id)
-                troops = army.total if army else 0
+                _, _, _, total_cell = format_army_cells(self.roster, g.id, b.id)
+                troops_text = f"{total_cell:,}" if isinstance(total_cell, int) else str(total_cell)
                 self.army_xfer_gen_tree.insert(
-                    "", "end", iid=str(g.id), text=g.name, values=(chk, b.name, f"{troops:,}")
+                    "", "end", iid=str(g.id), text=g.name, values=(chk, b.name, troops_text)
                 )
 
     def _on_army_xfer_gen_click(self, event):
@@ -1463,16 +1872,16 @@ class InternalAuxMixin:
         self._start_army_transfer(loop=False)
 
     def _start_army_transfer(self, *, loop: bool):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         from_cid = self._resolve_combo_city_id(self.army_xfer_from_combo, cities_only=True)
         to_cid = self._resolve_combo_city_id(self.army_xfer_to_combo, cities_only=True)
         if from_cid <= 0 or to_cid <= 0 or from_cid == to_cid:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành chứa và nhận khác nhau!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 2 Thành chứa và nhận khác nhau!")
             return
         wid = self._parse_weapon_id_from_combo(self.army_xfer_weapon_combo, default=406)
         gids = sorted(self._army_xfer_selected_gids)
         if not gids:
-            messagebox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 Võ tướng!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 Võ tướng!")
             return
         self._army_xfer_running = True
         self._army_xfer_stop.clear()

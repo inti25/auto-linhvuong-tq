@@ -12,6 +12,89 @@ logger = logging.getLogger("linhvuong.gateway")
 
 RET_SESSION_EXPIRED = 198599
 
+NON_IDEMPOTENT_APIS: frozenset[tuple[str, int]] = frozenset(
+    {
+        ("OPT.ashx", 6),    # Biên chế cộng thêm quân vào tướng
+        ("OPT.ashx", 39),   # Chuyển quân trực tiếp giữa 2 tướng
+        ("OPT.ashx", 41),   # Chiêu mộ cộng thêm tân binh
+        ("OPT.ashx", 186),  # Nâng cấp quân giới tại Quân Giới Khố
+    }
+)
+
+
+def _raise_if_captcha_response(resp: Any) -> None:
+    if isinstance(resp, dict) and resp.get("ret") in (110, 73):
+        from .tasks.base import CaptchaRequired
+
+        raise CaptchaRequired()
+
+
+def call_read_fn(
+    fn: Callable[[], Optional[dict]],
+    *,
+    validator: Optional[Callable[[dict], bool]] = None,
+    max_attempts: int = 3,
+    retry_delay: float = 0.3,
+    sleep_fn: Optional[Callable[[float], None]] = None,
+    gateway: Optional[Any] = None,
+    log_label: str = "",
+) -> Optional[dict]:
+    """Gọi hàm đọc API (REST `/api/*`, `Optimization.ashx` hoặc `*.ashx`) theo cơ chế fail-safe (ADR-0054).
+
+    - Thử tối đa `max_attempts` lượt (1 lần đầu + thử lại) khi lỗi mạng, `ret != 0` hoặc thiếu cấu trúc.
+    - Nếu máy chủ trả về Captcha (`ret` in `{110, 73}`), ném `CaptchaRequired` ngay lập tức.
+    - Trả `None` khi thất bại sau toàn bộ các lượt thử thay vì coi lỗi là dữ liệu rỗng / `0`.
+    """
+    attempts = max(1, int(max_attempts))
+    sleeper = sleep_fn or (getattr(gateway, "_sleep", None) if gateway is not None else None) or time.sleep
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = fn()
+        except Exception as e:
+            if e.__class__.__name__ == "CaptchaRequired":
+                raise
+            if log_label:
+                logger.warning(f"Lỗi khi gọi đọc {log_label} (lần {attempt}/{attempts}): {e}")
+            resp = None
+        _raise_if_captcha_response(resp)
+        if isinstance(resp, dict) and resp.get("ret") == 0:
+            if validator is None or validator(resp):
+                return resp
+        if attempt < attempts and retry_delay > 0:
+            sleeper(retry_delay)
+    return None
+
+
+def call_read_api(
+    gateway: Any,
+    endpoint: str,
+    api_id: int,
+    data: Any = None,
+    *,
+    validator: Optional[Callable[[dict], bool]] = None,
+    max_attempts: int = 3,
+    retry_delay: float = 0.3,
+    sleep_fn: Optional[Callable[[float], None]] = None,
+    referer: Optional[str] = None,
+) -> Optional[dict]:
+    """Gọi API đọc `*.ashx?id=<api_id>` với cơ chế fail-safe ADR-0054."""
+    payload = {} if data is None else data
+
+    def _invoke() -> Optional[dict]:
+        if referer is not None:
+            return gateway.call(endpoint, api_id, payload, referer=referer)
+        return gateway.call(endpoint, api_id, payload)
+
+    return call_read_fn(
+        _invoke,
+        validator=validator,
+        max_attempts=max_attempts,
+        retry_delay=retry_delay,
+        sleep_fn=sleep_fn,
+        gateway=gateway,
+        log_label=f"{endpoint}?id={api_id}",
+    )
+
 
 class GatewayClient:
     def __init__(
@@ -40,6 +123,8 @@ class GatewayClient:
         self._map_cache: dict[int, tuple[float, dict]] = {}
         self._map_cache_lock = threading.Lock()
         self._user_id: Optional[int] = None
+        self.on_equipment_shortage: Optional[Callable[[Any], None]] = None
+        self.on_equipment_recovered: Optional[Callable[[int, int], None]] = None
         headers_attr = getattr(self.session, "headers", None)
         if headers_attr is not None and hasattr(headers_attr, "update"):
             try:
@@ -163,6 +248,7 @@ class GatewayClient:
         referer: Optional[str] = None,
         log_label: str = "",
         accept_json: bool = False,
+        retry_on_error: bool = True,
     ) -> Optional[dict]:
         """Thực thi HTTP request với retry 502/503/504, proxy failover, HTTP 400 JSON và relogin 198599."""
         headers = self._headers(referer=referer)
@@ -171,6 +257,7 @@ class GatewayClient:
         if method.upper() == "GET":
             headers.pop("Content-Type", None)
 
+        allow_retry = bool(retry_on_error)
         relogin_attempted = False
         failovers_used = 0
         attempt = 0
@@ -182,6 +269,11 @@ class GatewayClient:
                 else:
                     resp = self.session.post(url, data=data, headers=headers, timeout=self.timeout)
             except Exception as e:
+                if not allow_retry:
+                    logger.warning(
+                        f"Lỗi mạng khi gọi {log_label} (không retry lệnh không idempotent): {e}"
+                    )
+                    return None
                 logger.warning(f"Lỗi mạng khi gọi {log_label} (lần {attempt}/{self.max_retries}): {e}")
                 err_str = str(e).lower()
                 if (
@@ -195,6 +287,12 @@ class GatewayClient:
                     continue
                 self._sleep(0.5)
                 continue
+
+            if resp.status_code in (502, 503, 504) and not allow_retry:
+                logger.warning(
+                    f"Máy chủ trả về HTTP {resp.status_code} cho {log_label} (không retry lệnh không idempotent)"
+                )
+                return None
 
             if resp.status_code in (502, 504) and failovers_used < self.max_failovers:
                 if self._try_proxy_failover():
@@ -282,15 +380,52 @@ class GatewayClient:
         data: Any,
         referer: Optional[str] = None,
         query_suffix: Optional[str] = None,
+        retry_on_error: Optional[bool] = None,
     ) -> Optional[dict]:
-        """POST tới /GateWay/<endpoint>?id=<api_id>."""
+        """POST tới /GateWay/<endpoint>?id=<api_id>. Không retry lệnh không idempotent."""
         url = f"{self.base_url}/GateWay/{endpoint}?id={api_id}"
         if query_suffix:
             url = f"{url}&{query_suffix}"
         log_label = f"{endpoint}?id={api_id}"
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"Request: POST {log_label} | Data: {data}")
-        return self._request("POST", url, data=data, referer=referer, log_label=log_label)
+        allow_retry = (
+            (endpoint, int(api_id)) not in NON_IDEMPOTENT_APIS
+            if retry_on_error is None
+            else bool(retry_on_error)
+        )
+        return self._request(
+            "POST",
+            url,
+            data=data,
+            referer=referer,
+            log_label=log_label,
+            retry_on_error=allow_retry,
+        )
+
+    def call_read_checked(
+        self,
+        endpoint: str,
+        api_id: int,
+        data: Any = None,
+        *,
+        validator: Optional[Callable[[dict], bool]] = None,
+        max_attempts: int = 3,
+        retry_delay: float = 0.3,
+        referer: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Gọi API đọc `*.ashx?id=<api_id>` và thử lại tối đa `max_attempts` lượt khi lỗi."""
+        return call_read_api(
+            self,
+            endpoint,
+            api_id,
+            data,
+            validator=validator,
+            max_attempts=max_attempts,
+            retry_delay=retry_delay,
+            sleep_fn=self._sleep,
+            referer=referer,
+        )
 
     def rest_get(
         self,
@@ -311,13 +446,20 @@ class GatewayClient:
         path: str,
         data: Optional[dict] = None,
         referer: Optional[str] = None,
+        retry_on_error: bool = True,
     ) -> Optional[dict]:
         """POST tới endpoint REST /api/* của Server 58."""
         url = f"{self.base_url}{path}"
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"Request: POST {path} | Data: {data}")
         return self._request(
-            "POST", url, data=data, referer=referer, log_label=f"POST {path}", accept_json=True
+            "POST",
+            url,
+            data=data,
+            referer=referer,
+            log_label=f"POST {path}",
+            accept_json=True,
+            retry_on_error=retry_on_error,
         )
 
     def optimization(

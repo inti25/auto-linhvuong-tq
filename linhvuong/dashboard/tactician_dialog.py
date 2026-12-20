@@ -1,4 +1,4 @@
-"""Hộp thoại Thiết lập Mưu sĩ cho Võ tướng trên Dashboard."""
+"""Cửa sổ Thiết lập Mưu sĩ cho Võ tướng trên Dashboard."""
 
 import queue
 import threading
@@ -21,11 +21,11 @@ from .shared import ACCENT, BG, CARD, FG, MUTED, resolve_dashboard_symbol
 
 
 class TacticianDialogMixin:
-    """Quản lý cửa sổ Thiết Lập Mưu Sĩ Cho Võ Tướng."""
+    """Quản lý cửa sổ Thiết lập Mưu sĩ cho Võ tướng theo thành/toàn bộ."""
 
     def _open_tactician_dialog(self):
         """Mở cửa sổ thiết lập Mưu sĩ cho Võ tướng theo thành/toàn bộ."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         existing = getattr(self, "_tac_dialog", None)
         if existing is not None and existing.winfo_exists():
             existing.lift()
@@ -48,7 +48,7 @@ class TacticianDialogMixin:
 
         def _on_close():
             if getattr(self, "_tac_running", False):
-                if not messagebox.askyesno(
+                if not msgbox.askyesno(
                     "Đang xử lý Mưu sĩ",
                     "Tác vụ thiết lập Mưu sĩ đang chạy. Dừng và đóng cửa sổ?",
                     parent=win,
@@ -64,25 +64,17 @@ class TacticianDialogMixin:
         top_bar = tk.Frame(win, bg=BG)
         top_bar.pack(fill="x", padx=12, pady=(10, 6))
 
-        tk.Label(top_bar, text="Thành / Trại:", bg=BG, fg=FG, font=("Segoe UI", 10, "bold")).pack(
-            side="left", padx=(0, 6)
-        )
+        tk.Label(top_bar, text="Thành / Trại:", bg=BG, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 6))
         self.tac_city_combo = ttk.Combobox(top_bar, state="readonly", width=28)
         self.tac_city_combo.pack(side="left", padx=(0, 10))
         self.tac_city_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh_tac_tree())
 
-        ttk.Button(top_bar, text="☑ Tất cả", style="Action.TButton", command=self._tac_select_all).pack(
+        ttk.Button(top_bar, text="☑ Tất cả", style="Action.TButton", command=self._tac_select_all).pack(side="left", padx=2)
+        ttk.Button(top_bar, text="☐ Bỏ chọn", style="Action.TButton", command=self._tac_deselect_all).pack(side="left", padx=2)
+        ttk.Button(top_bar, text="✨ Chỉ chưa có MS", style="Action.TButton", command=self._tac_select_unassigned).pack(
             side="left", padx=2
         )
-        ttk.Button(top_bar, text="☐ Bỏ chọn", style="Action.TButton", command=self._tac_deselect_all).pack(
-            side="left", padx=2
-        )
-        ttk.Button(
-            top_bar, text="✨ Chỉ chưa có MS", style="Action.TButton", command=self._tac_select_unassigned
-        ).pack(side="left", padx=2)
-        self.tac_refresh_btn = ttk.Button(
-            top_bar, text="🔄 Làm mới", style="Action.TButton", command=self._tac_refresh_roster
-        )
+        self.tac_refresh_btn = ttk.Button(top_bar, text="🔄 Làm mới", style="Action.TButton", command=self._tac_refresh_roster)
         self.tac_refresh_btn.pack(side="right", padx=2)
 
         self.tac_summary_var = tk.StringVar(value="")
@@ -150,9 +142,7 @@ class TacticianDialogMixin:
             btn.pack(side="left", padx=(0, 6))
             self.tac_mode_buttons.append(btn)
 
-        self.tac_stop_btn = ttk.Button(
-            btn_row, text="⏹ Dừng", style="Danger.TButton", command=self._stop_tactician_action
-        )
+        self.tac_stop_btn = ttk.Button(btn_row, text="⏹ Dừng", style="Danger.TButton", command=self._stop_tactician_action)
         self.tac_stop_btn.pack(side="left", padx=(6, 0))
         self.tac_stop_btn.state(["disabled"])
 
@@ -392,17 +382,17 @@ class TacticianDialogMixin:
 
     def _start_tactician_action(self, mode: str):
         """Khởi chạy tác vụ biên chế / tháo Mưu sĩ trên luồng nền qua Queue."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        fetch_roster = resolve_dashboard_symbol("fetch_roster", _default_fetch_roster)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        fetch_roster_fn = resolve_dashboard_symbol("fetch_roster", _default_fetch_roster)
         if getattr(self, "_tac_running", False):
             return
         if self.gateway is None:
-            messagebox.showwarning("Thiết Lập Mưu Sĩ", "Chưa kết nối tài khoản game.", parent=self._tac_dialog)
+            msgbox.showwarning("Thiết Lập Mưu Sĩ", "Chưa kết nối tài khoản game.", parent=self._tac_dialog)
             return
 
         selected_ids = sorted(self._tac_selected_ids)
         if not selected_ids:
-            messagebox.showwarning(
+            msgbox.showwarning(
                 "Thiết Lập Mưu Sĩ",
                 "Vui lòng chọn ít nhất 1 Võ tướng trong danh sách.",
                 parent=self._tac_dialog,
@@ -419,7 +409,7 @@ class TacticianDialogMixin:
 
         def _worker():
             try:
-                fresh_roster = fetch_roster(self.gateway)
+                fresh_roster = fetch_roster_fn(self.gateway)
                 summary = configure_tacticians(
                     self.gateway,
                     fresh_roster,
@@ -459,7 +449,7 @@ class TacticianDialogMixin:
 
     def _on_tactician_finished(self, summary: Optional[TacticianSummary], error: Optional[str] = None):
         """Cập nhật trạng thái sau khi biên chế / tháo Mưu sĩ xong."""
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         if getattr(self, "_closing", False):
             return
         self._set_tac_running(False)
@@ -470,7 +460,7 @@ class TacticianDialogMixin:
             self._append_tac_log(f"❌ Lỗi thiết lập Mưu sĩ: {err_msg}")
             if win is not None and win.winfo_exists():
                 self.tac_status_var.set(f"Lỗi: {err_msg}")
-                messagebox.showerror("Thiết Lập Mưu Sĩ", f"Đã xảy ra lỗi:\n{err_msg}", parent=win)
+                msgbox.showerror("Thiết Lập Mưu Sĩ", f"Đã xảy ra lỗi:\n{err_msg}", parent=win)
             return
 
         skipped = (
@@ -486,7 +476,7 @@ class TacticianDialogMixin:
         self._append_tac_log(f"🧠 {msg}")
         if win is not None and win.winfo_exists():
             self.tac_status_var.set(msg)
-            messagebox.showinfo(
+            msgbox.showinfo(
                 "Kết quả Thiết Lập Mưu Sĩ",
                 (
                     f"Biên chế mới: {summary.assigned}\n"

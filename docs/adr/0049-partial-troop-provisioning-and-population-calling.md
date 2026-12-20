@@ -1,4 +1,4 @@
-﻿# Tăng Nhân Khẩu & Biên Chế Từng Phần khi thiếu dân (Partial Troop Provisioning)
+# Tăng Nhân Khẩu & Biên Chế Từng Phần khi thiếu dân (Partial Troop Provisioning)
 
 Status: accepted
 

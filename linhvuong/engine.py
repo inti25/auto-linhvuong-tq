@@ -1,7 +1,7 @@
 """Động Cơ Điều Phối Tác Vụ (AutomationEngine & ExecutableTask).
 
 Module hướng miền độc lập chịu trách nhiệm:
-- Chuẩn hóa vòng đời thực thi nền của mọi tác vụ tự động hóa (Thảo Phạt, Xây Dựng, Nghiên Cứu, Bình Man, Gọi Dân).
+- Chuẩn hóa vòng đời thực thi nền của mọi tác vụ tự động hóa (Thảo Phạt, Xây Dựng, Nghiên Cứu, Bình Man, Gọi Man).
 - Áp dụng Độ Trễ Ngẫu Nhiên (anti-bot jitter) theo ADR-0011.
 - Tự động phát hiện và tạm dừng khi gặp Captcha (CaptchaRequired), hỗ trợ resume sau khi giải.
 - Giao diện đăng ký và giám sát tập trung: start, stop, stop_all, is_running, get_status, resume.
@@ -118,6 +118,13 @@ class TaskRunnerThread(threading.Thread):
             return
 
         try:
+            if isinstance(self.task, (list, tuple)):
+                for sub in self.task:
+                    if hasattr(sub, "stop_event") and getattr(sub, "stop_event", None) is None:
+                        sub.stop_event = self.stop_event
+            elif hasattr(self.task, "stop_event") and getattr(self.task, "stop_event", None) is None:
+                self.task.stop_event = self.stop_event
+
             while not self.stop_event.is_set():
                 cycle += 1
 
@@ -168,7 +175,7 @@ class TaskRunnerThread(threading.Thread):
 
                     if res in ("all_buildings_completed", "nien_thu_jade_obtained", "completed"):
                         self._log(
-                            "🎉 Đã nhận 玉兔呈祥 — Hoàn tất Auto Niên Thú!"
+                            "🎉 Đã nhận Ngọc Thỏ Trình Tường — Hoàn tất Auto Niên Thú!"
                             if res == "nien_thu_jade_obtained"
                             else "🎉 Toàn bộ công trình quy hoạch đã hoàn tất!"
                         )

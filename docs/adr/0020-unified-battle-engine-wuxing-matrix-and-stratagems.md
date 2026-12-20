@@ -10,7 +10,7 @@ Trước đây, module `linhvuong/battle.py` chỉ được thiết kế phục 
 Tham khảo thiết kế từ module `AUTOFIGHTING.cs` và `WarFunc.cs` trong `LVClientCode`, chúng tôi quyết định:
 
 1. **Chuẩn hóa Động cơ Tác chiến (BattleEngine) dùng chung**:
-   - Xây dựng một engine tác chiến trung tâm, tiếp nhận `battle_id` linh hoạt để phục vụ đồng thời Thảo Phạt (`battle_id=0`), Bình Man / Gọi Dân (`battle_id > 0` từ bản đồ `Map.ashx?id=6`), và Tab Chiến Trường thủ công.
+   - Xây dựng một engine tác chiến trung tâm, tiếp nhận `battle_id` linh hoạt để phục vụ đồng thời Thảo Phạt (`battle_id=0`), Bình Man / Gọi Man (`battle_id > 0` từ bản đồ `Map.ashx?id=6`), và Tab Chiến Trường thủ công.
    - Nhận diện quân ta thông qua `UserID == current_uid` của tài khoản đang đăng nhập kết hợp xác định thế trận (Công hay Thủ) qua tổng số quân hai phe.
 
 2. **Lệnh Tác chiến & Mục tiêu Thông minh (`OPT.ashx?id=54`)**:

@@ -14,7 +14,7 @@ import logging
 import time
 from typing import Callable, Optional
 
-from ..gateway import GatewayClient, gateway_city_context
+from ..gateway import GatewayClient
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 
 logger = logging.getLogger("linhvuong.tasks.crafting")
@@ -154,7 +154,7 @@ class WeaponCrafter:
         return (None, None)
 
     def find_workshop(self, city_id: int, weapon_id: int) -> tuple[Optional[int], Optional[int]]:
-        """Truy vấn danh sách công trình trong thành (City.ashx?id=5) và tìm (pid, gid) của xưởng."""
+        """Truy vấn danh sách công trình trong thành (/api/building/list) và tìm (pid, gid) của xưởng."""
         allowed_gids = get_required_workshop_gids(weapon_id)
         cached = self._lookup_cached_workshop(city_id, allowed_gids)
         if cached is not None:
@@ -165,18 +165,34 @@ class WeaponCrafter:
         if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
             raise CaptchaRequired()
 
-        buildings = resp.get("items") or resp.get("infos") or []
+        buildings = (
+            resp.get("items")
+            or resp.get("infos")
+            or resp.get("buildings")
+            or resp.get("list")
+            or resp.get("build")
+            or []
+        )
         pairs: list[tuple[int, int]] = []
         matched: Optional[tuple[int, int]] = None
         for b in buildings:
-            if not isinstance(b, dict):
-                continue
-            gid = int(b.get("m_lgid") or b.get("gid") or 0)
-            pid = int(b.get("m_lpos") if b.get("m_lpos") is not None else b.get("pid", 0))
-            if gid > 0:
-                pairs.append((pid, gid))
-                if matched is None and gid in allowed_gids:
-                    matched = (pid, gid)
+            if isinstance(b, dict):
+                gid = int(b.get("m_lgid", b.get("gid", 0)) or 0)
+                pid = int(b.get("m_lpos", b.get("pid", 0)) or 0)
+                if pid > 0 and gid > 0:
+                    pairs.append((pid, gid))
+                    if matched is None and gid in allowed_gids:
+                        matched = (pid, gid)
+            elif isinstance(b, (list, tuple)) and len(b) >= 2:
+                try:
+                    pid = int(b[0])
+                    gid = int(b[1])
+                    if pid > 0 and gid > 0:
+                        pairs.append((pid, gid))
+                        if matched is None and gid in allowed_gids:
+                            matched = (pid, gid)
+                except (ValueError, TypeError):
+                    continue
 
         if self.workshop_cache_ttl > 0 and pairs:
             self._city_workshops_cache[city_id] = (time.monotonic(), pairs)
@@ -206,7 +222,7 @@ class WeaponCrafter:
 
         w_name = get_weapon_name(weapon_id)
 
-        # 2. Tìm vị trí ô đất và mã xưởng phù hợp trong thành
+        # 1-2. Tìm vị trí ô đất và mã xưởng phù hợp trong thành
         plot_id, workshop_gid = self.find_workshop(city_id, weapon_id)
         if plot_id is None or workshop_gid is None:
             self._city_workshops_cache.pop(city_id, None)
@@ -215,7 +231,9 @@ class WeaponCrafter:
                 notify(err_msg)
             return False, -2, err_msg
 
-        # 3. Kích hoạt ngữ cảnh công xưởng qua Build.ashx?id=2 và gửi lệnh chế tạo dưới khóa city_context
+        # 3-4. Chuyển thành, kích hoạt ngữ cảnh công xưởng qua Build.ashx?id=2 và gửi OPT.ashx?id=38 dưới khóa city_context
+        from ..gateway import gateway_city_context
+
         faster_val = max(1, faster) if faster is not None else 1
         payload = {
             "count": str(amount),
@@ -229,7 +247,6 @@ class WeaponCrafter:
         with gateway_city_context(self.gateway):
             if switch_city:
                 self.gateway.set_current_city(city_id)
-
             self.gateway.call(
                 "Build.ashx",
                 2,
@@ -241,8 +258,6 @@ class WeaponCrafter:
                     "_": "",
                 },
             )
-
-            # Máy chủ yêu cầu lFaster >= 1 (1: bình thường, 3: tăng tốc)
             resp = self.gateway.call("OPT.ashx", 38, payload) or {}
         ret = resp.get("ret", -1)
 

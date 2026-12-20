@@ -1,18 +1,13 @@
 """Màn hình chính: Tổng quan thành/tướng và đầy đủ các Tab tự động hóa Linh Vương.
 
-Tích hợp các Tab toàn diện được tổ chức theo từng module phân hệ trong `linhvuong.dashboard`:
-- `overview`: Tổng quan thành/tướng, Ban thưởng toàn bộ, Luyện Sĩ Khí.
-- `crafting`: Chế tạo Quân giới đa thành (ADR-0031).
-- `building` & `internal_aux`: Xây dựng, Ngưỡng tài nguyên/Rương, Mở rương, Phụ trợ, Dịch Trại.
-- `research`: Nghiên cứu Đại Học (29 kỹ thuật) & Hậu cần.
-- `thaophat`: Thảo Phạt Tự Động.
-- `binhman`: Bình Man Đa Căn Cứ (ADR-0029).
-- `ditrai`: Di Trại Độc Lập.
-- `goidan`: Gọi Dân & Vong Linh.
-- `battle`: Chiến Trường, Mưu Lược & Thông báo BOSS.
-- `nien_thu`: Sự kiện Niên Thú.
-- `tactician_dialog` & `equip_dialog`: Thiết lập Mưu sĩ & Trang bị tướng.
-- `profile_sync`: Hồ sơ cấu hình tổng hợp & Auto-Save khi chỉnh UI.
+Tích hợp 7 Tab toàn diện (ADR-0021 / codebase-design):
+- Tab 1: 🏛️ Nội Chính & Nghiên Cứu (Xây Dựng, Kỹ Thuật Đại Học, Tài Nguyên, Phụ Trợ, Di Trại).
+- Tab 2: ⚔️ Thảo Phạt Tự Động (8 chiến dịch dã ngoại, 5 tướng, vi điều khiển Boss slot 19).
+- Tab 3: 🏕️ Bình Man Đa Căn Cứ (Quét Man, dời Trại từng bước, Ngưỡng An Toàn).
+- Tab 4: 🧛 Gọi Man & Vong Linh (Man Thường type=63 & Vong Linh type=33/bùa 268, tự hồi phục).
+- Tab 5: 🏰 Tổng quan & Quân đội (Roster, Thành trì, Tướng lĩnh, Luyện Sĩ Khí, Chế Tạo Quân Giới).
+- Tab 6: ⚔️ Chiến Trường & Mưu Lược.
+- Tab 7: 🧧 Sự kiện Niên Thú.
 """
 
 import logging
@@ -20,29 +15,47 @@ import queue
 import threading
 import time
 import tkinter as tk
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable, Optional
 
+from ..attack_monitor import IncomingAttackMonitor
 from ..auth import login
-from ..battle import CombatConfig
+from ..battle import (
+    ATTACK_ACTION_COMBO_OPTIONS,
+    ATTACK_ACTIONS,
+    FORMATION_NAMES,
+    STRATAGEMS,
+    BattleController,
+    BattleEngine,
+    BattleState,
+    BattleTroop,
+    CombatConfig,
+    parse_attack_action_combo,
+)
 from ..engine import AutomationEngine, TaskStatus
 from ..gateway import GatewayClient
-from ..generals import configure_equipment, configure_tacticians, fetch_equipment_inventory, reward_all_generals
 from ..gui import set_app_icon
 from ..locks import TargetLocks
 from ..logger import open_logs_directory, setup_logger
-from ..notifications import NotificationConfig, dispatch_boss_alert
-from ..profile import BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
-from ..roster import Army, City, General, Roster, fetch_roster
-from ..tasks.building import BuildingTask
-from ..tasks.logistics import LogisticsTask
+from ..notifications import (
+    NotificationConfig,
+    dispatch_attack_alert,
+    dispatch_boss_alert,
+    dispatch_equipment_shortage_alert,
+    format_duration_hms,
+    reset_equipment_shortage_alerts,
+)
+from ..profile import ArmyUpgradeItemConfig, BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
+from ..roster import Army, City, General, Roster, fetch_roster, preserve_stale_armies
+from ..tasks.base import CaptchaRequired
+from ..tasks.building import BuildingPlan, BuildingTask
+from ..tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
+from ..tasks.goi_man import DestTileRotator
+from ..tasks.logistics import ArmyTransferOrder, LogisticsTask
 from ..tasks.morale import MoraleTrainer
-from ..tasks.research import ResearchTask
-from ..tasks.thao_phat import TargetArmy, ThaoPhatExecutor
-from ..tasks.crafting import WeaponCrafter
-from .add_points_dialog import AddPointsDialogMixin
-from .armament_dialog import ArmamentDialogMixin
+from ..tasks.thao_phat import ThaoPhatAutoRunner, ThaoPhatExecutor
 from .battle import BattleMixin
 from .binhman import BinhManMixin
 from .building import BuildingMixin
@@ -50,14 +63,19 @@ from .crafting import CraftingMixin
 from .ditrai import DiTraiMixin
 from .enhance import EnhanceMixin
 from .equip_dialog import EquipDialogMixin
-from .goidan import GoiDanMixin
+from .goiman import GoiManMixin
 from .internal_aux import InternalAuxMixin
 from .nien_thu import NienThuMixin
 from .overview import OverviewMixin
 from .profile_sync import ProfileSyncMixin
-from .rename_dialog import RenameDialogMixin
 from .research import ResearchMixin
-from .runners import BaseTaskRunner, BinhManAutoRunner, BuildingAutoRunner, GoiDanAutoRunner, ResearchAutoRunner
+from .runners import (
+    BaseTaskRunner,
+    BinhManAutoRunner,
+    BuildingAutoRunner,
+    GoiManAutoRunner,
+    ResearchAutoRunner,
+)
 from .shared import (
     ACCENT,
     BATCH_TRIM_LINES,
@@ -73,86 +91,44 @@ from .shared import (
     SUCCESS,
     MultiSelectDropdown,
     _LegacyComboAdapter,
-    apply_action_mode_widgets,
-    sync_action_mode_from_combo,
 )
+from .add_points_dialog import AddPointsDialogMixin
+from .armament_dialog import ArmamentDialogMixin
+from .army_upgrade import ArmyUpgradeMixin
+from .civil_leveling_dialog import CivilLevelingDialogMixin
+from .rename_dialog import RenameDialogMixin
 from .tactician_dialog import TacticianDialogMixin
 from .thaophat import ThaoPhatMixin
 from .training_dialog import TrainingDialogMixin
 
 logger = logging.getLogger("linhvuong.dashboard")
 
-__all__ = [
-    "Dashboard",
-    "BaseTaskRunner",
-    "BinhManAutoRunner",
-    "BuildingAutoRunner",
-    "GoiDanAutoRunner",
-    "ResearchAutoRunner",
-    "MultiSelectDropdown",
-    "_LegacyComboAdapter",
-    "BG",
-    "CARD",
-    "FG",
-    "MUTED",
-    "ACCENT",
-    "SUCCESS",
-    "DANGER",
-    "ROLE_TEXT",
-    "DEFAULT_MAX_LOG_LINES",
-    "BATCH_TRIM_LINES",
-    "COMBAT_MAX_LOG_LINES",
-    "COMBAT_TRIM_LINES",
-    "login",
-    "GatewayClient",
-    "fetch_roster",
-    "MoraleTrainer",
-    "WeaponCrafter",
-    "BuildingTask",
-    "LogisticsTask",
-    "ResearchTask",
-    "dispatch_boss_alert",
-    "messagebox",
-    "filedialog",
-]
-
 
 class Dashboard(
     ProfileSyncMixin,
     OverviewMixin,
-    CraftingMixin,
-    BuildingMixin,
-    InternalAuxMixin,
-    ResearchMixin,
-    ThaoPhatMixin,
-    GoiDanMixin,
-    BinhManMixin,
-    DiTraiMixin,
-    BattleMixin,
-    NienThuMixin,
-    EnhanceMixin,
     TacticianDialogMixin,
     EquipDialogMixin,
     ArmamentDialogMixin,
     RenameDialogMixin,
     AddPointsDialogMixin,
     TrainingDialogMixin,
+    CivilLevelingDialogMixin,
+    CraftingMixin,
+    ArmyUpgradeMixin,
+    BuildingMixin,
+    InternalAuxMixin,
+    ResearchMixin,
+    ThaoPhatMixin,
+    GoiManMixin,
+    BinhManMixin,
+    DiTraiMixin,
+    BattleMixin,
+    NienThuMixin,
+    EnhanceMixin,
     tk.Frame,
 ):
-    """Cửa sổ Dashboard chính điều phối toàn bộ các phân hệ tự động hóa."""
-
-    @staticmethod
-    def _sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
-        return sync_action_mode_from_combo(var, combo)
-
-    @staticmethod
-    def _apply_action_mode_widgets(
-        var: Optional[tk.StringVar],
-        combo: Optional[ttk.Combobox],
-        action_mode: Optional[str] = None,
-        combo_idx: Optional[int] = None,
-    ) -> None:
-        return apply_action_mode_widgets(var, combo, action_mode=action_mode, combo_idx=combo_idx)
+    """Cửa sổ / Frame Dashboard hợp nhất các phân hệ tự động hóa theo mixin."""
 
     def __init__(
         self,
@@ -192,16 +168,6 @@ class Dashboard(
             self.default_profile_name = "auto_profile.json"
         self.configure(bg=BG)
 
-        # Trạng thái Auto-Save cấu hình khi chỉnh trên UI
-        self._closing: bool = False
-        self._destroyed: bool = False
-        self._active_profile_path: Optional[Path] = None
-        self._auto_save_enabled: bool = True
-        self._auto_save_suppress_depth: int = 0
-        self._auto_save_after_id: Optional[str] = None
-        self._auto_save_delay_ms: int = 400
-        self._auto_save_dirty: bool = False
-
         if self._standalone_window:
             if username:
                 self.title(f"LinhVuong - S{server_id} - [{username}]")
@@ -212,7 +178,6 @@ class Dashboard(
             self.minsize(1060, 650)
 
         if self.proxy_pool:
-
             def _on_proxy_failover(old_ep, new_ep):
                 old_name = old_ep.display_name if old_ep else "không rõ"
                 new_name = new_ep.display_name if new_ep else "hết proxy"
@@ -223,7 +188,6 @@ class Dashboard(
 
         relogin_cb = None
         if self.username and self._password:
-
             def auto_relogin() -> bool:
                 try:
                     logger.info(
@@ -256,6 +220,8 @@ class Dashboard(
         self.gateway = GatewayClient(
             server_id, session, relogin_callback=relogin_cb, proxy_pool=self.proxy_pool
         )
+        self.gateway.on_equipment_shortage = self._handle_equipment_shortage
+        self.gateway.on_equipment_recovered = self._handle_equipment_recovered
         self.tp_executor = ThaoPhatExecutor(self.gateway)
         self.roster = Roster()
         self._results = queue.Queue()
@@ -268,7 +234,8 @@ class Dashboard(
         self._pending_nt_generals: Optional[set[int]] = None
         self._tp_running = False
         self._tp_runner = None
-        self._gd_runner = None
+        self._gm_runner = None
+        self._goiman_dest_rotator = DestTileRotator()
         self._bm_runner = None
         self._ditrai_runner = None
         self._ditrai_stop_event = threading.Event()
@@ -280,10 +247,12 @@ class Dashboard(
         self._bld_runner = None
         self._res_runner = None
         self._city_building_plans: dict[int, list[dict]] = {}
+        self._bld_tree_loop_meta: dict[str, dict] = {}
         self._selected_building_cities: set[int] = set()
         self._selected_resource_cities: set[int] = set()
         self._research_city_id: Optional[int] = None
-        self._pending_gd_generals: Optional[set[int]] = None
+        self._pending_gm_city_id: Optional[int] = None
+        self._pending_gm_generals: Optional[set[int]] = None
         self._pending_bm_generals: Optional[set[int]] = None
         self._current_bm_base_id: Optional[int] = None
         self.bm_base_configs: dict[int, BaseBinhManConfig] = {}
@@ -293,6 +262,13 @@ class Dashboard(
         self._current_bld_city_id: Optional[int] = None
         self._log_win = None
         self._active_log_texts: list[tk.Text] = []
+        self._active_profile_path: Optional[Path] = None
+        self._auto_save_enabled: bool = True
+        self._auto_save_suppress_depth: int = 0
+        self._auto_save_after_id: Optional[str] = None
+        self._auto_save_delay_ms: int = 400
+        self._auto_save_dirty: bool = False
+        self._destroyed: bool = False
 
         # Các biến cấu hình nội chính & tài nguyên
         self.bld_speedup_var = tk.BooleanVar(value=False)
@@ -333,6 +309,13 @@ class Dashboard(
         self._training_running: bool = False
         self._training_lock = threading.Lock()
         self._training_countdown_after_id: Optional[str] = None
+        self.cl_target_level_var = tk.StringVar(value="100")
+        self.cl_interval_var = tk.StringVar(value="10")
+        self.civil_leveling_configs: dict[int, Any] = {}
+        self._cl_city_statuses: dict[int, str] = {}
+        self._cl_once_running: bool = False
+        self._cl_lock = threading.Lock()
+        self._cl_log_history: list[str] = []
         self.aux_explore_var = tk.BooleanVar(value=False)
         self.aux_explore_whip_var = tk.BooleanVar(value=False)
         self.aux_explore_coin_var = tk.BooleanVar(value=False)
@@ -355,6 +338,8 @@ class Dashboard(
         self._army_xfer_stop = threading.Event()
         self._army_xfer_thread: Optional[threading.Thread] = None
         self._army_xfer_selected_gids: set[int] = set()
+        self._pending_army_xfer_from_city_id: Optional[int] = None
+        self._pending_army_xfer_to_city_id: Optional[int] = None
         self.army_xfer_loop_var = tk.BooleanVar(value=True)
         self.army_xfer_status_var = tk.StringVar(value="Sẵn sàng")
         self._city_weapons_cache: dict[int, list[dict]] = {}
@@ -367,6 +352,17 @@ class Dashboard(
         self.bt_capture_morale_var = tk.StringVar(value="60")
         self._notify_win = None
 
+        # Giám sát Quân Tấn Công (ADR-0050)
+        self._attack_monitor = IncomingAttackMonitor()
+        self._attack_stop_event = threading.Event()
+        self._attack_wakeup_event = threading.Event()
+        self._attack_thread: Optional[threading.Thread] = None
+        self._attack_countdown_after_id: Optional[str] = None
+        self._attack_lock = threading.Lock()
+        self._attack_next_check_at: float = 0.0
+        self._attack_banner_visible = False
+        self._attack_latest_battle_url = ""
+
         # Cấu hình Chế Tạo Quân Giới (ADR-0031)
         self.craft_configs: dict[int, CityCraftConfig] = {}
         self._craft_running: bool = False
@@ -375,13 +371,24 @@ class Dashboard(
         self._craft_last_run: dict[int, float] = {}
         self._craft_statuses: dict[int, str] = {}
 
+        # Cấu hình Nâng Cấp Quân Giới (ADR-0055)
+        self.au_items: list[ArmyUpgradeItemConfig] = []
+        self._au_running: bool = False
+        self._au_stop_event = threading.Event()
+        self._au_thread: Optional[threading.Thread] = None
+        self._au_state = None
+        self._au_stocks: dict[int, dict[int, int]] = {}
+        self._au_item_statuses: dict[str, str] = {}
+        self._au_countdown_after_id: Optional[str] = None
+        self._au_auto_loaded: bool = False
+
         # Trạng thái Mở Rương Hàng Loạt
         self._chest_running: bool = False
         self._chest_stop_event: Optional[threading.Event] = None
         self._chest_thread: Optional[threading.Thread] = None
         self._chest_queue: Optional[queue.Queue] = None
 
-        # Trạng thái Cường Hóa Trang Bị & Hủy Đồ (ADR-0045)
+        # Trạng thái Cường Hóa Trang Bị & Hủy Đồ (ADR-0043)
         self._enhance_running: bool = False
         self._enhance_stop_event = threading.Event()
         self._enhance_auto_loaded: bool = False
@@ -391,7 +398,88 @@ class Dashboard(
         self.logis_log_text = tk.Text(self)
         self._active_log_texts = [self.bld_log_text, self.logis_log_text]
 
-        self._configure_styles()
+        style = ttk.Style(self)
+        style.theme_use("clam")
+
+        # Tabs Notebook
+        style.configure("TNotebook", background=BG, borderwidth=0)
+        style.configure(
+            "TNotebook.Tab",
+            background="#222638",
+            foreground=FG,
+            padding=[14, 6],
+            font=("Segoe UI", 10, "bold"),
+            borderwidth=0,
+        )
+        style.map("TNotebook.Tab", background=[("selected", ACCENT)], foreground=[("selected", "white")])
+
+        # Treeviews
+        style.configure(
+            "Treeview",
+            background=CARD,
+            fieldbackground=CARD,
+            foreground=FG,
+            rowheight=26,
+            borderwidth=0,
+            font=("Segoe UI", 10),
+        )
+        style.configure(
+            "Treeview.Heading",
+            background="#2a2e45",
+            foreground=FG,
+            font=("Segoe UI", 10, "bold"),
+            relief="flat",
+        )
+        style.map("Treeview", background=[("selected", ACCENT)])
+
+        # Cấu hình màu sắc Popdown Listbox cho tất cả Combobox trong ứng dụng
+        self.option_add("*TCombobox*Listbox.background", CARD)
+        self.option_add("*TCombobox*Listbox.foreground", "#ffffff")
+        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        self.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
+        self.option_add("*ComboboxPopdown*Listbox.background", CARD)
+        self.option_add("*ComboboxPopdown*Listbox.foreground", "#ffffff")
+        self.option_add("*ComboboxPopdown*Listbox.selectBackground", ACCENT)
+        self.option_add("*ComboboxPopdown*Listbox.selectForeground", "#ffffff")
+        self.option_add("*ComboboxPopdown*Listbox.font", ("Segoe UI", 10))
+
+        # Cards & inputs
+        style.configure("Card.TLabelframe", background=BG, foreground=ACCENT)
+        style.configure("Card.TLabelframe.Label", background=BG, foreground=ACCENT, font=("Segoe UI", 11, "bold"))
+        style.configure("TLabel", background=CARD, foreground=FG, font=("Segoe UI", 10))
+        style.configure("Dark.TLabel", background=BG, foreground=FG, font=("Segoe UI", 10))
+        style.configure("Big.TLabel", font=("Segoe UI", 14, "bold"), foreground=ACCENT)
+        style.configure("TEntry", fieldbackground="#2a2e45", foreground=FG, insertcolor=FG)
+        style.configure(
+            "TCombobox",
+            background="#2a2e45",
+            foreground="#ffffff",
+            fieldbackground="#2a2e45",
+            darkcolor="#1e2130",
+            lightcolor="#3a4060",
+            arrowcolor="#ffffff",
+            insertcolor="#ffffff",
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", "#2a2e45"), ("focus", "#323752"), ("disabled", "#1c1e29")],
+            foreground=[("readonly", "#ffffff"), ("focus", "#ffffff"), ("disabled", "#8a90b0")],
+            selectbackground=[("readonly", "#2a2e45"), ("focus", ACCENT)],
+            selectforeground=[("readonly", "#ffffff"), ("focus", "#ffffff")],
+            background=[("readonly", "#2a2e45"), ("active", "#3a4060")],
+            arrowcolor=[("readonly", "#ffffff"), ("active", ACCENT)],
+        )
+
+        # Buttons
+        style.configure("Action.TButton", background=ACCENT, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
+        style.map("Action.TButton", background=[("active", "#8591ff")])
+        style.configure("Success.TButton", background=SUCCESS, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
+        style.map("Success.TButton", background=[("active", "#34c759")])
+        style.configure("Danger.TButton", background=DANGER, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
+        style.map("Danger.TButton", background=[("active", "#ff4d4f"), ("disabled", "#552222")])
+        style.configure("Warning.TButton", background="#f59e0b", foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
+        style.map("Warning.TButton", background=[("active", "#fbbf24")])
 
         # Top Bar
         top = tk.Frame(self, bg=BG)
@@ -434,38 +522,74 @@ class Dashboard(
 
         self._update_title_and_proxy_status()
 
-        # Notebook chứa các Tab chức năng
+        # Banner Cảnh Báo Quân Tấn Công (ẩn khi an toàn, pack trước notebook khi có địch)
+        self.attack_banner_frame = tk.Frame(
+            self, bg="#4a151b", highlightbackground="#dc3545", highlightthickness=1, padx=10, pady=6
+        )
+        self.attack_banner_lbl = tk.Label(
+            self.attack_banner_frame,
+            text="",
+            bg="#4a151b",
+            fg="#fecaca",
+            font=("Segoe UI", 9, "bold"),
+            justify="left",
+            anchor="w",
+        )
+        self.attack_banner_lbl.pack(side="left", fill="x", expand=True)
+        self.attack_open_battle_btn = ttk.Button(
+            self.attack_banner_frame,
+            text="⚔️ Mở Chiến Trường",
+            style="Warning.TButton",
+            command=self._open_attack_battle_url,
+        )
+        self.attack_check_now_btn = ttk.Button(
+            self.attack_banner_frame,
+            text="🔄 Kiểm tra ngay",
+            style="Danger.TButton",
+            command=self._trigger_attack_check_now,
+        )
+        self.attack_check_now_btn.pack(side="right", padx=(6, 0))
+
+        # Notebook chứa các Tab
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=12, pady=(0, 10))
 
+        # Tab 1: Nội Chính & Nghiên Cứu
         t1 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t1, text="🏛️ Nội Chính & Nghiên Cứu")
         self._build_internal_and_research_tab(t1)
 
+        # Tab 2: Thảo Phạt Tự Động
         t2 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t2, text="⚔️ Thảo Phạt")
         self._build_thaophat_tab(t2)
 
+        # Tab 3: Bình Man
         t3 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t3, text="🏕️ Bình Man")
         self._build_binhman_tab(t3)
 
+        # Tab 4: Gọi Man & Vong Linh
         t4 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t4, text="🧛 Vong Linh / Gọi Man")
-        self._build_goidan_tab(t4)
+        self._build_goiman_tab(t4)
 
+        # Tab 5: Tổng quan & Quân đội
         t5 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t5, text="🏰 Tổng quan")
         self._build_overview_tab(t5)
 
+        # Tab 6: Chiến Trường
         t6 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t6, text="⚔️ Chiến Trường")
         self._build_battle_tab(t6)
 
+        # Tab 7: Sự kiện Niên Thú
         t7 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t7, text="🧧 Niên Thú")
         self._build_nien_thu_tab(t7)
 
+        # Tab 8: Cường Hóa Trang Bị & Hủy Đồ
         t8 = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(t8, text="🔨 Cường Hóa")
         self._build_enhance_tab(t8)
@@ -481,107 +605,26 @@ class Dashboard(
 
         self.notebook.bind("<<NotebookTabChanged>>", _on_main_tab_changed)
 
-        # Gắn hook tự động lưu cấu hình cho toàn bộ biến UI
+        # Gắn cơ chế tự động lưu cấu hình khi người dùng chỉnh trên giao diện
         self._bind_auto_save_hooks()
 
         # Tự động nạp hồ sơ cấu hình tổng hợp mặc định theo tài khoản
-        acc_prof = Path(self.default_profile_name)
-        if acc_prof.exists():
-            try:
-                with self._suppress_auto_save():
+        with self._suppress_auto_save():
+            acc_prof = Path(self.default_profile_name)
+            if acc_prof.exists():
+                try:
                     self._load_unified_profile(acc_prof)
-            except Exception:
-                pass
-        elif Path("auto_profile.json").exists():
-            try:
-                with self._suppress_auto_save():
+                except Exception:
+                    pass
+            elif Path("auto_profile.json").exists():
+                try:
                     self._load_unified_profile(Path("auto_profile.json"))
                     if hasattr(self, "profile_path_var"):
                         self.profile_path_var.set(self.default_profile_name)
-                    self._active_profile_path = acc_prof
-            except Exception:
-                pass
+                except Exception:
+                    pass
 
         self.reload()
-
-    def _configure_styles(self):
-        style = ttk.Style(self)
-        style.theme_use("clam")
-
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure(
-            "TNotebook.Tab",
-            background="#222638",
-            foreground=FG,
-            padding=[14, 6],
-            font=("Segoe UI", 10, "bold"),
-            borderwidth=0,
-        )
-        style.map("TNotebook.Tab", background=[("selected", ACCENT)], foreground=[("selected", "white")])
-
-        style.configure(
-            "Treeview",
-            background=CARD,
-            fieldbackground=CARD,
-            foreground=FG,
-            rowheight=26,
-            borderwidth=0,
-            font=("Segoe UI", 10),
-        )
-        style.configure(
-            "Treeview.Heading",
-            background="#2a2e45",
-            foreground=FG,
-            font=("Segoe UI", 10, "bold"),
-            relief="flat",
-        )
-        style.map("Treeview", background=[("selected", ACCENT)])
-
-        self.option_add("*TCombobox*Listbox.background", CARD)
-        self.option_add("*TCombobox*Listbox.foreground", "#ffffff")
-        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
-        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-        self.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
-        self.option_add("*ComboboxPopdown*Listbox.background", CARD)
-        self.option_add("*ComboboxPopdown*Listbox.foreground", "#ffffff")
-        self.option_add("*ComboboxPopdown*Listbox.selectBackground", ACCENT)
-        self.option_add("*ComboboxPopdown*Listbox.selectForeground", "#ffffff")
-        self.option_add("*ComboboxPopdown*Listbox.font", ("Segoe UI", 10))
-
-        style.configure("Card.TLabelframe", background=BG, foreground=ACCENT)
-        style.configure("Card.TLabelframe.Label", background=BG, foreground=ACCENT, font=("Segoe UI", 11, "bold"))
-        style.configure("TLabel", background=CARD, foreground=FG, font=("Segoe UI", 10))
-        style.configure("Dark.TLabel", background=BG, foreground=FG, font=("Segoe UI", 10))
-        style.configure("Big.TLabel", font=("Segoe UI", 14, "bold"), foreground=ACCENT)
-        style.configure("TEntry", fieldbackground="#2a2e45", foreground=FG, insertcolor=FG)
-        style.configure(
-            "TCombobox",
-            background="#2a2e45",
-            foreground="#ffffff",
-            fieldbackground="#2a2e45",
-            darkcolor="#1e2130",
-            lightcolor="#3a4060",
-            arrowcolor="#ffffff",
-            insertcolor="#ffffff",
-        )
-        style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", "#2a2e45"), ("focus", "#323752"), ("disabled", "#1c1e29")],
-            foreground=[("readonly", "#ffffff"), ("focus", "#ffffff"), ("disabled", "#8a90b0")],
-            selectbackground=[("readonly", "#2a2e45"), ("focus", ACCENT)],
-            selectforeground=[("readonly", "#ffffff"), ("focus", "#ffffff")],
-            background=[("readonly", "#2a2e45"), ("active", "#3a4060")],
-            arrowcolor=[("readonly", "#ffffff"), ("active", ACCENT)],
-        )
-
-        style.configure("Action.TButton", background=ACCENT, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
-        style.map("Action.TButton", background=[("active", "#8591ff")])
-        style.configure("Success.TButton", background=SUCCESS, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
-        style.map("Success.TButton", background=[("active", "#34c759")])
-        style.configure("Danger.TButton", background=DANGER, foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
-        style.map("Danger.TButton", background=[("active", "#ff4d4f"), ("disabled", "#552222")])
-        style.configure("Warning.TButton", background="#f59e0b", foreground="white", font=("Segoe UI", 10, "bold"), padding=6)
-        style.map("Warning.TButton", background=[("active", "#fbbf24")])
 
     def _on_engine_log(self, task_id: str, msg: str):
         if task_id == "nien_thu":
@@ -589,8 +632,32 @@ class Dashboard(
                 self.after(0, self._append_nt_log, msg)
             except Exception:
                 pass
+        elif task_id == "civil_leveling":
+            try:
+                self.after(0, self._append_cl_log, msg)
+            except Exception:
+                pass
 
     def _on_engine_status(self, task_id: str, status: str):
+        if task_id == "civil_leveling":
+            def _update_cl():
+                if getattr(self, "_destroyed", False):
+                    return
+                if hasattr(self, "cl_status_var"):
+                    if status == TaskStatus.PAUSED_CAPTCHA:
+                        self.cl_status_var.set("Tạm dừng (Captcha)")
+                    elif status == TaskStatus.STOPPED:
+                        self.cl_status_var.set("Đã dừng")
+                    elif status == TaskStatus.RUNNING:
+                        self.cl_status_var.set("Đang chạy định kỳ...")
+                if hasattr(self, "_update_cl_controls"):
+                    self._update_cl_controls()
+
+            try:
+                self.after(0, _update_cl)
+            except Exception:
+                pass
+            return
         if task_id != "nien_thu":
             return
 
@@ -600,7 +667,7 @@ class Dashboard(
             if status in (TaskStatus.STOPPED, TaskStatus.COMPLETED):
                 self.nt_start_btn.configure(text="▶️ Bắt đầu Niên Thú", style="Success.TButton")
                 if hasattr(self, "nt_status_var"):
-                    label = "Đã hoàn tất (玉兔呈祥)" if status == TaskStatus.COMPLETED else "Đã dừng"
+                    label = "Đã hoàn tất (Ngọc Thỏ Trình Tường)" if status == TaskStatus.COMPLETED else "Đã dừng"
                     self.nt_status_var.set(label)
             elif status == TaskStatus.PAUSED_CAPTCHA:
                 self.nt_start_btn.configure(text="▶️ Bắt đầu Niên Thú", style="Success.TButton")
@@ -619,7 +686,13 @@ class Dashboard(
         max_lines: int = DEFAULT_MAX_LOG_LINES,
         trim_batch: int = BATCH_TRIM_LINES,
     ):
-        """Chèn dòng mới vào widget Text và tự động cắt tỉa theo khối khi vượt max_lines (ADR-0030)."""
+        """Chèn dòng mới vào widget Text và tự động cắt tỉa theo khối khi vượt max_lines.
+
+        Tuân thủ ADR-0030:
+        - Cắt tỉa theo khối (batch trimming) thay vì cắt từng dòng lẻ tẻ nhằm tránh làm chậm giao diện.
+        - Tự động cuộn xuống dòng cuối cùng (widget.see("end")).
+        - Đảm bảo an toàn luồng nếu được gọi từ background thread.
+        """
         if not widget:
             return
 
@@ -651,12 +724,11 @@ class Dashboard(
 
     def _log_global(self, msg: str):
         """Ghi thông báo hệ thống tới tất cả các tab log đang hiển thị."""
-
         def _do_append():
             line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
             for attr in (
                 "tp_log_text",
-                "gd_log_text",
+                "gm_log_text",
                 "bm_log_text",
                 "dt_log_text",
                 "bld_log_text",
@@ -741,6 +813,10 @@ class Dashboard(
     def _fetch_roster_thread(self):
         try:
             roster = fetch_roster(self.gateway)
+            if not getattr(roster, "has_reliable_generals", lambda: True)():
+                raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+            if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
+                raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
             self.after(0, self._loaded, roster)
         except Exception as e:
             self.after(0, self._load_failed, str(e))
@@ -751,190 +827,8 @@ class Dashboard(
 
     def _loaded(self, roster: Roster):
         sync_changed = False
-        had_loaded_profile_cities = bool(getattr(self, "_loaded_profile_city_names", None))
         with self._suppress_auto_save():
-            self.roster = roster
-            if hasattr(self, "_sync_state_with_roster"):
-                sync_changed = self._sync_state_with_roster(roster)
-            self.city_tree.delete(*self.city_tree.get_children())
-            for base in roster.bases:
-                coords = f"{base.pos_x},{base.pos_y}" if (base.pos_x or base.pos_y) else "-"
-                self.city_tree.insert("", "end", iid=str(base.id), text=base.name, values=(base.type, base.id, coords))
-            self.status.set(f"Đã tải {len(roster.cities)} thành, {len(roster.camps)} doanh trại thành công")
-            self.refresh_btn.state(["!disabled"])
-            if roster.bases:
-                self.city_tree.selection_set(str(roster.bases[0].id))
-                self._on_city()
-
-            # Danh sách Căn cứ thi công (Thành & Doanh trại)
-            if hasattr(self, "bld_bases_tree"):
-                self.bld_bases_tree.delete(*self.bld_bases_tree.get_children())
-                for base in roster.bases:
-                    iid = str(base.id)
-                    is_sel = (
-                        "☑"
-                        if (
-                            base.id in self._selected_building_cities
-                            or (
-                                not self._selected_building_cities
-                                and not had_loaded_profile_cities
-                                and base == roster.bases[0]
-                            )
-                        )
-                        else "☐"
-                    )
-                    if is_sel == "☑":
-                        self._selected_building_cities.add(base.id)
-                    is_res = "☑" if (base.id in self._selected_resource_cities) else "☐"
-                    is_nc = "★" if (self._research_city_id == base.id) else "☐"
-                    self.bld_bases_tree.insert(
-                        "",
-                        "end",
-                        iid=iid,
-                        text=base.name,
-                        values=(is_sel, is_res, is_nc, base.type, base.id),
-                    )
-                if roster.bases:
-                    first_base = roster.bases[0]
-                    self.bld_bases_tree.selection_set(str(first_base.id))
-                    self._current_bld_city_id = first_base.id
-                    if hasattr(self, "bld_queue_frame"):
-                        self.bld_queue_frame.configure(text=f"Xây dựng: {first_base.name}")
-                self._check_and_update_boost_status()
-                self._schedule_periodic_boost_check()
-
-            # Cập nhật Combobox
-            all_base_items = [b.display_name for b in roster.bases]
-            city_items = [c.display_name for c in roster.cities]
-            camps_items = [c.display_name for c in roster.camps] if roster.camps else all_base_items
-
-            for combo in (
-                self.bld_city_combo,
-                self.res_city_combo,
-                self.bm_parent_city_combo,
-                self.gd_city_combo,
-                self.chest_city_combo,
-            ):
-                combo["values"] = city_items
-                if city_items and (not combo.get() or combo.get() not in city_items):
-                    combo.current(0)
-
-            self._on_chest_type_selected()
-
-            if self._research_city_id and hasattr(self, "res_city_combo") and roster.cities:
-                for idx, c in enumerate(roster.cities):
-                    if c.id == self._research_city_id:
-                        if 0 <= idx < len(self.res_city_combo["values"]):
-                            self.res_city_combo.current(idx)
-                        break
-
-            for combo in (self.log_from_city_combo, self.log_to_city_combo):
-                combo["values"] = all_base_items
-                if all_base_items and not combo.get():
-                    combo.current(0)
-
-            if hasattr(self, "army_xfer_from_combo") and hasattr(self, "army_xfer_to_combo"):
-                self.army_xfer_from_combo["values"] = city_items
-                self.army_xfer_to_combo["values"] = city_items
-                if city_items:
-                    if not self.army_xfer_from_combo.get() or self.army_xfer_from_combo.get() not in city_items:
-                        self.army_xfer_from_combo.current(0)
-                    if not self.army_xfer_to_combo.get() or self.army_xfer_to_combo.get() not in city_items:
-                        self.army_xfer_to_combo.current(1 if len(city_items) > 1 else 0)
-            if hasattr(self, "_populate_army_xfer_generals"):
-                self._populate_army_xfer_generals()
-
-            if hasattr(self, "tp_city_combo") and all_base_items:
-                self.tp_city_combo["values"] = all_base_items
-                tp_cid = getattr(self, "_pending_tp_city_id", None)
-                matched = False
-                if tp_cid is not None:
-                    for idx, b in enumerate(roster.bases):
-                        if b.id == tp_cid:
-                            self.tp_city_combo.current(idx)
-                            matched = True
-                            break
-                if not matched and (self.tp_city_combo.current() < 0 or not self.tp_city_combo.get()):
-                    self.tp_city_combo.current(0)
-                self._on_tp_city_selected()
-
-            if hasattr(self, "nt_city_combo") and all_base_items:
-                self.nt_city_combo["values"] = all_base_items
-                nt_cid = getattr(self, "_pending_nt_city_id", None)
-                nt_matched = False
-                if nt_cid is not None:
-                    for idx, b in enumerate(roster.bases):
-                        if b.id == nt_cid:
-                            self.nt_city_combo.current(idx)
-                            nt_matched = True
-                            break
-                if not nt_matched and (self.nt_city_combo.current() < 0 or not self.nt_city_combo.get()):
-                    self.nt_city_combo.current(0)
-                self._on_nt_city_selected()
-
-            bm_mode = self.bm_mode_var.get() if hasattr(self, "bm_mode_var") else 1
-            if hasattr(self, "bm_city_combo"):
-                self.bm_city_combo["values"] = city_items if bm_mode == 2 else camps_items
-                if (bm_mode == 2 and city_items) or camps_items:
-                    if not self.bm_city_combo.get() or self.bm_city_combo.current() < 0:
-                        self.bm_city_combo.current(0)
-
-            if hasattr(self, "_refresh_bm_bases_tree"):
-                self._refresh_bm_bases_tree()
-            else:
-                if camps_items and not self.bm_city_combo.get():
-                    self.bm_city_combo.current(0)
-                    self._on_bm_city_selected()
-
-            if hasattr(self, "dt_camp_combo"):
-                self.dt_camp_combo["values"] = camps_items
-                if camps_items and not self.dt_camp_combo.get():
-                    self.dt_camp_combo.current(0)
-                    self._on_dt_camp_selected()
-
-            if hasattr(self, "mo_city_combo"):
-                mo_items = ["🌟 Tất cả các thành"] + all_base_items
-                self.mo_city_combo["values"] = mo_items
-                if not self.mo_city_combo.get() or self.mo_city_combo.get() not in mo_items:
-                    self.mo_city_combo.current(0)
-                self._refresh_morale_generals()
-
-            if hasattr(self, "craft_city_combo"):
-                self.craft_city_combo["values"] = city_items
-                if not self.craft_city_combo.get() or self.craft_city_combo.get() not in city_items:
-                    if city_items:
-                        self.craft_city_combo.current(0)
-                if hasattr(self, "_sync_craft_ui_from_current_city"):
-                    self._sync_craft_ui_from_current_city()
-                if hasattr(self, "_refresh_craft_tree"):
-                    self._refresh_craft_tree()
-
-            if city_items:
-                self._fetch_city_buildings()
-                self._on_gd_city_selected()
-
-            if hasattr(self, "_on_tac_roster_updated"):
-                self._on_tac_roster_updated()
-            if hasattr(self, "_on_equip_roster_updated"):
-                self._on_equip_roster_updated()
-            if hasattr(self, "_on_rename_roster_updated"):
-                self._on_rename_roster_updated()
-            if hasattr(self, "_on_add_points_roster_updated"):
-                self._on_add_points_roster_updated()
-            if hasattr(self, "_on_training_roster_updated"):
-                self._on_training_roster_updated()
-
-            today_str = time.strftime("%Y-%m-%d")
-            if getattr(self, "aux_daily_reward_var", None) and self.aux_daily_reward_var.get():
-                if getattr(self, "_last_daily_claim_date", None) != today_str:
-                    self._last_daily_claim_date = today_str
-                    self._do_claim_daily()
-            if hasattr(self, "_check_and_notify_general_visit"):
-                self._check_and_notify_general_visit(async_check=True)
-            if hasattr(self, "_fetch_training_status_async"):
-                self._fetch_training_status_async(
-                    run_if_enabled=bool(getattr(self, "aux_training_var", None) and self.aux_training_var.get())
-                )
+            sync_changed = self._apply_loaded_roster(roster)
 
         if sync_changed and getattr(self, "_auto_save_enabled", False) and hasattr(self, "_resolve_active_profile_target"):
             try:
@@ -946,25 +840,443 @@ class Dashboard(
             except Exception as exc:
                 logger.debug(f"Đồng bộ hồ sơ sau khi tải roster thất bại: {exc}")
 
-    def destroy(self):
-        self._closing = True
-        self._destroyed = True
+        self._start_attack_monitor_loop()
+
+    @property
+    def incoming_attack_count(self) -> int:
+        mon = getattr(self, "_attack_monitor", None)
+        return mon.active_count if mon is not None else 0
+
+    def _open_attack_battle_url(self) -> None:
+        url = getattr(self, "_attack_latest_battle_url", "")
+        if url:
+            import webbrowser
+
+            webbrowser.open(url)
+
+    def _trigger_attack_check_now(self) -> None:
+        if getattr(self, "_destroyed", False):
+            return
+        threading.Thread(
+            target=lambda: self._run_attack_check_once(force=True),
+            name="AttackCheckNow",
+            daemon=True,
+        ).start()
+
+    def _start_attack_monitor_loop(self) -> None:
+        if getattr(self, "_attack_thread", None) and self._attack_thread.is_alive():
+            self._attack_wakeup_event.set()
+            return
+        self._attack_stop_event.clear()
+        self._attack_wakeup_event.clear()
+
+        def _loop():
+            while not self._attack_stop_event.is_set() and not getattr(self, "_destroyed", False):
+                try:
+                    self._run_attack_check_once(force=False)
+                except Exception as exc:
+                    logger.debug(f"Lỗi vòng kiểm tra quân tấn công Desktop: {exc}")
+                cfg = getattr(self, "notification_config", None) or NotificationConfig()
+                if not cfg.attack_alert_enabled:
+                    wait_sec = 60.0
+                else:
+                    wait_sec = max(10.0, self._attack_next_check_at - time.monotonic())
+                self._attack_wakeup_event.wait(wait_sec)
+                self._attack_wakeup_event.clear()
+
+        self._attack_thread = threading.Thread(
+            target=_loop,
+            name=f"DesktopAttackMonitor-{getattr(self, 'username', 'user')}",
+            daemon=True,
+        )
+        self._attack_thread.start()
+
+    def _run_attack_check_once(self, *, force: bool = False) -> None:
+        if getattr(self, "_destroyed", False) or not getattr(self, "gateway", None):
+            return
+        cfg = getattr(self, "notification_config", None) or NotificationConfig()
+        if not cfg.attack_alert_enabled and not force:
+            if self._attack_monitor.active_count > 0:
+                self._attack_monitor.clear()
+                if not getattr(self, "_destroyed", False):
+                    self.after(0, self._refresh_attack_banner)
+            self._attack_next_check_at = time.monotonic() + 60.0
+            return
+
+        if not force and time.monotonic() < self._attack_next_check_at:
+            return
+        if not self._attack_lock.acquire(blocking=False):
+            return
         try:
-            self._cancel_auto_save_timer()
-            if getattr(self, "_auto_save_enabled", False) and getattr(self, "_auto_save_dirty", False):
-                self._flush_auto_save()
-        except Exception:
-            pass
+            srv_id = int(getattr(self.gateway, "server_id", 0) or 0)
+            acc_key = f"{getattr(self, 'username', '')} @ S{srv_id}" if getattr(self, "username", "") else f"S{srv_id}"
+            snapshot, events = self._attack_monitor.check_once(
+                self.gateway,
+                roster=getattr(self, "roster", None),
+                server_id=srv_id,
+                pvp_only=bool(cfg.attack_alert_pvp_only),
+            )
+            self._attack_next_check_at = time.monotonic() + self._attack_monitor.next_check_delay(
+                cfg.attack_check_interval_minutes
+            )
+            for ev in events:
+                def _on_log(msg: str, stage: str = ev.stage) -> None:
+                    if not getattr(self, "_destroyed", False):
+                        self.after(0, self._log_global, msg)
+                        if stage == "battle" and hasattr(self, "_append_bt_log"):
+                            self.after(0, self._append_bt_log, msg)
+
+                dispatch_attack_alert(
+                    account_key=acc_key,
+                    server_id=srv_id,
+                    stage=ev.stage,
+                    attack=ev.attack,
+                    battle=ev.battle,
+                    config=cfg,
+                    on_log=_on_log,
+                )
+            if not getattr(self, "_destroyed", False):
+                self.after(0, self._refresh_attack_banner)
+        except CaptchaRequired:
+            self._attack_next_check_at = time.monotonic() + 60.0
+        finally:
+            self._attack_lock.release()
+
+    def _equipment_alert_account_key(self) -> str:
+        srv_id = int(getattr(getattr(self, "gateway", None), "server_id", 0) or 0)
+        usr = str(getattr(self, "username", "") or "").strip()
+        return f"{usr} @ S{srv_id}" if usr else f"S{srv_id}"
+
+    def _handle_equipment_shortage(self, event: Any) -> None:
+        if getattr(self, "_destroyed", False) or event is None:
+            return
+        city_name = str(getattr(event, "city_name", "") or "").strip()
+        general_name = str(getattr(event, "general_name", "") or "").strip()
+        roster = getattr(self, "roster", None)
+        if roster is not None:
+            if not city_name:
+                base = roster.base_by_id(int(getattr(event, "city_id", 0) or 0))
+                if base and base.name:
+                    city_name = base.name
+            if not general_name:
+                gid = int(getattr(event, "general_id", 0) or 0)
+                for b in roster.bases:
+                    gen = next((g for g in roster.generals_of(b.id) if g.id == gid), None)
+                    if gen and gen.name:
+                        general_name = gen.name
+                        break
+        if (
+            city_name != getattr(event, "city_name", "")
+            or general_name != getattr(event, "general_name", "")
+        ):
+            try:
+                event = replace(event, city_name=city_name, general_name=general_name)
+            except TypeError:
+                pass
+        cfg = getattr(self, "notification_config", None) or NotificationConfig()
+        dispatch_equipment_shortage_alert(
+            account_key=self._equipment_alert_account_key(),
+            event=event,
+            config=cfg,
+            on_log=lambda m: (
+                self.after(0, self._log_global, m)
+                if not getattr(self, "_destroyed", False)
+                else None
+            ),
+        )
+
+    def _handle_equipment_recovered(self, city_id: int, soldier_type: int) -> None:
+        reset_equipment_shortage_alerts(
+            account_key=self._equipment_alert_account_key(),
+            city_id=city_id,
+            soldier_type=soldier_type,
+        )
+
+    def _refresh_attack_banner(self) -> None:
+        if getattr(self, "_destroyed", False):
+            return
+        snap = self._attack_monitor.get_snapshot()
+        if not snap.under_attack:
+            self._attack_latest_battle_url = ""
+            if self._attack_banner_visible:
+                self.attack_banner_frame.pack_forget()
+                self._attack_banner_visible = False
+            if getattr(self, "_attack_countdown_after_id", None) is not None:
+                try:
+                    self.after_cancel(self._attack_countdown_after_id)
+                except Exception:
+                    pass
+                self._attack_countdown_after_id = None
+            return
+
+        lines: list[str] = []
+        battle_url = ""
+        for bat in snap.battles:
+            if not battle_url:
+                battle_url = bat.battle_url
+            prefix = "[Trại]" if bat.target_is_camp else "[Thành]"
+            enemy = f" — Địch: {', '.join(bat.attackers)}" if bat.attackers else ""
+            lines.append(f"⚔️ {prefix} {bat.target_base_name} đang giao chiến{enemy} ({bat.battle_url})")
+        now_ep = time.time()
+        for atk in snap.attacks:
+            prefix = "[Trại]" if atk.target_is_camp else "[Thành]"
+            tag = "[PvP]" if atk.is_pvp else "[NPC]"
+            who = f"{atk.attacker_name} — {atk.source_name}" if (atk.is_pvp and atk.attacker_name) else atk.source_name
+            rem = atk.current_remaining_seconds(now_epoch=now_ep)
+            rem_str = f"Còn {format_duration_hms(rem)}" if rem > 0 else "Đã tới / Đang giao chiến"
+            lines.append(f"🚨 {tag} {who} ({atk.source_x}, {atk.source_y}) → {prefix} {atk.target_base_name} · {rem_str}")
+
+        self.attack_banner_lbl.config(text="\n".join(lines))
+        self._attack_latest_battle_url = battle_url
+        if battle_url:
+            if not self.attack_open_battle_btn.winfo_ismapped():
+                self.attack_open_battle_btn.pack(side="right", padx=(6, 0))
+        else:
+            if self.attack_open_battle_btn.winfo_ismapped():
+                self.attack_open_battle_btn.pack_forget()
+
+        if not self._attack_banner_visible:
+            self.attack_banner_frame.pack(fill="x", padx=12, pady=(0, 6), before=self.notebook)
+            self._attack_banner_visible = True
+
+        if getattr(self, "_attack_countdown_after_id", None) is None:
+            self._attack_countdown_after_id = self.after(1000, self._tick_attack_banner_countdown)
+
+    def _tick_attack_banner_countdown(self) -> None:
+        self._attack_countdown_after_id = None
+        if getattr(self, "_destroyed", False) or not self._attack_banner_visible:
+            return
+        self._refresh_attack_banner()
+
+    def _apply_loaded_roster(self, roster: Roster) -> bool:
+        had_loaded_profile_cities = bool(getattr(self, "_loaded_profile_city_names", None))
+        preserve_stale_armies(getattr(self, "roster", None), roster)
+        self.roster = roster
+        sync_changed = (
+            self._sync_state_with_roster(roster)
+            if (hasattr(self, "_sync_state_with_roster") and getattr(roster, "has_reliable_bases", lambda: True)())
+            else False
+        )
+        # Tab 1: Thành & Doanh trại
+        self.city_tree.delete(*self.city_tree.get_children())
+        for base in roster.bases:
+            coords = f"{base.pos_x},{base.pos_y}" if (base.pos_x or base.pos_y) else "-"
+            self.city_tree.insert("", "end", iid=str(base.id), text=base.name, values=(base.type, base.id, coords))
+        self.status.set(f"Đã tải {len(roster.cities)} thành, {len(roster.camps)} doanh trại thành công")
+        self.refresh_btn.state(["!disabled"])
+        if roster.bases:
+            self.city_tree.selection_set(str(roster.bases[0].id))
+            self._on_city()
+
+        # Danh sách Căn cứ thi công (Thành & Doanh trại)
+        if hasattr(self, "bld_bases_tree"):
+            self.bld_bases_tree.delete(*self.bld_bases_tree.get_children())
+            for base in roster.bases:
+                iid = str(base.id)
+                is_sel = (
+                    "☑"
+                    if (
+                        base.id in self._selected_building_cities
+                        or (
+                            not self._selected_building_cities
+                            and not had_loaded_profile_cities
+                            and base == roster.bases[0]
+                        )
+                    )
+                    else "☐"
+                )
+                if is_sel == "☑":
+                    self._selected_building_cities.add(base.id)
+                is_res = "☑" if (base.id in self._selected_resource_cities) else "☐"
+                is_nc = "★" if (self._research_city_id == base.id) else "☐"
+                self.bld_bases_tree.insert(
+                    "",
+                    "end",
+                    iid=iid,
+                    text=base.name,
+                    values=(is_sel, is_res, is_nc, base.type, base.id),
+                )
+            if roster.bases:
+                first_base = roster.bases[0]
+                self.bld_bases_tree.selection_set(str(first_base.id))
+                self._current_bld_city_id = first_base.id
+                if hasattr(self, "bld_queue_frame"):
+                    self.bld_queue_frame.configure(text=f"Xây dựng: {first_base.name}")
+            self._check_and_update_boost_status()
+            self._schedule_periodic_boost_check()
+
+        # Cập nhật Combobox
+        all_base_items = [b.display_name for b in roster.bases]
+        city_items = [c.display_name for c in roster.cities]
+        camps_items = [c.display_name for c in roster.camps] if roster.camps else all_base_items
+
+        for combo in (self.bld_city_combo, self.res_city_combo, self.bm_parent_city_combo, self.gm_city_combo, self.chest_city_combo):
+            combo["values"] = city_items
+            if city_items and (not combo.get() or combo.get() not in city_items):
+                combo.current(0)
+
+        self._on_chest_type_selected()
+
+        if self._research_city_id and hasattr(self, "res_city_combo") and roster.cities:
+            for idx, c in enumerate(roster.cities):
+                if c.id == self._research_city_id:
+                    if 0 <= idx < len(self.res_city_combo["values"]):
+                        self.res_city_combo.current(idx)
+                    break
+
+        for combo in (self.log_from_city_combo, self.log_to_city_combo):
+            combo["values"] = all_base_items
+            if all_base_items and not combo.get():
+                combo.current(0)
+
+        if hasattr(self, "army_xfer_from_combo") and hasattr(self, "army_xfer_to_combo"):
+            self.army_xfer_from_combo["values"] = city_items
+            self.army_xfer_to_combo["values"] = city_items
+            if city_items:
+                p_from = getattr(self, "_pending_army_xfer_from_city_id", None)
+                if p_from:
+                    self._select_city_in_combo(self.army_xfer_from_combo, p_from, cities_only=True)
+                    self._pending_army_xfer_from_city_id = None
+                elif not self.army_xfer_from_combo.get() or self.army_xfer_from_combo.get() not in city_items:
+                    self.army_xfer_from_combo.current(0)
+                p_to = getattr(self, "_pending_army_xfer_to_city_id", None)
+                if p_to:
+                    self._select_city_in_combo(self.army_xfer_to_combo, p_to, cities_only=True)
+                    self._pending_army_xfer_to_city_id = None
+                elif not self.army_xfer_to_combo.get() or self.army_xfer_to_combo.get() not in city_items:
+                    self.army_xfer_to_combo.current(1 if len(city_items) > 1 else 0)
+        if hasattr(self, "_populate_army_xfer_generals"):
+            self._populate_army_xfer_generals()
+
+        if hasattr(self, "tp_city_combo") and all_base_items:
+            self.tp_city_combo["values"] = all_base_items
+            tp_cid = getattr(self, "_pending_tp_city_id", None)
+            matched = False
+            if tp_cid is not None:
+                for idx, b in enumerate(roster.bases):
+                    if b.id == tp_cid:
+                        self.tp_city_combo.current(idx)
+                        matched = True
+                        break
+            if not matched and (self.tp_city_combo.current() < 0 or not self.tp_city_combo.get()):
+                self.tp_city_combo.current(0)
+            self._on_tp_city_selected()
+
+        if hasattr(self, "nt_city_combo") and all_base_items:
+            self.nt_city_combo["values"] = all_base_items
+            nt_cid = getattr(self, "_pending_nt_city_id", None)
+            nt_matched = False
+            if nt_cid is not None:
+                for idx, b in enumerate(roster.bases):
+                    if b.id == nt_cid:
+                        self.nt_city_combo.current(idx)
+                        nt_matched = True
+                        break
+            if not nt_matched and (self.nt_city_combo.current() < 0 or not self.nt_city_combo.get()):
+                self.nt_city_combo.current(0)
+            self._on_nt_city_selected()
+
+        bm_mode = self.bm_mode_var.get() if hasattr(self, "bm_mode_var") else 1
+        if hasattr(self, "bm_city_combo"):
+            self.bm_city_combo["values"] = city_items if bm_mode == 2 else camps_items
+            if (bm_mode == 2 and city_items) or camps_items:
+                if not self.bm_city_combo.get() or self.bm_city_combo.current() < 0:
+                    self.bm_city_combo.current(0)
+
+        if hasattr(self, "_refresh_bm_bases_tree"):
+            self._refresh_bm_bases_tree()
+        else:
+            if camps_items and not self.bm_city_combo.get():
+                self.bm_city_combo.current(0)
+                self._on_bm_city_selected()
+
+        if hasattr(self, "dt_camp_combo"):
+            self.dt_camp_combo["values"] = camps_items
+            if camps_items and not self.dt_camp_combo.get():
+                self.dt_camp_combo.current(0)
+                self._on_dt_camp_selected()
+
+        if hasattr(self, "mo_city_combo"):
+            mo_items = ["🌟 Tất cả các thành"] + all_base_items
+            self.mo_city_combo["values"] = mo_items
+            if not self.mo_city_combo.get() or self.mo_city_combo.get() not in mo_items:
+                self.mo_city_combo.current(0)
+            self._refresh_morale_generals()
+
+        if hasattr(self, "craft_city_combo"):
+            self.craft_city_combo["values"] = city_items
+            if not self.craft_city_combo.get() or self.craft_city_combo.get() not in city_items:
+                if city_items:
+                    self.craft_city_combo.current(0)
+            if hasattr(self, "_sync_craft_ui_from_current_city"):
+                self._sync_craft_ui_from_current_city()
+            if hasattr(self, "_refresh_craft_tree"):
+                self._refresh_craft_tree()
+
+        if hasattr(self, "_sync_au_cities"):
+            self._sync_au_cities()
+
+        if city_items:
+            self._fetch_city_buildings()
+            gm_cid = getattr(self, "_pending_gm_city_id", None)
+            if gm_cid is not None and hasattr(self, "gm_city_combo") and roster.cities:
+                for idx, c in enumerate(roster.cities):
+                    if c.id == gm_cid:
+                        self.gm_city_combo.current(idx)
+                        break
+            self._on_gm_city_selected()
+
+        if hasattr(self, "_on_tac_roster_updated"):
+            self._on_tac_roster_updated()
+        if hasattr(self, "_on_equip_roster_updated"):
+            self._on_equip_roster_updated()
+        if hasattr(self, "_refresh_training_dialog_all"):
+            self._refresh_training_dialog_all()
+        if hasattr(self, "_on_add_points_roster_updated"):
+            self._on_add_points_roster_updated()
+        if hasattr(self, "_on_armament_roster_updated"):
+            self._on_armament_roster_updated()
+        if hasattr(self, "_on_rename_roster_updated"):
+            self._on_rename_roster_updated()
+        if hasattr(self, "_on_cl_roster_updated"):
+            self._on_cl_roster_updated()
+        if hasattr(self, "_check_and_notify_general_visit"):
+            self._check_and_notify_general_visit(async_check=True)
+
+        today_str = time.strftime("%Y-%m-%d")
+        if getattr(self, "aux_daily_reward_var", None) and self.aux_daily_reward_var.get():
+            if getattr(self, "_last_daily_claim_date", None) != today_str:
+                self._last_daily_claim_date = today_str
+                self._do_claim_daily()
+        return sync_changed
+
+    def destroy(self):
+        self._flush_auto_save()
+        self._destroyed = True
+        self._cancel_auto_save_timer()
         try:
             if hasattr(self, "_morale_stop_event") and self._morale_stop_event:
                 self._morale_stop_event.set()
             if hasattr(self, "_craft_stop_event") and self._craft_stop_event:
                 self._craft_stop_event.set()
                 self._craft_running = False
+            if hasattr(self, "_au_stop_event") and self._au_stop_event:
+                self._au_stop_event.set()
+                self._au_running = False
+            if getattr(self, "_au_countdown_after_id", None) is not None:
+                self.after_cancel(self._au_countdown_after_id)
+                self._au_countdown_after_id = None
         except Exception:
             pass
         self._res_monitor_running = False
         try:
+            if getattr(self, "_attack_stop_event", None):
+                self._attack_stop_event.set()
+            if getattr(self, "_attack_wakeup_event", None):
+                self._attack_wakeup_event.set()
+            if getattr(self, "_attack_countdown_after_id", None) is not None:
+                self.after_cancel(self._attack_countdown_after_id)
+                self._attack_countdown_after_id = None
             if hasattr(self, "_general_visit_account_key"):
                 from ..notifications import clear_general_visit_alerts
 
@@ -978,11 +1290,11 @@ class Dashboard(
                 self.after_cancel(self._boost_countdown_after_id)
             if getattr(self, "_explore_countdown_after_id", None) is not None:
                 self.after_cancel(self._explore_countdown_after_id)
-            if hasattr(self, "_cancel_training_countdown_timer"):
-                self._cancel_training_countdown_timer()
+            if getattr(self, "_training_countdown_after_id", None) is not None:
+                self.after_cancel(self._training_countdown_after_id)
         except Exception:
             pass
-        for name in ("_tp_runner", "_gd_runner", "_bm_runner", "_bld_runner", "_res_runner"):
+        for name in ("_tp_runner", "_gm_runner", "_bm_runner", "_bld_runner", "_res_runner"):
             runner = getattr(self, name, None)
             try:
                 if runner is not None and hasattr(runner, "stop"):

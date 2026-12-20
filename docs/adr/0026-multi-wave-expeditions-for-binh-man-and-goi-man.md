@@ -23,11 +23,11 @@ Ngoài ra:
    - Nếu bất kỳ đợt xuất kích nào gặp sự cố (Captcha `ret=73`, Hết hạn phiên `198599`, Bị người khác chiếm `ret=230`, hoặc lỗi mạng), chuỗi xuất kích lập tức dừng lại và trả về lỗi tương ứng mà không gửi các đợt tiếp theo.
 
 3. **Đồng Bộ Cơ Chế Idle Check Cho Cả Bình Man và Gọi Man**:
-   - `GoiDan` (`linhvuong/tasks/goi_dan.py`): Bổ sung phương thức `check_generals_idle()` thông qua `Common.ashx?id=32 (type=2)`.
-   - Cả `BinhMan` và `GoiDan` đều kiểm tra: Chỉ khi **tất cả** các tướng được chọn đều đang ở trạng thái rảnh rỗi (`status == 0`) thì mới kích hoạt chuỗi xuất quân. Nếu có tướng bận/hành quân, lượt chạy trả về `"generals_busy"` và chờ hồi thành.
+   - `GoiMan` (`linhvuong/tasks/goi_man.py`): Bổ sung phương thức `check_generals_idle()` thông qua `Common.ashx?id=32 (type=2)`.
+   - Cả `BinhMan` và `GoiMan` đều kiểm tra: Chỉ khi **tất cả** các tướng được chọn đều đang ở trạng thái rảnh rỗi (`status == 0`) thì mới kích hoạt chuỗi xuất quân. Nếu có tướng bận/hành quân, lượt chạy trả về `"generals_busy"` và chờ hồi thành.
 
 4. **Hiển Thị Trực Quan Trạng Thái Phân Đợt Trên Giao Diện (`Dashboard`)**:
-   - Bổ sung nhãn trạng thái `self.gd_gen_count_lbl` và `self.bm_gen_count_lbl` ngay trên thanh công cụ bảng chọn võ tướng:
+   - Bổ sung nhãn trạng thái `self.gm_gen_count_lbl` và `self.bm_gen_count_lbl` ngay trên thanh công cụ bảng chọn võ tướng:
      `Đã chọn: X tướng (Y đợt xuất kích)`
    - Tự động cập nhật đồng bộ khi:
      - Người dùng nhấn "✅ Chọn tất cả" hoặc "❌ Bỏ chọn tất cả".

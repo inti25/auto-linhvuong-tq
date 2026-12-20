@@ -1,4 +1,4 @@
-"""Các Runner chạy ngầm đa luồng (Thread-Safe Background Runners) cho Dashboard."""
+"""Các Runner chạy ngầm đa luồng (Thread-Safe Background Runners)."""
 
 import logging
 import threading
@@ -8,7 +8,7 @@ from typing import Callable, Optional, Union
 from ..tasks.base import CaptchaRequired
 from ..tasks.binh_man import BinhMan
 from ..tasks.building import BuildingTask
-from ..tasks.goi_dan import GoiDan
+from ..tasks.goi_man import GoiMan
 from ..tasks.research import ResearchTask
 
 
@@ -51,9 +51,9 @@ class BaseTaskRunner(threading.Thread):
         return self.stop_event.wait(actual_wait)
 
 
-class GoiDanAutoRunner(BaseTaskRunner):
-    def __init__(self, task: GoiDan, interval: float, log_cb, status_cb):
-        super().__init__("Gọi Dân", log_cb, status_cb)
+class GoiManAutoRunner(BaseTaskRunner):
+    def __init__(self, task: GoiMan, interval: float, log_cb, status_cb):
+        super().__init__("Gọi Man", log_cb, status_cb)
         self.task = task
         self.interval = interval
 
@@ -62,7 +62,7 @@ class GoiDanAutoRunner(BaseTaskRunner):
         if getattr(self.task, "sleep_fn", None) is time.sleep:
             self.task.sleep_fn = lambda s: self.wait(s)
         self.status_cb("Đang chạy...")
-        self.log(f"🚀 Bắt đầu nhiệm vụ Gọi Dân (chế độ: {self.task.mode})...")
+        self.log(f"🚀 Bắt đầu nhiệm vụ Gọi Man (chế độ: {self.task.mode})...")
         cycle = 0
         try:
             while not self.stop_event.is_set():
@@ -71,7 +71,7 @@ class GoiDanAutoRunner(BaseTaskRunner):
                     res = self.task.run_once()
                     self.log(f"Lượt {cycle}: Kết quả -> {res}")
                     if res == "call_failed:236":
-                        self.log("⚠️ Máy chủ chưa mở sự kiện Gọi Vong Linh (mã lỗi 236: 当前没有相关活动). Tạm dừng nhiệm vụ Gọi Man.")
+                        self.log("⚠️ Máy chủ chưa mở sự kiện Gọi Vong Linh (mã lỗi 236: Hiện không có hoạt động liên quan). Tạm dừng nhiệm vụ Gọi Man.")
                         self.status_cb("Sự kiện chưa mở")
                         break
                     elif res == "call_failed:90":
@@ -87,12 +87,12 @@ class GoiDanAutoRunner(BaseTaskRunner):
                         self.status_cb("Acc gọi hộ cần Captcha")
                         break
                 except CaptchaRequired:
-                    self.logger.warning("Server yêu cầu Captcha! Dừng nhiệm vụ Gọi Dân.")
+                    self.logger.warning("Server yêu cầu Captcha! Dừng nhiệm vụ Gọi Man.")
                     self.log("⚠️ Server yêu cầu Captcha! Dừng nhiệm vụ để giải thủ công.")
                     self.status_cb("Cần giải Captcha")
                     break
                 except Exception as e:
-                    self.logger.exception(f"Lỗi ngoại lệ trong nhiệm vụ Gọi Dân: {e}")
+                    self.logger.exception(f"Lỗi ngoại lệ trong nhiệm vụ Gọi Man: {e}")
                     self.log(f"❌ Lỗi ngoại lệ: {e}")
 
                 if self.wait_cycle(self.interval):
@@ -105,7 +105,7 @@ class GoiDanAutoRunner(BaseTaskRunner):
                 except Exception:
                     pass
         self.status_cb("Đã dừng")
-        self.log("⏹️ Nhiệm vụ Gọi Dân đã dừng.")
+        self.log("⏹️ Nhiệm vụ Gọi Man đã dừng.")
 
 
 class BinhManAutoRunner(BaseTaskRunner):
@@ -138,7 +138,7 @@ class BinhManAutoRunner(BaseTaskRunner):
                 res = task.run_once()
                 prefix = f"[{base_label}] " if len(self.tasks) > 1 else ""
                 self.log(f"{prefix}Lượt {cycle}: Kết quả -> {res}")
-                if res not in ("no_target", "generals_busy", "camp_frozen", "waiting_morale", "target_claimed_by_other", "waiting_stamina"):
+                if res not in ("no_target", "generals_busy", "camp_frozen", "waiting_morale", "target_claimed_by_other", "waiting_stamina", "waiting_troops"):
                     has_action = True
             except CaptchaRequired:
                 self.logger.warning(f"Server yêu cầu Captcha tại [{base_label}]! Dừng nhiệm vụ Bình Man.")

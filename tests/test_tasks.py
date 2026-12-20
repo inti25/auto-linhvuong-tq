@@ -11,7 +11,7 @@ from linhvuong.tasks.base import (
     attack,
 )
 from linhvuong.tasks.binh_man import BinhMan
-from linhvuong.tasks.goi_dan import GoiDan
+from linhvuong.tasks.goi_man import GoiMan
 from linhvuong.tasks.thao_phat import ThaoPhat
 
 
@@ -26,35 +26,48 @@ class Resp:
 
 
 class FakeServer:
-    """Giả lập Gateway Server 58: hỗ trợ /api/* (GET/POST) và /GateWay/*."""
+    """Giả lập Gateway: định tuyến theo endpoint?id và ghi lại các lời gọi."""
 
     def __init__(self, map_views=None, handlers=None):
         self.map_views = map_views or {}
-        self.handlers = handlers or {}
+        self.handlers = handlers or {}  # "OPT.ashx?id=53" -> list/callable
         self.calls = []
         self.cookies = {"uid": "95"}
 
-    def get(self, url, params=None, headers=None, timeout=None):
-        path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        p = dict(params or {})
-        self.calls.append((path, p))
-        if path == "/api/map/query":
-            return Resp(self.map_views.get(int(p["mid"]), {"npc_tent": []}))
-        handler = self.handlers.get(path, {"ret": 0})
-        if isinstance(handler, list):
-            return Resp(handler.pop(0))
-        return Resp(handler)
-
-    def post(self, url, data=None, headers=None, timeout=None):
-        key = url.split("/GateWay/")[1] if "/GateWay/" in url else "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        self.calls.append((key, dict(data or {})))
+    def _dispatch(self, key, data):
+        d = dict(data or {})
+        self.calls.append((key, d))
+        if key == "Map.ashx?id=6":
+            return Resp(self.map_views.get(int(d["mid"]), {"npc_tent": []}))
         handler = self.handlers.get(key, {"ret": 0})
         if isinstance(handler, list):
             return Resp(handler.pop(0))
         return Resp(handler)
 
+    def get(self, url, params=None, headers=None, timeout=None):
+        path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        p = dict(params or {})
+        aliases = {
+            "/api/map/query": ("Map.ashx?id=6", p),
+            "/api/city/pageofficial": ("Common.ashx?id=32", {"type": str(p.get("heroType", "2"))}),
+            "/api/city/pagemytroopslist": ("Common.ashx?id=76", {"cid": str(p.get("cityTentId", ""))}),
+            "/api/city/pagearmament": ("Common.ashx?id=27", p),
+            "/api/city/info": ("City.ashx?id=6", {"tid": str(p.get("cityId", ""))}),
+            "/api/city/list": ("Common.ashx?id=29", p),
+        }
+        ep, mapped = aliases.get(path, (path, p))
+        return self._dispatch(ep, mapped)
+
+    def post(self, url, data=None, headers=None, timeout=None):
+        if "/GateWay/" in url:
+            key = url.split("/GateWay/")[1]
+        else:
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            key = "City.ashx?id=50" if path == "/api/city/current" else path
+        return self._dispatch(key, data)
+
     def keys(self):
-        return [k for k, _ in self.calls if k != "/api/map/query"]
+        return [k for k, _ in self.calls if k != "Map.ashx?id=6"]
 
 
 def ctx_for(server, locks=None):
@@ -118,60 +131,56 @@ def test_binh_man_needs_return_below_threshold():
     assert not task.needs_return(remaining_percent=30)
 
 
-def test_goi_dan_attacks_existing_vong_linh_without_calling():
+def test_goi_man_attacks_existing_vong_linh_without_calling():
     server = FakeServer({mid_from_coords(0, 0): {"npc_tent": [man(2, 0, 301001, 301)]}})
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5).run_once()
     assert out == "attacked"
     assert "City.ashx?id=50" not in server.keys()
 
 
-def test_goi_dan_calls_then_attacks_new_target():
-    # Lần quét 1 (tìm quái có sẵn) -> rỗng; lần quét 2 (sau khi gọi bằng OPT.ashx?id=69) -> thấy 900 ở (4,4)
+def test_goi_man_calls_then_attacks_new_target():
     scan_calls = [0]
-
-    def map_handler(params):
-        scan_calls[0] += 1
-        if int(params["mid"]) == mid_from_coords(0, 0) and scan_calls[0] >= 2:
-            return {"npc_tent": [man(4, 4, 900, 301)]}
-        return {"npc_tent": []}
-
     server = FakeServer(
         handlers={
-            "/api/map/query": map_handler,
+            "Common.ashx?id=32": {"ret": 0, "list": [[10129, "C", 0, 0, [[3, "G3", "", 2, 0, 0, 10, 100, 100, 100]]]]},
+            "City.ashx?id=50": {"ret": 0},
             "OPT.ashx?id=69": {"ret": 0},
-        },
+            "OPT.ashx?id=53": {"ret": 0},
+        }
     )
-    # Gắn map_views handler động cho /api/map/query
     orig_get = server.get
 
     def custom_get(url, params=None, headers=None, timeout=None):
-        path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        p = dict(params or {})
-        server.calls.append((path, p))
-        if path == "/api/map/query":
-            return Resp(map_handler(p))
-        return Resp(server.handlers.get(path, {"ret": 0}))
+        if "/api/map/query" in url:
+            scan_calls[0] += 1
+            if int((params or {})["mid"]) == mid_from_coords(0, 0) and scan_calls[0] >= 2:
+                return Resp({"npc_tent": [man(4, 4, 900, 301)]})
+            return Resp({"npc_tent": []})
+        return orig_get(url, params, headers, timeout)
 
     server.get = custom_get
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5, city_id=10129, sleep_fn=lambda s: None).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5, city_id=10129, sleep_fn=lambda _s: None).run_once()
     assert out == "called_and_attacked"
-    keys = server.keys()
-    assert "/api/city/current" in keys
-    assert "OPT.ashx?id=69" in keys
-    assert "OPT.ashx?id=53" in keys
-    opt53_calls = [d for k, d in server.calls if k == "OPT.ashx?id=53"]
-    assert opt53_calls[0]["target_id"] == "900"
+    assert "OPT.ashx?id=69" in server.keys()
+    assert "OPT.ashx?id=53" in server.keys()
+    atk_calls = [d for k, d in server.calls if k == "OPT.ashx?id=53"]
+    assert atk_calls and atk_calls[-1]["target_id"] == "900"
     assert ctx.locks.is_locked(900)
 
 
-def test_goi_dan_reports_call_failure_without_attacking():
-    server = FakeServer(handlers={"OPT.ashx?id=69": {"ret": 39}})
+def test_goi_man_reports_call_failure_without_attacking():
+    server = FakeServer(
+        handlers={
+            "Common.ashx?id=32": {"ret": 0, "list": [[10129, "C", 0, 0, [[3, "G3", "", 2, 0, 0, 10, 100, 100, 100]]]]},
+            "OPT.ashx?id=69": {"ret": 39},
+        }
+    )
     ctx, _ = ctx_for(server)
-    out = GoiDan(ctx, generals=[3], origin=(0, 0), radius=5, city_id=10129).run_once()
+    out = GoiMan(ctx, generals=[3], origin=(0, 0), radius=5, city_id=10129, sleep_fn=lambda _s: None).run_once()
     assert out == "call_failed:39"
-    assert server.keys() == ["/api/city/pageofficial", "/api/city/current", "OPT.ashx?id=69"]
+    assert server.keys() == ["Common.ashx?id=32", "City.ashx?id=50", "OPT.ashx?id=69"]
 
 
 def test_thao_phat_starts_campaign_and_attacks():

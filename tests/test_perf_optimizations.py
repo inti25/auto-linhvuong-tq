@@ -1,4 +1,4 @@
-"""Unit tests for P0-P2 server-request reduction and performance optimizations (Server 58+)."""
+"""Unit tests for P0-P2 server-request reduction and performance optimizations."""
 
 from types import SimpleNamespace
 
@@ -13,7 +13,7 @@ from linhvuong.scan import Scanner
 from linhvuong.tasks.base import TaskContext
 from linhvuong.tasks.building import BuildingPlan, BuildingTask
 from linhvuong.tasks.crafting import WeaponCrafter
-from linhvuong.tasks.goi_dan import GoiDan, VONG_LINH
+from linhvuong.tasks.goi_man import GoiMan, VONG_LINH
 from linhvuong.tasks.morale import MoraleTrainer
 from linhvuong.tasks.research import ResearchTask, TechPlan
 
@@ -36,25 +36,43 @@ class _FakeSession:
         self.proxies = {}
         self.cookies = {"uid": "95"}
 
-    def _dispatch(self, key, payload):
-        self.calls.append((key, dict(payload or {})))
-        if key == "/api/map/query":
-            mid = int((payload or {})["mid"])
+    def _dispatch(self, key, data):
+        d = dict(data or {})
+        self.calls.append((key, d))
+        if key == "Map.ashx?id=6":
+            mid = int(d["mid"])
             handler = self.map_views.get(mid, {"npc_tent": []})
             return _Resp(handler() if callable(handler) else handler)
         handler = self.handlers.get(key, {"ret": 0})
         if callable(handler):
-            return _Resp(handler(payload or {}))
+            return _Resp(handler(d))
         if isinstance(handler, list):
             return _Resp(handler.pop(0))
         return _Resp(handler)
 
     def get(self, url, params=None, headers=None, timeout=None):
         path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        return self._dispatch(path, params)
+        p = dict(params or {})
+        aliases = {
+            "/api/map/query": ("Map.ashx?id=6", p),
+            "/api/city/list": ("Common.ashx?id=29", p),
+            "/api/city/pageofficial": ("Common.ashx?id=32", {"type": str(p.get("heroType", "2"))}),
+            "/api/city/pagemytroopslist": ("Common.ashx?id=76", {"cid": str(p.get("cityTentId", ""))}),
+            "/api/city/pagebuilding": ("Common.ashx?id=77", {"cid": str(p.get("cityTentId", ""))}),
+            "/api/building/list": ("City.ashx?id=5", {"tid": str(p.get("cityTentId", ""))}),
+            "/api/city/pagearmament": ("Common.ashx?id=27", p),
+            "/api/city/info": ("City.ashx?id=6", {"tid": str(p.get("cityId", ""))}),
+            "/api/resource/info": ("City.ashx?id=20", {"tid": str(p.get("cityTentId", ""))}),
+        }
+        ep, mapped = aliases.get(path, (path, p))
+        return self._dispatch(ep, mapped)
 
     def post(self, url, data=None, headers=None, timeout=None):
-        key = url.split("/GateWay/")[1] if "/GateWay/" in url else "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        if "/GateWay/" in url:
+            key = url.split("/GateWay/")[1]
+        else:
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            key = "City.ashx?id=50" if path == "/api/city/current" else ("OPT.ashx?id=65" if path == "/api/building/update" else path)
         return self._dispatch(key, data)
 
 
@@ -65,24 +83,22 @@ def _army_row(gid: int, name: str, morale: int, upgrading_time: int = 0) -> list
 def test_fetch_roster_slim_skips_cities_and_civil():
     server = _FakeSession(
         handlers={
-            "/api/city/pageofficial": lambda d: {
+            "Common.ashx?id=32": lambda d: {
                 "ret": 0,
-                "data": {
-                    "ret": 0,
-                    "list": (
-                        [[1, "Thành 1", 100, 200, [[10, "Triệu Vân", "", 2, 0, 0, 100, 100, 0, 0, 0, 0, 0, 0, 0]]]]
-                        if int(d.get("heroType", 2)) == 2
-                        else [[1, "Thành 1", 100, 200, [[99, "Tuân Úc", "", 1, 1, 0, 80, 100, 0, 0, 0, 0, 0, 0, 0]]]]
-                    ),
-                },
+                "list": [
+                    [1, "Thành 1", 100, 200, [[10, "Triệu Vân", "", 2, 0, 0, 100, 100, 0, 0, 0, 0, 0, 0, 0]]]
+                ]
+                if str(d.get("type")) == "2"
+                else [[1, "Thành 1", 100, 200, [[99, "Tuân Úc", "", 1, 1, 0, 80, 100, 0, 0, 0, 0, 0, 0, 0]]]],
             },
-            "/api/city/pagemytroopslist": {
+            "Common.ashx?id=76": {
                 "ret": 0,
-                "data": {"ret": 0, "list": [[1, "Thành 1", [_army_row(10, "Triệu Vân", 100)]]]},
+                "list": [[1, "Thành 1", [_army_row(10, "Triệu Vân", 100)]]],
             },
+            "Common.ashx?id=65": {"ret": 0, "list": []},
         }
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
 
     roster = fetch_roster(gw, only_base_ids=[1], include_civil=False, include_cities=False)
     assert any(g.id == 10 for g in roster.generals_of(1))
@@ -90,9 +106,10 @@ def test_fetch_roster_slim_skips_cities_and_civil():
     assert [c.id for c in roster.cities] == [1]
 
     called_keys = [k for k, _ in server.calls]
-    assert "/api/city/list" not in called_keys
-    hero_types = [int(d.get("heroType", 0)) for k, d in server.calls if k == "/api/city/pageofficial"]
-    assert hero_types == [2]
+    assert "Common.ashx?id=29" not in called_keys
+    assert "City.ashx?id=7" not in called_keys
+    c32_types = [d.get("type") for k, d in server.calls if k == "Common.ashx?id=32"]
+    assert c32_types == ["2"]
 
 
 def test_gateway_map_view_cache_and_invalidation():
@@ -104,7 +121,7 @@ def test_gateway_map_view_cache_and_invalidation():
         return {"ret": 0, "npc_tent": [], "seq": calls["count"]}
 
     server = _FakeSession(map_views={mid: _map_handler})
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
 
     first = gw.map_view(mid, cache_ttl=10.0)
     second = gw.map_view(mid, cache_ttl=10.0)
@@ -121,12 +138,13 @@ def test_gateway_map_view_cache_and_invalidation():
     assert fourth["seq"] == 3
 
 
-def test_goi_dan_invalidates_stale_map_cache_after_calling_npc():
+def test_goi_man_invalidates_stale_map_cache_after_calling_npc():
     mid = mid_from_coords(2, 2)
     server = _FakeSession(
         map_views={mid: {"npc_tent": []}},
         handlers={
-            "/api/city/current": {"ret": 0},
+            "Common.ashx?id=32": {"ret": 0, "list": [[123, "Thanh", 0, 0, [[10, "Gen10", "", 2, 0, 0, 4, 100, 100, 100]]]]},
+            "City.ashx?id=50": {"ret": 0},
             "OPT.ashx?id=69": lambda d: server.map_views.update(
                 {mid: {"npc_tent": [[888, VONG_LINH, mid]]}}
             )
@@ -134,12 +152,12 @@ def test_goi_dan_invalidates_stale_map_cache_after_calling_npc():
             "OPT.ashx?id=53": {"ret": 0},
         },
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
     assert gw.map_view(mid, cache_ttl=30.0)["npc_tent"] == []
 
     locks = TargetLocks()
     scanner = Scanner(gw, locks, delay=0.0, sleep=lambda s: None, map_cache_ttl=30.0)
-    task = GoiDan(
+    task = GoiMan(
         TaskContext(gw, scanner, locks, notify=lambda m: None),
         generals=[10],
         origin=(2, 2),
@@ -172,30 +190,33 @@ def test_gateway_proxy_failover_capped():
 
     sess = _AlwaysTimeoutSession()
     pool.apply_to_session(sess)
-    gw = GatewayClient(58, sess, sleep=lambda s: None, max_retries=2, proxy_pool=pool, max_failovers=2)
+    gw = GatewayClient(53, sess, sleep=lambda s: None, max_retries=2, proxy_pool=pool, max_failovers=2)
 
     out = gw.call("Common.ashx", 1, {})
     assert out is None
+    # 2 failovers (capped at max_failovers=2) + 2 normal retry attempts = 4 calls
     assert sess.calls == 4
 
 
 def test_morale_adjust_skips_api76_and_train_multiple_batches_sync():
     server = _FakeSession(
         handlers={
-            "/api/city/pagemytroopslist": [
+            "Common.ashx?id=76": [
+                # Initial city sync before OPT 47
                 {
                     "ret": 0,
-                    "data": {"ret": 0, "list": [[101, "Thành 1", [_army_row(10, "Tướng A", 90, 0), _army_row(11, "Tướng B", 90, 0)]]]},
+                    "list": [[101, "Thành 1", [_army_row(10, "Tướng A", 90, 0), _army_row(11, "Tướng B", 90, 0)]]],
                 },
+                # Post-dispatch batch sync (already updated to 100 after trigger)
                 {
                     "ret": 0,
-                    "data": {"ret": 0, "list": [[101, "Thành 1", [_army_row(10, "Tướng A", 100, 0), _army_row(11, "Tướng B", 100, 0)]]]},
+                    "list": [[101, "Thành 1", [_army_row(10, "Tướng A", 100, 0), _army_row(11, "Tướng B", 100, 0)]]],
                 },
             ],
             "OPT.ashx?id=47": {"ret": 0, "add_point": 10},
         }
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
     trainer = MoraleTrainer(gw, sleep_fn=lambda s: None, poll_interval=5.0)
 
     base_gens = {
@@ -211,7 +232,7 @@ def test_morale_adjust_skips_api76_and_train_multiple_batches_sync():
     )
     assert ready is False
     assert len(reasons) == 1
-    assert not any(k == "/api/city/pagemytroopslist" for k, _ in server.calls)
+    assert not any(k == "Common.ashx?id=76" for k, _ in server.calls)
     assert sum(1 for k, _ in server.calls if k == "OPT.ashx?id=47") == 1
 
     server.calls.clear()
@@ -223,7 +244,7 @@ def test_morale_adjust_skips_api76_and_train_multiple_batches_sync():
         target_morale=100,
     )
     assert res[10]["success"] and res[11]["success"]
-    c76_count = sum(1 for k, _ in server.calls if k == "/api/city/pagemytroopslist")
+    c76_count = sum(1 for k, _ in server.calls if k == "Common.ashx?id=76")
     opt47_count = sum(1 for k, _ in server.calls if k == "OPT.ashx?id=47")
     assert opt47_count == 2
     assert c76_count == 2
@@ -232,13 +253,13 @@ def test_morale_adjust_skips_api76_and_train_multiple_batches_sync():
 def test_building_task_busy_skip_comfort_throttle_and_resource_cooldown():
     server = _FakeSession(
         handlers={
-            "/api/city/pagebuilding": {
+            "Common.ashx?id=77": {
                 "ret": 0,
-                "data": {"ret": 0, "list": [{"slot": 1, "bid": 1, "time_left": 1200}]},
+                "list": [{"slot": 1, "bid": 1, "time_left": 1200}],
             }
         }
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
     plans = [BuildingPlan(pid=1, gid=1, target_level=10)]
     task = BuildingTask(
         gw,
@@ -251,17 +272,18 @@ def test_building_task_busy_skip_comfort_throttle_and_resource_cooldown():
     )
     assert task.run_once() == "slots_busy"
     assert task.run_once() == "slots_busy"
-    assert sum(1 for k, _ in server.calls if k == "/api/city/pagebuilding") == 1
+    assert sum(1 for k, _ in server.calls if k == "Common.ashx?id=77") == 1
 
     server2 = _FakeSession(
         handlers={
-            "/api/city/pagebuilding": {"ret": 0, "data": {"ret": 0, "list": []}},
-            "/api/city/info": {"ret": 0, "data": {"m_lmorale_current": 100, "m_lmorale_complaint": 0}},
-            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 1, "m_lgid": 1, "m_llevel": 5}]}},
-            "/api/building/update": {"ret": 32},
+            "Common.ashx?id=77": {"ret": 0, "list": []},
+            "City.ashx?id=6": {"ret": 0},
+            "City.ashx?id=5": {"ret": 0, "data": {"items": [{"m_lpos": 1, "m_lgid": 1, "m_llevel": 5}]}},
+            "City.ashx?id=20": {"ret": 0},
+            "OPT.ashx?id=65": {"ret": 32},
         }
     )
-    gw2 = GatewayClient(58, server2, sleep=lambda s: None)
+    gw2 = GatewayClient(53, server2, sleep=lambda s: None)
     task2 = BuildingTask(
         gw2,
         city_id=101,
@@ -274,8 +296,8 @@ def test_building_task_busy_skip_comfort_throttle_and_resource_cooldown():
     task2.resource_cooldown = 90.0
     assert task2.run_once() == "insufficient_resources"
     assert task2.run_once() == "insufficient_resources"
-    assert sum(1 for k, _ in server2.calls if k == "/api/city/info") == 1
-    assert sum(1 for k, _ in server2.calls if k == "/api/building/update") == 1
+    assert sum(1 for k, _ in server2.calls if k == "City.ashx?id=6") == 1
+    assert sum(1 for k, _ in server2.calls if k == "OPT.ashx?id=65") == 1
 
 
 def test_research_task_caches_univ_no_dup_switch_and_busy_skip():
@@ -285,13 +307,13 @@ def test_research_task_caches_univ_no_dup_switch_and_busy_skip():
                 {"ret": 0, "tech": {}},
                 {"ret": 0, "tech": {}},
             ],
-            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 9, "m_lgid": 6, "m_llevel": 10}]}},
+            "City.ashx?id=5": {"ret": 0, "buildings": [{"pid": 9, "gid": 6, "level": 10}]},
             "Build.ashx?id=2": {"ret": 0, "list": [{"id": 1, "level": 5}]},
-            "/api/city/current": {"ret": 0},
+            "City.ashx?id=50": {"ret": 0},
             "OPT.ashx?id=44": {"ret": 0},
         }
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
     task = ResearchTask(
         gw,
         city_id=2001,
@@ -300,18 +322,18 @@ def test_research_task_caches_univ_no_dup_switch_and_busy_skip():
     )
     assert task.run_once() == "researching"
     assert task.run_once() == "researching"
-    assert sum(1 for k, _ in server.calls if k == "/api/building/list") == 1
-    assert sum(1 for k, _ in server.calls if k == "/api/city/current") == 2
+    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=5") == 1
+    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=50") == 2
 
     server_busy = _FakeSession(
         handlers={
             "City.ashx?id=37": {"ret": 0, "tech": {"techid": 1, "time_left": 1200}},
-            "/api/city/current": {"ret": 0},
-            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 9, "m_lgid": 6, "m_llevel": 10}]}},
+            "City.ashx?id=50": {"ret": 0},
+            "City.ashx?id=5": {"ret": 0, "buildings": [{"pid": 9, "gid": 6, "level": 10}]},
             "Build.ashx?id=2": {"ret": 0, "list": [{"id": 1, "level": 5}]},
         }
     )
-    gw_busy = GatewayClient(58, server_busy, sleep=lambda s: None)
+    gw_busy = GatewayClient(53, server_busy, sleep=lambda s: None)
     task_busy = ResearchTask(gw_busy, city_id=2001, plans=[TechPlan(tech_id=1, target_level=10)], auto_art_of_war=False)
     assert task_busy.run_once() == "research_busy"
     assert task_busy.run_once() == "research_busy"
@@ -321,18 +343,18 @@ def test_research_task_caches_univ_no_dup_switch_and_busy_skip():
 def test_weapon_crafter_caches_workshop_and_skips_switch_city():
     server = _FakeSession(
         handlers={
-            "/api/city/current": {"ret": 0},
-            "/api/building/list": {"ret": 0, "data": {"items": [{"m_lpos": 11, "m_lgid": 13, "m_llevel": 10}]}},
-            "Build.ashx?id=2": {"ret": 0, "list": []},
+            "City.ashx?id=50": {"ret": 0},
+            "City.ashx?id=5": {"ret": 0, "buildings": [{"pid": 11, "gid": 13, "level": 10}]},
+            "build.ashx?id=2": {"ret": 0, "list": []},
             "OPT.ashx?id=38": {"ret": 0},
         }
     )
-    gw = GatewayClient(58, server, sleep=lambda s: None)
+    gw = GatewayClient(53, server, sleep=lambda s: None)
     crafter = WeaponCrafter(gw, workshop_cache_ttl=300.0)
 
     ok1, _, _ = crafter.craft_once(city_id=101, weapon_id=101, amount=10, switch_city=True)
     ok2, _, _ = crafter.craft_once(city_id=101, weapon_id=101, amount=10, switch_city=False)
     assert ok1 is True
     assert ok2 is True
-    assert sum(1 for k, _ in server.calls if k == "/api/building/list") == 1
-    assert sum(1 for k, _ in server.calls if k == "/api/city/current") == 1
+    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=5") == 1
+    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=50") == 1

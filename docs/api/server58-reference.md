@@ -486,3 +486,16 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 | `8599` | `"请求处理失败，请稍后重试"` (HTTP 400 JSON) | `Common.ashx?id=45`, hệ thống bận |
 | `8601` | `"操作结果尚未确认..."` | `Build.ashx?id=1` trực tiếp |
 | `198599` | Hết hạn phiên đăng nhập | Cần relogin |
+
+---
+
+## 5. Endpoint từ nhánh `main` đang chờ kiểm chứng trực tiếp trên `sg58`
+
+Các endpoint sau được hợp nhất từ nhánh `main` (v2.1.0) và chưa được bắt gói trực tiếp trên `sg58.dipan.com`; cần kiểm chứng khi chạy live:
+
+| Endpoint | Chức năng | Ghi chú tương thích S58 |
+| :--- | :--- | :--- |
+| `Common.ashx?id=41` | Tổng hợp cảnh báo quân tấn công (`lCityCampID=0`) | Nếu S58 trả `ret=1`, `IncomingAttackMonitor` tự chốt `_summary_api_unsupported = True` và fallback sang gọi `Common.ashx?id=40` (`tid=<base_id>`) cho từng Căn Cứ |
+| `Common.ashx?id=149` | Truy vấn danh sách quân giới / kho nâng cấp tại Quân Giới Khố | Chờ kiểm chứng schema phản hồi thực tế trên `sg58` |
+| `OPT.ashx?id=186` | Thực thi nâng cấp quân giới tại Quân Giới Khố | Đã đánh dấu non-idempotent trong `NON_IDEMPOTENT_APIS` (không retry khi lỗi mạng/502) |
+| `OPT.ashx?id=5` (`lType=0\|1\|2`) | Luyện Văn — bổ nhiệm / bãi nhiệm Thái thú & Quân sư | Chờ kiểm chứng live trên `sg58` (đặc biệt hành vi khi đương nhiệm bận hoặc đổi chức vụ) |

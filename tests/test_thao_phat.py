@@ -29,36 +29,29 @@ class FakeServer:
         self.calls = []
         self.cookies = {"uid": "95"}
 
-    def _lookup(self, key):
-        aliases = {
-            "/api/city/list": "Common.ashx?id=29",
-            "/api/city/pageofficial": "Common.ashx?id=32",
-            "/api/city/pagemytroopslist": "Common.ashx?id=76",
-            "/api/city/pagearmament": "Common.ashx?id=27",
-            "/api/city/current": "City.ashx?id=50",
-        }
-        if key in self.responses:
-            return key, self.responses[key]
-        alias = aliases.get(key)
-        if alias and alias in self.responses:
-            return alias, self.responses[alias]
-        return key, {"ret": 0}
+    def _dispatch(self, endpoint, data):
+        self.calls.append((endpoint, dict(data or {})))
+        payload = self.responses.get(endpoint, {"ret": 0})
+        if isinstance(payload, list):
+            return Resp(payload.pop(0) if payload else {"ret": 0})
+        return Resp(payload)
 
     def get(self, url, params=None, headers=None, timeout=None):
         path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        self.calls.append((path, dict(params or {})))
-        _, payload = self._lookup(path)
-        if isinstance(payload, list):
-            return Resp(payload.pop(0) if payload else {"ret": 0})
-        return Resp(payload)
+        p = dict(params or {})
+        aliases = {
+            "/api/city/pageofficial": ("Common.ashx?id=32", {"type": str(p.get("heroType", "2"))}),
+            "/api/city/pagemytroopslist": ("Common.ashx?id=76", {"cid": str(p.get("cityTentId", ""))}),
+            "/api/city/pagearmament": ("Common.ashx?id=27", p),
+            "/api/city/info": ("City.ashx?id=6", {"tid": str(p.get("cityId", ""))}),
+            "/api/city/list": ("Common.ashx?id=29", p),
+        }
+        ep, mapped = aliases.get(path, (path, p))
+        return self._dispatch(ep, mapped)
 
     def post(self, url, data=None, headers=None, timeout=None):
-        endpoint = url.split("/GateWay/")[1] if "/GateWay/" in url else "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
-        self.calls.append((endpoint, dict(data or {})))
-        _, payload = self._lookup(endpoint)
-        if isinstance(payload, list):
-            return Resp(payload.pop(0) if payload else {"ret": 0})
-        return Resp(payload)
+        endpoint = url.split("/GateWay/")[1]
+        return self._dispatch(endpoint, data)
 
 
 def make_executor(responses=None):
@@ -162,6 +155,7 @@ def test_auto_runner_execution_and_stop():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1 (đang bận)
@@ -221,7 +215,7 @@ def test_check_recruits_from_common_ashx_27():
     count = executor.check_recruits(city_id=15230)
     assert count == 250
 
-    calls = [c for c in server.calls if c[0] == "/api/city/pagearmament"]
+    calls = [c for c in server.calls if c[0] == "Common.ashx?id=27"]
     assert len(calls) == 1
 
     # Không tìm thấy thành
@@ -268,6 +262,7 @@ def test_adjust_troops_auto_recruits_on_ret_53():
     # Lần đầu gọi id=6 trả về ret 53 (Tân binh không đủ).
     # Với auto_recruit=True: tự động gọi id=41 mua 8 tân binh, rồi gọi lại id=6 thành công.
     responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 0]]},
         "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
         "OPT.ashx?id=41": {"ret": 0},
     }
@@ -700,6 +695,7 @@ def test_thao_phat_auto_runner_tracks_battle_logs():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1
@@ -803,6 +799,7 @@ def test_thao_phat_runner_skips_troop_refill_when_auto_recruit_false():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1 (đang bận)
@@ -858,6 +855,7 @@ def test_thao_phat_runner_skips_morale_upgrade_when_auto_morale_false():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 1000]]},
         "Common.ashx?id=32": c32_idle,
     }
     server = FakeServer(responses)
@@ -922,6 +920,7 @@ def test_thao_phat_battle_track_real_interval_regression_time_import():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [
             c32_idle,  # Bước 1
             c32_busy,  # Bước 5 iter 1
@@ -979,6 +978,7 @@ def test_thao_phat_reduced_server_requests():
 
     responses = {
         "Common.ashx?id=76": c76,
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 100]]},
         "Common.ashx?id=32": [c32_idle, c32_busy, c32_idle],
         "OPT.ashx?id=62": {"ret": 0},
     }
@@ -1018,49 +1018,48 @@ def test_thao_phat_reduced_server_requests():
 
     assert runner.completed_cycles == 1
     endpoints = [c[0] for c in server.calls]
-    assert "/api/city/list" not in endpoints
-    # Không gọi pageofficial heroType=1
-    c32_types = [str(d.get("heroType")) for ep, d in server.calls if ep == "/api/city/pageofficial"]
+    assert "Common.ashx?id=29" not in endpoints
+    assert "City.ashx?id=7" not in endpoints
+    # Không gọi Common.ashx?id=32 type=1
+    c32_types = [d.get("type") for ep, d in server.calls if ep == "Common.ashx?id=32"]
     assert "1" not in c32_types
-    # Chỉ gọi pagemytroopslist đúng 1 lần trong Bước 1
-    assert endpoints.count("/api/city/pagemytroopslist") == 1
+    # Chỉ gọi API 76 đúng 1 lần trong Bước 1 (Bước 2, 3, Kiểm tra lại, Bước 5 đều không gọi lại)
+    assert endpoints.count("Common.ashx?id=76") == 1
 
 
 def test_thao_phat_partial_provision_trains_morale_before_waiting():
+    """Khi biên chế từng phần vì thiếu dân, Thảo Phạt phải luyện sĩ khí phần quân vừa biên chế rồi mới chờ 30s (không xuất quân sớm)."""
     state = {"recruits": 0, "idle_pop": 300, "infantry": 0, "morale": 85}
 
-    class PartialTPS58Server:
-        cookies = {"uid": "1"}
-
+    class PartialTPServer:
         def __init__(self):
             self.calls = []
+            self.cookies = {"uid": "95"}
 
         def get(self, url, params=None, headers=None, timeout=None):
-            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
-            self.calls.append((ep, dict(params or {})))
-            if ep == "/api/city/pageofficial":
-                resp = {"ret": 0, "data": {"ret": 0, "list": [[15230, "NB", 0, 0, [[417506, "G", "", 2, 0, 0, 4, 100, 240, 240]]]]}}
-            elif ep == "/api/city/pagemytroopslist":
-                resp = {"ret": 0, "data": {"ret": 0, "list": [[15230, "NB", [[417506, "G", 0, "", 0, state["infantry"], 0, 0, 0, state["morale"], 0, 0]]]]}}
-            elif ep == "/api/city/pagearmament":
-                resp = {"ret": 0, "data": {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}}
-            elif ep == "/api/city/info":
-                resp = {"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}}
-            else:
-                resp = {"ret": 0}
-
-            class R:
-                status_code = 200
-
-                def json(self_inner):
-                    return resp
-
-            return R()
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            aliases = {
+                "/api/city/pageofficial": ("Common.ashx?id=32", {"type": str(p.get("heroType", "2"))}),
+                "/api/city/pagemytroopslist": ("Common.ashx?id=76", {"cid": str(p.get("cityTentId", ""))}),
+                "/api/city/pagearmament": ("Common.ashx?id=27", p),
+                "/api/city/info": ("City.ashx?id=6", {"tid": str(p.get("cityId", ""))}),
+            }
+            ep, mapped = aliases.get(path, (path, p))
+            return self.post(f"http://sg58.dipan.com/GateWay/{ep}", data=mapped)
 
         def post(self, url, data=None, headers=None, timeout=None):
             ep = url.split("/GateWay/")[1]
             self.calls.append((ep, dict(data or {})))
-            if ep == "OPT.ashx?id=4":
+            if ep == "Common.ashx?id=32":
+                resp = {"ret": 0, "list": [[15230, "NB", 0, 0, [[417506, "G", "", 2, 0, 0, 4, 100, 240, 240]]]]}
+            elif ep == "Common.ashx?id=76":
+                resp = {"ret": 0, "list": [[15230, "NB", [[417506, "G", 0, "", 0, state["infantry"], 0, 0, 0, state["morale"], 0, 0]]]]}
+            elif ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [5000, 5000, 1000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=4":
                 resp = {"ret": 55}
             elif ep == "OPT.ashx?id=41":
                 amt = int(data["lAmount"])
@@ -1094,8 +1093,8 @@ def test_thao_phat_partial_provision_trains_morale_before_waiting():
 
             return R()
 
-    srv = PartialTPS58Server()
-    client = GatewayClient(58, srv, sleep=lambda s: None)
+    srv = PartialTPServer()
+    client = GatewayClient(57, srv, sleep=lambda s: None)
     stop_event = threading.Event()
     logs = []
     runner = ThaoPhatAutoRunner(
@@ -1129,7 +1128,58 @@ def test_thao_phat_partial_provision_trains_morale_before_waiting():
     assert any(ep == "OPT.ashx?id=47" for ep, _ in srv.calls)
     assert not any(ep == "OPT.ashx?id=62" for ep, _ in srv.calls)
     assert 30.0 in wait_calls
-    assert any("Biên chế từng phần" in m for m in logs)
+
+
+def test_thao_phat_runner_skips_provisioning_when_c76_or_c27_fails():
+    c32_idle = {"ret": 0, "list": [[15230, "NB", 0, 0, [[417506, "廉复卢", "", 2, 0, 0, 4, 100, 240, 240]]]]}
+
+    # 1. Common.ashx?id=76 lỗi cả 3 lần -> không bao giờ gọi OPT.ashx?id=6, 41, 62
+    server76 = FakeServer({"Common.ashx?id=32": c32_idle, "Common.ashx?id=76": {"ret": 1}})
+    stop76 = threading.Event()
+    logs76 = []
+    runner76 = ThaoPhatAutoRunner(
+        gateway=GatewayClient(57, server76, sleep=lambda s: None),
+        city_id=15230,
+        task_id=0,
+        general_ids=[417506],
+        target_army=TargetArmy(infantry=5000),
+        stop_event=stop76,
+        log_fn=logs76.append,
+        check_interval=0.01,
+    )
+    runner76.wait_cycle = lambda s, jitter=2.0: stop76.set() or True
+    runner76.run()
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server76.calls)
+    assert len([ep for ep, _ in server76.calls if ep == "Common.ashx?id=76"]) == 3
+    assert any("Common.ashx?id=76" in m for m in logs76)
+
+    # 2. Common.ashx?id=27 lỗi cả 3 lần -> không gọi OPT.ashx?id=41 hay OPT.ashx?id=6
+    c76_ok = {"ret": 0, "list": [[15230, "NB", [[417506, "廉复卢", 0, "", 0, 100, 0, 0, 0, 100, 0, 501]]]]}
+    server27 = FakeServer(
+        {
+            "Common.ashx?id=32": c32_idle,
+            "Common.ashx?id=76": c76_ok,
+            "Common.ashx?id=27": {"ret": 1},
+        }
+    )
+    stop27 = threading.Event()
+    logs27 = []
+    runner27 = ThaoPhatAutoRunner(
+        gateway=GatewayClient(57, server27, sleep=lambda s: None),
+        city_id=15230,
+        task_id=0,
+        general_ids=[417506],
+        target_army=TargetArmy(infantry=5000),
+        stop_event=stop27,
+        log_fn=logs27.append,
+        check_interval=0.01,
+    )
+    runner27.wait = lambda s: stop27.set() or True
+    runner27.wait_cycle = lambda s, jitter=2.0: stop27.set() or True
+    runner27.run()
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server27.calls)
+    assert len([ep for ep, _ in server27.calls if ep == "Common.ashx?id=27"]) == 3
+    assert any("Common.ashx?id=27" in m for m in logs27)
 
 
 

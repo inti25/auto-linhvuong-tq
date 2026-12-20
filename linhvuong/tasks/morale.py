@@ -5,9 +5,11 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-from ..gateway import GatewayClient
+from ..gateway import GatewayClient, call_read_fn
+from .base import CaptchaRequired
 
 logger = logging.getLogger("linhvuong.tasks.morale")
+MAX_MORALE = 100
 
 
 def _dispatch_on_step(cb: Optional[Callable], cur: int, tgt: int, msg: str = "") -> None:
@@ -36,27 +38,47 @@ class MoraleTrainer:
         self.poll_interval = max(0.001, poll_interval)
         self.sleep_fn = sleep_fn or getattr(gateway, "_sleep", time.sleep)
 
+    def fetch_city_generals_morale_info(self, city_id: int) -> Optional[dict[int, tuple[int, int]]]:
+        """Đọc sĩ khí và upgrading_time từ /api/city/pagemytroopslist; trả về None nếu máy chủ lỗi."""
+        resp = call_read_fn(
+            lambda: self.gateway.page_mytroops_list(city_id),
+            validator=lambda r: isinstance(r.get("list"), list),
+            sleep_fn=self.sleep_fn,
+            gateway=self.gateway,
+            log_label=f"GET /api/city/pagemytroopslist?cityTentId={city_id}",
+        )
+        if resp is None:
+            return None
+        result: dict[int, tuple[int, int]] = {}
+        for entry in resp.get("list", []):
+            if len(entry) > 2 and isinstance(entry[2], list):
+                for g in entry[2]:
+                    try:
+                        gid = int(g[0])
+                        cur_m = int(g[9]) if len(g) > 9 else 0
+                        up_t = int(g[10]) if len(g) > 10 else 0
+                        result[gid] = (cur_m, up_t)
+                    except (ValueError, TypeError, IndexError):
+                        continue
+        return result
+
     def get_city_generals_morale_info(self, city_id: int) -> dict[int, tuple[int, int]]:
-        """Lấy sĩ khí hiện tại và thời gian nâng dở (upgrading_time) cho tất cả tướng trong thành từ /api/city/pagemytroopslist.
+        """Lấy sĩ khí hiện tại và thời gian nâng dở (upgrading_time) cho tất cả tướng trong thành từ API 76.
 
         Trả về {general_id: (current_morale, upgrading_time)}.
         """
-        result: dict[int, tuple[int, int]] = {}
-        try:
-            resp = self.gateway.page_mytroops_list(city_id) or {}
-            for entry in resp.get("list", []):
-                if len(entry) > 2 and isinstance(entry[2], list):
-                    for g in entry[2]:
-                        try:
-                            gid = int(g[0])
-                            cur_m = int(g[9]) if len(g) > 9 else 0
-                            up_t = int(g[10]) if len(g) > 10 else 0
-                            result[gid] = (cur_m, up_t)
-                        except (ValueError, TypeError, IndexError):
-                            continue
-        except Exception as e:
-            logger.warning(f"Không thể đọc thông tin sĩ khí thành {city_id} từ API 76: {e}")
-        return result
+        info = self.fetch_city_generals_morale_info(city_id)
+        return info if info is not None else {}
+
+    def fetch_general_morale_info(self, city_id: int, general_id: int) -> tuple[Optional[int], int, bool]:
+        """Trả về (current_morale, upgrading_time, is_reliable) từ Common.ashx?id=76."""
+        city_info = self.fetch_city_generals_morale_info(city_id)
+        if city_info is None:
+            return None, 0, False
+        if general_id in city_info:
+            cur_m, up_t = city_info[general_id]
+            return cur_m, up_t, True
+        return None, 0, True
 
     def get_general_morale_info(self, city_id: int, general_id: int) -> tuple[Optional[int], int]:
         """Lấy sĩ khí hiện tại và thời gian nâng sĩ khí còn lại (upgrading_time) từ API 76.
@@ -64,10 +86,8 @@ class MoraleTrainer:
         Trả về (current_morale, upgrading_time). Nếu không tìm thấy hoặc API không trả về
         danh sách, trả về (None, 0).
         """
-        city_info = self.get_city_generals_morale_info(city_id)
-        if general_id in city_info:
-            return city_info[general_id]
-        return None, 0
+        cur_m, up_t, _ = self.fetch_general_morale_info(city_id, general_id)
+        return cur_m, up_t
 
     def train_general_morale(
         self,
@@ -99,9 +119,16 @@ class MoraleTrainer:
                 return False, curr, "Đã bị dừng bởi người dùng"
 
             # Kiểm tra trạng thái máy chủ cập nhật
-            cur_m, up_t = self.get_general_morale_info(city_id, general_id)
-            if cur_m is not None:
-                curr = cur_m
+            cur_m, up_t, reliable = self.fetch_general_morale_info(city_id, general_id)
+            if not reliable:
+                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
+                return False, curr, err_msg
+            if cur_m is None:
+                err_msg = "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)"
+                _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
+                return False, curr, err_msg
+            curr = cur_m
 
             is_ready_by_travel = (
                 travel_time > 0
@@ -142,37 +169,29 @@ class MoraleTrainer:
             }
             resp = self.gateway.call("OPT.ashx", 47, payload) or {}
             ret = resp.get("ret", -1)
+            if ret in (110, 73):
+                raise CaptchaRequired()
 
             if ret == 0:
                 step_count += 1
-                # Nếu API 76 không hỗ trợ mock trong unit test, cập nhật lạc quan
-                if cur_m is None:
-                    curr += add_point
-                    _dispatch_on_step(
-                        on_step, curr, target_morale, f"Đã tăng +{add_point} ({curr}/{target_morale})"
-                    )
+                cur_m, up_t, reliable = self.fetch_general_morale_info(city_id, general_id)
+                if not reliable or cur_m is None:
+                    err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                    _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
+                    return False, curr, err_msg
+                curr = cur_m
+                is_ready_by_travel = (
+                    travel_time > 0
+                    and (curr + 10 >= target_morale or curr >= target_morale)
+                    and 0 < up_t <= travel_time
+                )
+                if curr >= target_morale or is_ready_by_travel:
                     if curr >= target_morale:
-                        return (
-                            True,
-                            curr,
-                            f"Đã luyện thành công sau {step_count} đợt ({curr}/{target_morale})",
-                        )
-                else:
-                    cur_m, up_t = self.get_general_morale_info(city_id, general_id)
-                    if cur_m is not None:
-                        curr = cur_m
-                    is_ready_by_travel = (
-                        travel_time > 0
-                        and (curr + 10 >= target_morale or curr >= target_morale)
-                        and 0 < up_t <= travel_time
-                    )
-                    if curr >= target_morale or is_ready_by_travel:
-                        if curr >= target_morale:
-                            msg = f"Đã luyện thành công sau {step_count} đợt ({curr}/{target_morale})"
-                        else:
-                            msg = f"Sĩ khí đang nâng ({curr} -> {min(100, curr + 10)}) còn {up_t}s <= hành quân {travel_time}s (Sẵn sàng xuất quân)"
-                        _dispatch_on_step(on_step, curr, target_morale, f"✅ {msg}")
-                        return True, curr, msg
+                        msg = f"Đã luyện thành công sau {step_count} đợt ({curr}/{target_morale})"
+                    else:
+                        msg = f"Sĩ khí đang nâng ({curr} -> {min(100, curr + 10)}) còn {up_t}s <= hành quân {travel_time}s (Sẵn sàng xuất quân)"
+                    _dispatch_on_step(on_step, curr, target_morale, f"✅ {msg}")
+                    return True, curr, msg
 
                 # Chờ 1 nhịp ngắn để máy chủ cập nhật timer
                 wait_step = min(1.0, self.poll_interval)
@@ -183,8 +202,8 @@ class MoraleTrainer:
                     self.sleep_fn(wait_step)
             else:
                 # Kiểm tra lại xem có phải do đang bận luyện dở chưa sync kịp hay không
-                cur_m, up_t = self.get_general_morale_info(city_id, general_id)
-                if up_t > 0:
+                cur_m, up_t, reliable = self.fetch_general_morale_info(city_id, general_id)
+                if reliable and up_t > 0:
                     continue
 
                 err_msg = f"Máy chủ phản hồi mã lỗi {ret}"
@@ -236,6 +255,7 @@ class MoraleTrainer:
                 "city_id": cid,
                 "name": name,
                 "current_morale": cur_m,
+                "morale_reliable": bool(item.get("morale_reliable", True)),
                 "upgrading_time": 0,
                 "step_count": 0,
                 "completed": False,
@@ -289,8 +309,10 @@ class MoraleTrainer:
                 for gid, s in states.items()
             }
 
-        # Kiểm tra trước những tướng đã đạt mục tiêu ngay từ đầu
+        # Kiểm tra trước những tướng đã đạt mục tiêu ngay từ đầu (chỉ khi sĩ khí ban đầu đáng tin cậy)
         for gid, st in list(states.items()):
+            if not st["morale_reliable"]:
+                continue
             cur_val = st["current_morale"]
             up_val = st["upgrading_time"]
             is_ready_by_travel = (
@@ -336,15 +358,31 @@ class MoraleTrainer:
                 )
 
                 if needs_sync:
-                    city_info = self.get_city_generals_morale_info(cid)
+                    city_info = self.fetch_city_generals_morale_info(cid)
                     last_city_sync[cid] = now
-                    if city_info:
+                    if city_info is None:
                         for st in c_targets:
-                            gid = st["general_id"]
-                            if gid in city_info:
-                                cur_m, up_t = city_info[gid]
-                                st["current_morale"] = cur_m
-                                st["upgrading_time"] = up_t
+                            _finish_general(
+                                st["general_id"],
+                                False,
+                                st["current_morale"],
+                                "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)",
+                            )
+                        continue
+                    for st in c_targets:
+                        gid = st["general_id"]
+                        if gid in city_info:
+                            cur_m, up_t = city_info[gid]
+                            st["current_morale"] = cur_m
+                            st["upgrading_time"] = up_t
+                            st["morale_reliable"] = True
+                        else:
+                            _finish_general(
+                                gid,
+                                False,
+                                st["current_morale"],
+                                "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)",
+                            )
 
             # 2. Xử lý từng tướng trong danh sách active (gom kích hoạt OPT 47 rồi đồng bộ API 76 theo thành)
             triggered_in_city: dict[int, list[tuple[dict, int]]] = {}
@@ -400,6 +438,8 @@ class MoraleTrainer:
                 }
                 resp = self.gateway.call("OPT.ashx", 47, payload) or {}
                 ret = resp.get("ret", -1)
+                if ret in (110, 73):
+                    raise CaptchaRequired()
 
                 if ret == 0:
                     st["step_count"] += 1
@@ -410,8 +450,8 @@ class MoraleTrainer:
                         time.sleep(random.uniform(0.1, 0.25))
                 else:
                     # Kiểm tra lại xem có phải do đang bận luyện dở chưa kịp cập nhật (tránh mã lỗi 40 lặp lại)
-                    cur_m, new_up_t = self.get_general_morale_info(cid, gid)
-                    if new_up_t > 0:
+                    cur_m, new_up_t, reliable = self.fetch_general_morale_info(cid, gid)
+                    if reliable and new_up_t > 0:
                         st["upgrading_time"] = new_up_t
                         if cur_m is not None:
                             st["current_morale"] = cur_m
@@ -429,58 +469,51 @@ class MoraleTrainer:
             for cid, trig_list in triggered_in_city.items():
                 if stop_event and stop_event.is_set():
                     break
-                city_info = self.get_city_generals_morale_info(cid)
+                city_info = self.fetch_city_generals_morale_info(cid)
                 last_city_sync[cid] = time.time()
                 for st, add_point in trig_list:
                     if st["completed"]:
                         continue
                     gid = st["general_id"]
                     curr = st["current_morale"]
-                    if gid in city_info:
-                        cur_m, new_up_t = city_info[gid]
+                    if city_info is None:
+                        _finish_general(
+                            gid,
+                            False,
+                            curr,
+                            "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)",
+                        )
+                        continue
+                    if gid not in city_info:
+                        _finish_general(
+                            gid,
+                            False,
+                            curr,
+                            "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)",
+                        )
+                        continue
+                    cur_m, new_up_t = city_info[gid]
+                    st["current_morale"] = cur_m
+                    st["upgrading_time"] = new_up_t or 1
+                    is_ready_by_travel = (
+                        travel_time > 0
+                        and (cur_m + 10 >= target_morale or cur_m >= target_morale)
+                        and 0 < st["upgrading_time"] <= travel_time
+                    )
+                    if cur_m >= target_morale or is_ready_by_travel:
+                        if cur_m >= target_morale:
+                            msg = f"Đã luyện thành công sau {st['step_count']} đợt ({cur_m}/{target_morale})"
+                        else:
+                            msg = f"Sĩ khí đang nâng ({cur_m} -> {min(100, cur_m + 10)}) còn {st['upgrading_time']}s <= hành quân {travel_time}s (Sẵn sàng xuất quân)"
+                        _finish_general(gid, True, cur_m, msg)
                     else:
-                        cur_m, new_up_t = None, 0
-
-                    if cur_m is None:
-                        # Fallback cập nhật lạc quan (dành cho server mock / unit tests)
-                        curr += add_point
-                        st["current_morale"] = curr
                         if on_step:
                             _dispatch_on_step(
                                 lambda c, t, m, _gid=gid: on_step(_gid, c, t, m),
-                                curr,
+                                cur_m,
                                 target_morale,
-                                f"Đã tăng +{add_point} ({curr}/{target_morale})",
+                                f"Đã kích hoạt +{add_point} ({cur_m}/{target_morale})",
                             )
-                        if curr >= target_morale:
-                            _finish_general(
-                                gid,
-                                True,
-                                curr,
-                                f"Đã luyện thành công sau {st['step_count']} đợt ({curr}/{target_morale})",
-                            )
-                    else:
-                        st["current_morale"] = cur_m
-                        st["upgrading_time"] = new_up_t or 1
-                        is_ready_by_travel = (
-                            travel_time > 0
-                            and (cur_m + 10 >= target_morale or cur_m >= target_morale)
-                            and 0 < st["upgrading_time"] <= travel_time
-                        )
-                        if cur_m >= target_morale or is_ready_by_travel:
-                            if cur_m >= target_morale:
-                                msg = f"Đã luyện thành công sau {st['step_count']} đợt ({cur_m}/{target_morale})"
-                            else:
-                                msg = f"Sĩ khí đang nâng ({cur_m} -> {min(100, cur_m + 10)}) còn {st['upgrading_time']}s <= hành quân {travel_time}s (Sẵn sàng xuất quân)"
-                            _finish_general(gid, True, cur_m, msg)
-                        else:
-                            if on_step:
-                                _dispatch_on_step(
-                                    lambda c, t, m, _gid=gid: on_step(_gid, c, t, m),
-                                    cur_m,
-                                    target_morale,
-                                    f"Đã kích hoạt +{add_point} ({cur_m}/{target_morale})",
-                                )
 
             # 3. Tính toán nhịp nghỉ giữa các tick và cập nhật đếm ngược cục bộ
             remaining = [st for st in states.values() if not st["completed"]]
@@ -526,22 +559,40 @@ class MoraleTrainer:
         stop_event: Optional[threading.Event] = None,
         refresh_from_server: bool = False,
     ) -> tuple[bool, list[str]]:
-        """Kiểm tra và kích hoạt nâng sĩ khí đồng loạt cho toàn bộ đạo quân trong 1 bước chu kỳ (run_once).
+        """Kiểm tra và kích hoạt luyện sĩ khí đồng loạt cho toàn bộ đạo quân trong 1 bước chu kỳ (run_once).
 
-        - Kích hoạt song song OPT.ashx?id=47 cho TẤT CẢ võ tướng có upgrading_time == 0 và current_morale < target_morale.
+        - `target_morale` đóng vai trò **Sĩ Khí Tối Thiểu** (ngưỡng mở cổng xuất quân);
+          hệ thống luôn ưu tiên kích hoạt OPT.ashx?id=47 để luyện về MAX_MORALE (100) cho TẤT CẢ
+          võ tướng có upgrading_time == 0 và current_morale < MAX_MORALE.
         - Giữa các lượt gọi lệnh kích hoạt có khoảng trễ vi mô ngẫu nhiên 100ms - 250ms chống bot.
         - Tuyệt đối không gửi lệnh nếu tướng đang có upgrading_time > 0 (chặn đứng mã lỗi 40).
+        - Chỉ chặn xuất quân (wait_reasons) khi có tướng có sĩ khí hiện tại < target_morale (hoặc lỗi đọc API 76);
+          nếu mọi tướng đã đạt target_morale (kể cả khi đang upgrading_time > 0), trả về ready=True.
         - Trả về (is_all_ready, wait_reasons).
         """
         if not general_ids:
             return True, []
 
-        target_morale = min(100, max(1, target_morale))
+        min_morale = min(MAX_MORALE, max(0, int(target_morale)))
         wait_reasons: list[str] = []
 
-        # Chỉ đọc lại API 76 nếu caller yêu cầu làm mới hoặc base_gens chưa đủ thông tin
-        need_fetch = refresh_from_server or not base_gens or any(gid not in base_gens for gid in general_ids)
-        gens_morale_info = self.get_city_generals_morale_info(base_id) if (base_id and need_fetch) else {}
+        # Chỉ đọc lại API 76 nếu caller yêu cầu làm mới hoặc base_gens chưa đủ/chưa tin cậy thông tin
+        need_fetch = (
+            refresh_from_server
+            or not base_gens
+            or any(
+                gid not in base_gens or not getattr(base_gens[gid], "morale_reliable", True)
+                for gid in general_ids
+            )
+        )
+        gens_morale_info: Optional[dict[int, tuple[int, int]]] = {}
+        if base_id and need_fetch:
+            gens_morale_info = self.fetch_city_generals_morale_info(base_id)
+            if gens_morale_info is None:
+                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                if on_notify:
+                    on_notify(f"⚠️ [Sĩ khí] {err_msg}")
+                return False, [err_msg]
 
         import random
 
@@ -552,25 +603,41 @@ class MoraleTrainer:
             g = base_gens.get(gid) if base_gens else None
             gname = getattr(g, "name", str(gid)) if g else str(gid)
 
-            # Ưu tiên thông tin từ API 76 vừa đọc, fallback sang base_gens
-            if gid in gens_morale_info:
+            # Ưu tiên thông tin từ API 76 vừa đọc; tuyệt đối không fallback 0 khi không có dữ liệu tin cậy
+            if gens_morale_info is not None and gid in gens_morale_info:
                 cur_m, up_t = gens_morale_info[gid]
+            elif not need_fetch and g is not None and getattr(g, "morale_reliable", True):
+                cur_m = getattr(g, "morale", 0)
+                up_t = getattr(g, "upgrading_time", 0)
             else:
-                cur_m = getattr(g, "morale", 0) if g else 0
-                up_t = getattr(g, "upgrading_time", 0) if g else 0
+                # Nếu API 76 đọc thành công (need_fetch=True) nhưng tướng không có trong danh sách -> chưa có quân
+                if need_fetch and gens_morale_info is not None:
+                    continue
+                msg = f"Không có dữ liệu sĩ khí tin cậy cho tướng {gname}"
+                wait_reasons.append(msg)
+                if on_notify:
+                    on_notify(f"⚠️ [Sĩ khí] {msg}")
+                continue
 
-            if cur_m >= target_morale and up_t == 0:
+            if cur_m >= MAX_MORALE:
                 continue
 
             if up_t > 0:
-                msg = f"Tướng {gname} đang đếm ngược nâng sĩ khí ({up_t}s)"
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚔️ [Sĩ khí] Tướng {gname} đang đếm ngược luyện sĩ khí ({cur_m}/{MAX_MORALE}, còn {up_t}s) "
+                            f"nhưng đã đạt tối thiểu ({min_morale}), sẵn sàng xuất quân."
+                        )
+                    continue
+                msg = f"Tướng {gname} đang đếm ngược luyện sĩ khí ({up_t}s)"
                 wait_reasons.append(msg)
                 if on_notify:
                     on_notify(f"⏳ {msg}...")
                 continue
 
-            # up_t == 0 và cur_m < target_morale -> kích hoạt nâng sĩ khí (+10 điểm)
-            add_point = min(10, target_morale - cur_m)
+            # up_t == 0 và cur_m < MAX_MORALE -> ưu tiên kích hoạt luyện sĩ khí về MAX_MORALE (+10 điểm/nhịp)
+            add_point = min(10, MAX_MORALE - cur_m)
             payload = {
                 "lAddPoint": str(add_point),
                 "lGeneralID": str(gid),
@@ -579,23 +646,39 @@ class MoraleTrainer:
             }
             resp = self.gateway.call("OPT.ashx", 47, payload) or {}
             ret = resp.get("ret", -1)
+            if ret in (110, 73):
+                raise CaptchaRequired()
 
             if ret == 0:
-                msg = f"Tướng {gname} (sĩ khí {cur_m}/{target_morale}) bắt đầu nâng sĩ khí (+{add_point})"
-                wait_reasons.append(msg)
-                if on_notify:
-                    on_notify(f"⏳ [Sĩ khí] {msg}...")
                 # Giãn cách vi mô ngẫu nhiên 100ms - 250ms giữa các request
                 if self.poll_interval >= 0.1:
-                    time.sleep(random.uniform(0.1, 0.25))
+                    self.sleep_fn(random.uniform(0.1, 0.25))
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚔️ [Sĩ khí] Tướng {gname} (sĩ khí {cur_m}/{MAX_MORALE}) bắt đầu luyện (+{add_point}), "
+                            f"đã đạt tối thiểu ({min_morale}) để xuất quân."
+                        )
+                else:
+                    msg = f"Tướng {gname} (sĩ khí {cur_m}/{MAX_MORALE}) bắt đầu luyện sĩ khí (+{add_point})"
+                    wait_reasons.append(msg)
+                    if on_notify:
+                        on_notify(f"⏳ [Sĩ khí] {msg}...")
             else:
                 err_msg = f"Máy chủ phản hồi mã lỗi {ret}"
                 if ret == 15:
                     err_msg = "Mã lỗi 15: Thiếu tài nguyên (lúa/vàng)"
-                msg = f"Tướng {gname} nâng sĩ khí thất bại ({err_msg})"
-                wait_reasons.append(msg)
-                if on_notify:
-                    on_notify(f"❌ [Sĩ khí] {msg}")
+                if cur_m >= min_morale:
+                    if on_notify:
+                        on_notify(
+                            f"⚠️ [Sĩ khí] Tướng {gname} luyện sĩ khí thất bại ({err_msg}), "
+                            f"nhưng sĩ khí hiện tại ({cur_m} >= {min_morale}) vẫn đủ xuất quân."
+                        )
+                else:
+                    msg = f"Tướng {gname} luyện sĩ khí thất bại ({err_msg})"
+                    wait_reasons.append(msg)
+                    if on_notify:
+                        on_notify(f"❌ [Sĩ khí] {msg}")
 
         is_all_ready = (len(wait_reasons) == 0)
         return is_all_ready, wait_reasons

@@ -22,6 +22,7 @@ from .generals import (
     _fetch_all_equipment_rows,
     classify_item_role,
     get_item_display_name,
+    get_item_zh_name,
     parse_equipment_level,
 )
 from .tasks.base import CaptchaRequired
@@ -103,6 +104,7 @@ class WarehouseItem:
     quantity: int
     role: str
     name: str
+    zh_name: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -113,6 +115,7 @@ class WarehouseItem:
             "quantity": int(self.quantity),
             "role": self.role,
             "name": self.name,
+            "zh_name": self.zh_name,
         }
 
 
@@ -353,6 +356,7 @@ def fetch_warehouse_equipment(
                 quantity=quantity,
                 role=role,
                 name=get_item_display_name(item_type_id),
+                zh_name=get_item_zh_name(item_type_id),
             )
         )
 

@@ -383,7 +383,7 @@ class AddPointsDialogMixin:
         for _cid, cname, g in rows:
             is_sel = g.id in self._ap_selected_ids
             total_avail_points += max(0, g.skill_point)
-            role_label = "Thái thú" if g.is_mayor else ROLE_TEXT.get(g.role, g.role)
+            role_label = "Thái thú" if g.is_mayor else ("Quân sư" if g.is_advisor else ROLE_TEXT.get(g.role, g.role))
             self.ap_tree.insert(
                 "",
                 "end",

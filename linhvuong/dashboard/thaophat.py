@@ -3,7 +3,7 @@
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox as _default_messagebox, ttk
+from tkinter import messagebox, ttk
 
 from ..roster import fetch_roster as _default_fetch_roster
 from ..tasks.thao_phat import (
@@ -13,7 +13,7 @@ from ..tasks.thao_phat import (
     ThaoPhatAutoRunner,
     ThaoPhatExecutor,
 )
-from .shared import BG, CARD, FG, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
 
 
 class ThaoPhatMixin:
@@ -30,22 +30,14 @@ class ThaoPhatMixin:
 
         tp_gens = []
         if hasattr(self, "tp_gen_tree") and self.tp_gen_tree.get_children():
-            tp_gens = [
-                int(iid)
-                for iid in self.tp_gen_tree.get_children()
-                if self.tp_gen_tree.item(iid, "values")[0] == "☑"
-            ]
+            tp_gens = [int(iid) for iid in self.tp_gen_tree.get_children() if self.tp_gen_tree.item(iid, "values")[0] == "☑"]
         elif getattr(self, "_pending_tp_generals", None):
             tp_gens = list(self._pending_tp_generals)
 
         return {
             "city_id": tp_city_id,
             "generals": tp_gens,
-            "min_army": (
-                self.tp_target_inf_var.get()
-                if hasattr(self, "tp_target_inf_var")
-                else (self.tp_min_army_var.get() if hasattr(self, "tp_min_army_var") else "5000")
-            ),
+            "min_army": self.tp_target_inf_var.get() if hasattr(self, "tp_target_inf_var") else (self.tp_min_army_var.get() if hasattr(self, "tp_min_army_var") else "5000"),
             "target_infantry": self.tp_target_inf_var.get() if hasattr(self, "tp_target_inf_var") else "5000",
             "target_cavalry": self.tp_target_cav_var.get() if hasattr(self, "tp_target_cav_var") else "0",
             "target_archers": self.tp_target_arc_var.get() if hasattr(self, "tp_target_arc_var") else "0",
@@ -108,7 +100,6 @@ class ThaoPhatMixin:
         top_ctrl = tk.Frame(parent, bg=BG)
         top_ctrl.pack(fill="x", pady=6)
 
-        # Hàng 1: Thành trì, Chiến dịch, Cấu hình biên chế MT (Bộ, Kỵ, Cung), Nút Biên chế ngay, Nút Bắt đầu
         row1 = tk.Frame(top_ctrl, bg=BG)
         row1.pack(fill="x", pady=(0, 4))
 
@@ -123,10 +114,9 @@ class ThaoPhatMixin:
         self.tp_mission_combo.current(0)
         self.tp_mission_combo.pack(side="left", padx=(0, 10))
 
-        # Cấu hình biên chế quân đội: Bộ, Kỵ, Cung
         tk.Label(row1, text="Bộ MT:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 2))
         self.tp_target_inf_var = tk.StringVar(value="5000")
-        self.tp_min_army_var = self.tp_target_inf_var  # Giữ alias tương thích
+        self.tp_min_army_var = self.tp_target_inf_var
         ttk.Entry(row1, textvariable=self.tp_target_inf_var, width=6).pack(side="left", padx=(0, 8))
 
         tk.Label(row1, text="Kỵ MT:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 2))
@@ -137,14 +127,11 @@ class ThaoPhatMixin:
         self.tp_target_arc_var = tk.StringVar(value="0")
         ttk.Entry(row1, textvariable=self.tp_target_arc_var, width=6).pack(side="left", padx=(0, 10))
 
-        # Nút Biên chế ngay
         ttk.Button(row1, text="⚔️ Biên chế ngay", style="Action.TButton", command=self._manual_adjust_tp_troops).pack(side="left", padx=(0, 6))
 
-        # Nút Bắt đầu Thảo Phạt
         self.tp_start_btn = ttk.Button(row1, text="▶️ Bắt đầu Thảo Phạt", style="Success.TButton", command=self._toggle_tp)
         self.tp_start_btn.pack(side="left", padx=4)
 
-        # Hàng 2: Tùy chọn Tự động bổ sung lính, Tự động nâng sĩ khí, Ngưỡng sĩ khí tối thiểu
         row2 = tk.Frame(top_ctrl, bg=BG)
         row2.pack(fill="x", pady=(2, 0))
 
@@ -164,14 +151,12 @@ class ThaoPhatMixin:
 
         tk.Label(row2, text="(Tự động tính toán thời gian hành quân để xuất quân tối ưu)", bg=BG, fg="#888888", font=("Segoe UI", 8, "italic")).pack(side="left", padx=4)
 
-        # Bảng tướng & Log sắp xếp theo ROW (Trên: Bảng tướng, Dưới: Nhật ký)
         body = tk.Frame(parent, bg=BG)
         body.pack(fill="both", expand=True, pady=4)
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=3)
         body.rowconfigure(1, weight=2)
 
-        # Row 0: Bảng danh sách võ tướng
         f_top = ttk.LabelFrame(body, text="Võ tướng xuất kích (Chọn tối đa 5)", style="Card.TLabelframe")
         f_top.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
 
@@ -207,7 +192,6 @@ class ThaoPhatMixin:
         gen_scroll.pack(side="right", fill="y", padx=(0, 4), pady=4)
         self.tp_gen_tree.bind("<ButtonRelease-1>", self._on_tp_gen_toggle)
 
-        # Row 1: Khung nhật ký log Thảo Phạt
         f_bottom = ttk.LabelFrame(body, text="Nhật ký chiến dịch Thảo Phạt", style="Card.TLabelframe")
         f_bottom.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
 
@@ -216,9 +200,7 @@ class ThaoPhatMixin:
         ttk.Button(log_bar, text="🗑️ Xóa", style="Action.TButton", command=self._tp_clear_log).pack(side="right")
 
         log_scroll = ttk.Scrollbar(f_bottom, orient="vertical")
-        self.tp_log_text = tk.Text(
-            f_bottom, bg=CARD, fg=FG, insertbackground=FG, font=("Consolas", 9), borderwidth=0, yscrollcommand=log_scroll.set
-        )
+        self.tp_log_text = tk.Text(f_bottom, bg=CARD, fg=FG, insertbackground=FG, font=("Consolas", 9), borderwidth=0, yscrollcommand=log_scroll.set)
         log_scroll.config(command=self.tp_log_text.yview)
         self.tp_log_text.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=(0, 4))
         log_scroll.pack(side="right", fill="y", padx=(0, 4), pady=(0, 4))
@@ -236,11 +218,7 @@ class ThaoPhatMixin:
         for g in self.roster.generals_of(base.id):
             if g.role != "vo":
                 continue
-            army = self.roster.army_of(g.id)
-            inf = army.infantry if army else 0
-            cav = army.cavalry if army else 0
-            arc = army.archers if army else 0
-            total = army.total if army else 0
+            inf, cav, arc, total = format_army_cells(self.roster, g.id, base.id)
             sym = "☑" if (apply_pending and g.id in pending_gens) else "☐"
             self.tp_gen_tree.insert(
                 "",
@@ -261,17 +239,17 @@ class ThaoPhatMixin:
 
     def _manual_adjust_tp_troops(self):
         """Bổ sung/biên chế quân lính thủ công ngay lập tức cho các tướng đã chọn."""
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         fetch_roster_fn = resolve_dashboard_symbol("fetch_roster", _default_fetch_roster)
         sel_idx = self.tp_city_combo.current()
         bases = self.roster.bases if (self.roster and self.roster.bases) else []
         if sel_idx < 0 or sel_idx >= len(bases):
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn căn cứ!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn căn cứ!")
             return
         city_id = bases[sel_idx].id
         sel_gens = [int(iid) for iid in self.tp_gen_tree.get_children() if self.tp_gen_tree.item(iid, "values")[0] == "☑"]
         if not sel_gens:
-            msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 võ tướng để biên chế!")
+            mb.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 võ tướng để biên chế!")
             return
 
         try:
@@ -279,7 +257,7 @@ class ThaoPhatMixin:
             cav = int(self.tp_target_cav_var.get() or "0")
             arc = int(self.tp_target_arc_var.get() or "0")
         except ValueError:
-            msgbox.showerror("Lỗi", "Quân số biên chế phải là số nguyên!")
+            mb.showerror("Lỗi", "Quân số biên chế phải là số nguyên!")
             return
 
         target_army = TargetArmy(infantry=inf, cavalry=cav, archers=arc)
@@ -290,21 +268,43 @@ class ThaoPhatMixin:
             self.after(0, self._append_tp_log, f"   Mục tiêu: Bộ={inf}, Kỵ={cav}, Cung={arc} | Tự động chiêu mộ tân binh: {'Bật' if auto_recruit else 'Tắt'}")
             executor = getattr(self, "tp_executor", None) or ThaoPhatExecutor(self.gateway)
             try:
-                # 1. Tính tổng tân binh cần và chiêu mộ trước nếu bật auto_recruit
+                fresh_roster = fetch_roster_fn(
+                    self.gateway,
+                    only_base_ids=[city_id],
+                    include_civil=False,
+                    include_cities=False,
+                )
+                if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
+                    self.after(
+                        0,
+                        self._append_tp_log,
+                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                    )
+                    return
                 if auto_recruit:
-                    fresh_roster = fetch_roster_fn(self.gateway)
                     total_needed = 0
                     for gid in sel_gens:
                         cur_army = fresh_roster.army_of(gid)
-                        cur_inf = cur_army.infantry if cur_army else 0
-                        cur_cav = cur_army.cavalry if cur_army else 0
-                        cur_arc = cur_army.archers if cur_army else 0
-                        total_needed += max(0, target_army.infantry - cur_inf)
-                        total_needed += max(0, target_army.cavalry - cur_cav)
-                        total_needed += max(0, target_army.archers - cur_arc)
+                        if cur_army is None:
+                            self.after(
+                                0,
+                                self._append_tp_log,
+                                f"⚠️ Không có dữ liệu quân số tin cậy cho tướng #{gid}, bỏ qua biên chế.",
+                            )
+                            return
+                        total_needed += max(0, target_army.infantry - cur_army.infantry)
+                        total_needed += max(0, target_army.cavalry - cur_army.cavalry)
+                        total_needed += max(0, target_army.archers - cur_army.archers)
                     if total_needed > 0:
                         avail = executor.check_recruits(city_id)
-                        if avail is not None and avail < total_needed:
+                        if avail is None:
+                            self.after(
+                                0,
+                                self._append_tp_log,
+                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                            )
+                            return
+                        if avail < total_needed:
                             missing = total_needed - avail
                             self.after(0, self._append_tp_log, f"📦 [Tân binh] Kho có {avail}/{total_needed}, tự động chiêu mộ thêm {missing} tân binh...")
                             b_succ, b_ret = executor.buy_recruits(city_id, missing)
@@ -314,8 +314,6 @@ class ThaoPhatMixin:
                                 err_desc = ERROR_MESSAGES.get(b_ret, f"Mã lỗi: {b_ret}")
                                 self.after(0, self._append_tp_log, f"   [Chiêu mộ] ⚠️ Chiêu mộ thất bại ({err_desc})")
 
-                # 2. Biên chế lính cho từng tướng
-                fresh_roster = fetch_roster_fn(self.gateway)
                 city_gens = {g.id: g for g in fresh_roster.generals_of(city_id)}
                 for gid in sel_gens:
                     g = city_gens.get(gid)
@@ -341,7 +339,6 @@ class ThaoPhatMixin:
                         self.after(0, self._append_tp_log, f"   [Biên chế] Tướng {gname}: Quân số đã đủ, không cần bổ sung.")
 
                 self.after(0, self._append_tp_log, "🏁 Hoàn tất tiến trình biên chế quân đội!")
-                # Tải lại roster để cập nhật cây tướng
                 new_roster = fetch_roster_fn(self.gateway)
                 self.roster = new_roster
                 self.after(0, self._on_tp_city_selected)
@@ -351,17 +348,17 @@ class ThaoPhatMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_tp(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         if not self._tp_running:
             sel_idx = self.tp_city_combo.current()
             bases = self.roster.bases if (self.roster and self.roster.bases) else []
             if sel_idx < 0 or sel_idx >= len(bases):
-                msgbox.showwarning("Cảnh báo", "Vui lòng chọn căn cứ!")
+                mb.showwarning("Cảnh báo", "Vui lòng chọn căn cứ!")
                 return
             city_id = bases[sel_idx].id
             sel_gens = [int(iid) for iid in self.tp_gen_tree.get_children() if self.tp_gen_tree.item(iid, "values")[0] == "☑"]
             if not sel_gens:
-                msgbox.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 võ tướng!")
+                mb.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 võ tướng!")
                 return
             mission_idx = self.tp_mission_combo.current()
             task_id = list(THAOPHAT_MISSIONS.keys())[mission_idx]

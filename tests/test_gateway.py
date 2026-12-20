@@ -140,6 +140,52 @@ def test_gateway_relogin_recent_skips_duplicate_relogin():
     assert len(session.calls) == 2
 
 
+def test_gateway_parses_relaxed_json_with_table_payload():
+    raw = "{ret:0,Table:[{gem_id:341,counts:12},{gem_id:342,counts:5},{gem_id:354,counts:80}]}"
+    session = MockSession([MockRawResponse(raw)])
+    client = GatewayClient(53, session, sleep=lambda s: None)
+    res = client.call("Common.ashx", 2, {"nid": "1", "_": ""})
+    assert res == {
+        "ret": 0,
+        "Table": [
+            {"gem_id": 341, "counts": 12},
+            {"gem_id": 342, "counts": 5},
+            {"gem_id": 354, "counts": 80},
+        ],
+    }
+
+
+def test_gateway_does_not_retry_non_idempotent_opt6_opt41_opt39_on_network_or_502():
+    class FlakyNetSession:
+        def __init__(self, exc=None, resp=None):
+            self.exc = exc
+            self.resp = resp
+            self.calls = []
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            self.calls.append((url, data))
+            if self.exc is not None:
+                raise self.exc
+            return self.resp
+
+    for ep, api_id in (("OPT.ashx", 6), ("OPT.ashx", 41), ("OPT.ashx", 39)):
+        s_net = FlakyNetSession(exc=TimeoutError("read timed out"))
+        gw_net = GatewayClient(53, s_net, sleep=lambda s: None, max_retries=3)
+        assert gw_net.call(ep, api_id, {"tid": "22040"}) is None
+        assert len(s_net.calls) == 1
+
+        s_502 = FlakyNetSession(resp=MockRawResponse("502 Bad Gateway", status_code=502))
+        gw_502 = GatewayClient(53, s_502, sleep=lambda s: None, max_retries=3)
+        assert gw_502.call(ep, api_id, {"tid": "22040"}) is None
+        assert len(s_502.calls) == 1
+
+    # Phiên hết hạn (ret=198599) vẫn relogin & gửi lại được bình thường
+    s_exp = MockSession([MockRawResponse("{ret:198599}"), MockRawResponse('{"ret": 0}')])
+    gw_exp = GatewayClient(53, s_exp, sleep=lambda s: None, relogin_callback=lambda: True)
+    assert gw_exp.call("OPT.ashx", 6, {"tid": "22040"}) == {"ret": 0}
+    assert len(s_exp.calls) == 2
+
+
 def test_gateway_parses_http_400_json_and_resolves_uid_and_rest():
     class _RestSession:
         def __init__(self):
@@ -179,3 +225,66 @@ def test_gateway_parses_relaxed_json_table_payload():
     assert res["ret"] == 0
     assert len(res["Table"]) == 3
     assert res["Table"][0] == {"gem_id": 341, "counts": 12}
+
+
+def test_call_read_fn_retries_validator_captcha_and_exhaustion():
+    from linhvuong.gateway import NON_IDEMPOTENT_APIS, call_read_fn, gateway_city_context
+    from linhvuong.tasks.base import CaptchaRequired
+
+    assert ("OPT.ashx", 6) in NON_IDEMPOTENT_APIS
+    assert ("OPT.ashx", 39) in NON_IDEMPOTENT_APIS
+    assert ("OPT.ashx", 41) in NON_IDEMPOTENT_APIS
+    assert ("OPT.ashx", 186) in NON_IDEMPOTENT_APIS
+
+    # 1. Thử lại tối đa 3 lần khi trả về None / ret!=0 / không đạt validator, rồi thành công ở lần 3
+    responses = [None, {"ret": 0, "items": []}, {"ret": 0, "items": [1]}]
+    sleeps = []
+    res = call_read_fn(
+        lambda: responses.pop(0),
+        validator=lambda r: bool(r.get("items")),
+        max_attempts=3,
+        retry_delay=0.25,
+        sleep_fn=sleeps.append,
+    )
+    assert res == {"ret": 0, "items": [1]}
+    assert sleeps == [0.25, 0.25]
+
+    # 2. Captcha (ret=110 hoặc 73) phải ném CaptchaRequired ngay, không retry
+    for cap_ret in (110, 73):
+        attempts = []
+
+        def _cap():
+            attempts.append(1)
+            return {"ret": cap_ret}
+
+        with pytest.raises(CaptchaRequired):
+            call_read_fn(_cap, max_attempts=3, retry_delay=0.1, sleep_fn=lambda _s: None)
+        assert len(attempts) == 1
+
+    # 3. Hết số lần thử -> trả None
+    fail_attempts = []
+    assert (
+        call_read_fn(
+            lambda: fail_attempts.append(1) or {"ret": 500},
+            max_attempts=3,
+            retry_delay=0.1,
+            sleep_fn=lambda _s: None,
+        )
+        is None
+    )
+    assert len(fail_attempts) == 3
+
+    # 4. city_context / gateway_city_context hoạt động trên cả GatewayClient thật lẫn mock (RLock chặn luồng khác)
+    import threading
+
+    gw = GatewayClient(58, MockSession([]), sleep=lambda _s: None)
+    other_acquired: list[bool] = []
+    with gateway_city_context(gw):
+        t = threading.Thread(target=lambda: other_acquired.append(gw._city_context_lock.acquire(blocking=False)))
+        t.start()
+        t.join(timeout=2.0)
+    assert other_acquired == [False]
+    assert gw._city_context_lock.acquire(blocking=False) is True
+    gw._city_context_lock.release()
+    with gateway_city_context(object()):
+        pass

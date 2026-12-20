@@ -6,6 +6,12 @@ import threading
 from typing import Any, Callable, Optional
 
 from .gateway import GatewayClient
+from .i18n import (
+    EQUIPMENT_VI_NAMES,
+    EQUIPMENT_ZH_NAMES,
+    get_equipment_vi_name,
+    get_equipment_zh_name,
+)
 from .roster import General, Roster, fetch_roster
 from .troops import ERROR_MESSAGES as TROOP_ERROR_MESSAGES
 
@@ -24,6 +30,12 @@ MODE_SEQUENTIAL = "sequential"
 MODE_REMOVE = "remove"
 VALID_TACTICIAN_MODES = (MODE_BY_LEVEL, MODE_BY_NAME, MODE_SEQUENTIAL, MODE_REMOVE)
 
+OFFICE_TYPE_REMOVE = 0
+OFFICE_TYPE_MAYOR = 1
+OFFICE_TYPE_ADVISOR = 2
+OFFICE_TYPE_TACTICIAN = 3
+VALID_CITY_OFFICE_TYPES = (OFFICE_TYPE_REMOVE, OFFICE_TYPE_MAYOR, OFFICE_TYPE_ADVISOR)
+
 EQUIP_TYPES: tuple[int, ...] = (1, 2, 3, 4)
 EQUIP_SLOT_KEYS: dict[int, str] = {1: "helm", 2: "weapon", 3: "armor", 4: "horse"}
 EQUIP_SLOT_NAMES: dict[int, str] = {1: "Mũ", 2: "Vũ khí", 3: "Giáp", 4: "Thú cưỡi"}
@@ -36,313 +48,36 @@ EQUIP_ERROR_MESSAGES = {
     RET_EQUIP_FEMALE_OR_BARBARIAN_ONLY: "Trang bị chỉ dành cho nữ danh tướng hoặc tướng Man",
 }
 
-ITEM_NAME_MAPPING: dict[int, str] = {
-    # Mũ Võ (11xx)
-    1101: "防御头盔",
-    1102: "青铜头盔",
-    1103: "光荣头盔",
-    1104: "精铁头盔",
-    1105: "黄铜头盔",
-    1106: "镏金头盔",
-    1107: "羽盔",
-    1108: "镔铁盔",
-    1109: "将军盔",
-    1110: "虎头盔",
-    1111: "力神头盔",
-    1112: "斗神之盔",
-    1113: "兰丸之盔",
-    1114: "鲜卑头盔",
-    1115: "乌桓头盔",
-    1116: "山越头盔",
-    1117: "羌氐头盔",
-    1118: "南蛮藤盔",
-    1119: "匈奴头盔",
-    1120: "战神罩帽",
-    1121: "霸王狮心盔",
-    1122: "白发银盔",
-    1123: "武曲星头盔",
-    1124: "圣诞头盔",
-    1125: "子龙盔",
-    1126: "刚侯盔",
-    1127: "战舞华冠",
-    1128: "王者之刚毅",
-    1129: "诸侯战盔",
-    1130: "勇者盔",
-    1131: "虎威盔",
-    1132: "亮银蟠龙盔",
-    1133: "武圣战盔",
-    1134: "束发金冠",
-    1135: "赤金吞天盔",
-    1136: "斗神战盔",
-    1137: "白银狮盔",
-    1138: "凤翎银盔",
-    1139: "蝶舞彩冠",
-    1180: "良将之慧",
-    1181: "虎骑银盔",
-    1182: "虎痴冠",
-    1183: "草帽",
-    1184: "君子之德",
-    1185: "英雄面具",
-    # Mũ Văn (12xx)
-    1201: "粗布头巾",
-    1202: "绣花头带",
-    1203: "蓝绸头带",
-    1204: "珍珠头带",
-    1205: "书生冠",
-    1206: "文臣冠",
-    1207: "状元冠",
-    1208: "明珠冠",
-    1209: "华彩冠",
-    1210: "青龙冠",
-    1211: "皓天白玉冠",
-    1212: "紫玉冠",
-    1213: "圣者礼帽",
-    1214: "文曲玉冠",
-    1215: "南华星冠",
-    1216: "切云冠",
-    1217: "文曲星华冠",
-    1218: "智多星华冠",
-    1219: "雪人礼帽",
-    1220: "武侯纶巾",
-    1221: "凤雏斗笠",
-    1222: "阴阳朝冠",
-    1280: "鬼才绸冠",
-    1281: "周郎羽盔",
-    1282: "文若贤冠",
-    # Vũ khí Võ (21xx)
-    2101: "梅花亮银枪",
-    2102: "水火夺魂枪",
-    2103: "七星昆吾剑",
-    2104: "落叶青锋剑",
-    2105: "青鸿剑",
-    2106: "烈焰蛇矛",
-    2107: "胆膛枪",
-    2108: "盘龙戟",
-    2109: "乌龙戟",
-    2110: "双翅玲珑戟",
-    2111: "七曲凤翅金镋",
-    2112: "北斗神锥",
-    2113: "村正",
-    2114: "回旋苦无",
-    2115: "草剃剑",
-    2116: "鲜卑长矛",
-    2117: "乌桓长矛",
-    2118: "山越猎叉",
-    2119: "羌氐长戟",
-    2120: "南蛮狼牙棒",
-    2121: "匈奴长矛",
-    2122: "战神三叉戟",
-    2123: "霸王之枪",
-    2124: "方天画戟",
-    2125: "青龙偃月刀",
-    2126: "丈八蛇矛",
-    2127: "龙胆枪",
-    2128: "属镂剑",
-    2129: "武曲星大刀",
-    2130: "圣诞拐杖",
-    2131: "金刚杵",
-    2132: "七星龙渊",
-    2133: "普天同庆",
-    2134: "宝雕落日弓",
-    2135: "绝音凝水刃",
-    2136: "王者之神威",
-    2137: "诸侯长枪",
-    2138: "勇者长剑",
-    2139: "虎威长弓",
-    2140: "霸王",
-    2141: "青龙偃月刀",
-    2142: "方天画戟",
-    2143: "镔铁双戟",
-    2144: "丈八蛇矛",
-    2145: "涑缨亮银枪",
-    2146: "青龙刀",
-    2147: "流星追月",
-    2151: "黄巾之力",
-    2180: "良将之力",
-    2181: "虎骑枪刃",
-    2182: "蚩尤碎",
-    2183: "玄铁重枪",
-    2184: "君子之仁",
-    2185: "百斤大斧",
-    # Vũ khí Văn (22xx)
-    2201: "宣纸扇",
-    2202: "桐木扇",
-    2203: "青竹扇",
-    2204: "桃花扇",
-    2205: "精钢扇",
-    2206: "太极扇",
-    2207: "青竹杂毛笔",
-    2208: "兔毫硬笔",
-    2209: "琉璃狼毫笔",
-    2210: "紫檀兔毫笔",
-    2211: "象牙紫玉笔",
-    2212: "金钢判官笔",
-    2213: "圣者凤羽扇",
-    2214: "文曲寒玉剑",
-    2215: "南华龙皮鞭",
-    2216: "陆离剑",
-    2217: "文曲星羽扇",
-    2218: "智多星羽扇",
-    2219: "雪人扫帚",
-    2220: "金刚经",
-    2251: "太平要术（伪）",
-    2252: "太平要术",
-    2253: "朱雀羽扇",
-    2254: "醉八仙",
-    2255: "黑羽扇",
-    2280: "折羽扇",
-    2281: "江东古琴",
-    2282: "文若佩剑",
-    # Giáp Võ (31xx)
-    3101: "轻护甲",
-    3102: "青铜甲",
-    3103: "光荣甲",
-    3104: "精铁甲",
-    3105: "黄铜甲",
-    3106: "镏金甲",
-    3107: "重甲",
-    3108: "镔铁甲",
-    3109: "将军甲",
-    3110: "龙虎甲",
-    3111: "连环黄金甲",
-    3112: "紫金兽面甲",
-    3113: "胴丸铠",
-    3114: "鲜卑盔甲",
-    3115: "乌桓盔甲",
-    3116: "山越盔甲",
-    3117: "羌氐盔甲",
-    3118: "南蛮藤甲",
-    3119: "匈奴盔甲",
-    3120: "战神龙鳞甲",
-    3121: "霸王吞天甲",
-    3122: "奇谋战圣甲",
-    3123: "武曲星铠甲",
-    3124: "圣诞铠甲",
-    3125: "平民战甲",
-    3126: "子龙战甲",
-    3127: "刚侯战甲",
-    3128: "霓裳羽衣",
-    3129: "王者之奋武",
-    3130: "诸侯战甲",
-    3131: "勇者甲",
-    3132: "虎威甲",
-    3133: "大叶龙鳞甲",
-    3134: "武圣战袍",
-    3135: "唐猊铠甲",
-    3136: "大叶黄金甲",
-    3137: "斗神战甲",
-    3138: "兽王白银铠",
-    3139: "凤翎银铠",
-    3140: "蝶舞羽衣",
-    3180: "良将之魄",
-    3181: "虎骑金铠",
-    3182: "虎痴裸衣",
-    3183: "布衣长袍",
-    3184: "君子之礼",
-    3185: "铜皮铁骨",
-    # Giáp Văn (32xx)
-    3201: "粗布袍",
-    3202: "书生袍",
-    3203: "绣花袍",
-    3204: "蓝绸袍",
-    3205: "文臣袍",
-    3206: "状元袍",
-    3207: "华彩袍",
-    3208: "锦绣珠袍",
-    3209: "青龙袍",
-    3210: "皓天白玉袍",
-    3211: "紫玉袍",
-    3212: "混天夺日袍",
-    3213: "圣者光芒袍",
-    3214: "文曲紫玉甲",
-    3215: "南华流光袍",
-    3216: "青莲霓裳",
-    3217: "文曲星锦袍",
-    3218: "智多星锦袍",
-    3219: "雪人长袍",
-    3220: "武侯素袍",
-    3221: "凤雏斗篷",
-    3222: "阴阳朝服",
-    3280: "御赐锦衣",
-    3281: "白衣战袍",
-    3282: "文若袍服",
-    # Thú cưỡi Võ (41xx)
-    4101: "大宛马",
-    4102: "惊帆",
-    4103: "白鹤",
-    4104: "南蛮象",
-    4105: "汗血马",
-    4106: "龙怯",
-    4107: "照夜玉狮子",
-    4108: "乌云踏雪",
-    4109: "黄爪飞电",
-    4110: "绝影",
-    4111: "的卢马",
-    4112: "赤兔马",
-    4113: "黑云",
-    4114: "赤牦牛",
-    4115: "重甲战虎",
-    4116: "西凉战马",
-    4117: "藤甲巨象",
-    4118: "踏日",
-    4119: "乌骓兽",
-    4120: "祥瑞金牛",
-    4121: "伍牙骑",
-    4122: "苍龙",
-    4123: "武曲星汗马",
-    4124: "圣诞小鹿",
-    4125: "祷杌",
-    4126: "白光虎",
-    4127: "白龙驹",
-    4128: "燎原火",
-    4129: "踏雪绝尘",
-    4130: "王者之无畏",
-    4131: "诸侯战车",
-    4132: "勇者战马",
-    4133: "虎威战马",
-    4134: "怒日",
-    4135: "真·赤兔",
-    4136: "青鬃马",
-    4137: "踢云乌骓",
-    4138: "里飞沙",
-    4139: "小赤兔",
-    4140: "青龙驹",
-    4180: "良将之骏",
-    4181: "虎骑骏骁",
-    4182: "御赐战马",
-    4183: "羊驼",
-    4184: "君子之风",
-    4185: "木兽",
-    # Thú cưỡi Văn (42xx)
-    4201: "松风",
-    4202: "飞镰",
-    4203: "青牛",
-    4204: "仙鹤",
-    4205: "快航",
-    4206: "穷奇",
-    4207: "金龙驹",
-    4208: "白玉麒麟",
-    4209: "追风白凰",
-    4210: "太公驴",
-    4211: "四不象",
-    4212: "五行八卦车",
-    4213: "白石",
-    4214: "云鬃马",
-    4215: "塞外名驹",
-    4216: "皓月神驹",
-    4217: "赶月逐星",
-    4218: "南华麒麟兽",
-    4219: "文曲星汗马",
-    4220: "智多星汗马",
-    4221: "雪人小牛",
-    4222: "苍龙",
-    4223: "真·五行八卦",
-    4224: "的卢",
-    4225: "乌孙天马",
-    4280: "白雪",
-    4281: "一叶轻舟",
-    4282: "文若白驹",
-}
+EQUIP_PRIORITY_LEVEL = "level"
+EQUIP_VO_PRIORITY_DEFAULT = "132"  # Sức Mạnh -> Thống Lĩnh -> Nhanh Nhẹn
+EQUIP_VAN_PRIORITY_DEFAULT = "213"  # Mưu Trí -> Mị Lực -> Nội Chính
+
+EQUIP_VO_PRIORITY_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("132", "Sức Mạnh → Thống Lĩnh → Nhanh Nhẹn"),
+    ("123", "Sức Mạnh → Nhanh Nhẹn → Thống Lĩnh"),
+    ("312", "Thống Lĩnh → Sức Mạnh → Nhanh Nhẹn"),
+    ("321", "Thống Lĩnh → Nhanh Nhẹn → Sức Mạnh"),
+    ("213", "Nhanh Nhẹn → Sức Mạnh → Thống Lĩnh"),
+    ("231", "Nhanh Nhẹn → Thống Lĩnh → Sức Mạnh"),
+    (EQUIP_PRIORITY_LEVEL, "Theo cấp trang bị (Cao → Thấp)"),
+)
+EQUIP_VAN_PRIORITY_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("213", "Mưu Trí → Mị Lực → Nội Chính"),
+    ("231", "Mưu Trí → Nội Chính → Mị Lực"),
+    ("123", "Mị Lực → Mưu Trí → Nội Chính"),
+    ("132", "Mị Lực → Nội Chính → Mưu Trí"),
+    ("321", "Nội Chính → Mưu Trí → Mị Lực"),
+    ("312", "Nội Chính → Mị Lực → Mưu Trí"),
+    (EQUIP_PRIORITY_LEVEL, "Theo cấp trang bị (Cao → Thấp)"),
+)
+VALID_EQUIP_PRIORITIES: frozenset[str] = frozenset(
+    {"123", "132", "213", "231", "312", "321", EQUIP_PRIORITY_LEVEL}
+)
+EQUIP_STAT_SHORT_VO: dict[int, str] = {1: "SM", 2: "NN", 3: "TL"}
+EQUIP_STAT_SHORT_VAN: dict[int, str] = {1: "Mị", 2: "Mưu", 3: "Nội"}
+
+ITEM_NAME_MAPPING: dict[int, str] = EQUIPMENT_VI_NAMES
+ITEM_ZH_NAME_MAPPING: dict[int, str] = EQUIPMENT_ZH_NAMES
 
 
 def _emit(cb: Optional[Callable[[str], None]], msg: str) -> None:
@@ -501,12 +236,38 @@ def set_tactician(
     """Gán hoặc tháo Mưu sĩ cho Võ tướng qua API OPT.ashx?id=5."""
     payload = {
         "lGeneralID": str(int(civilian_id)),
-        "lType": "0" if remove else "3",
+        "lType": str(OFFICE_TYPE_REMOVE if remove else OFFICE_TYPE_TACTICIAN),
         "lFollowGeneralID": "0" if remove else str(int(military_id)),
         "lCityID": str(int(city_id)),
         "_": "",
     }
     resp = gateway.call("OPT.ashx", 5, payload) or {}
+    if not isinstance(resp, dict):
+        return False, -1, "Lỗi kết nối"
+    ret = int(resp.get("ret", -1))
+    if ret == 0:
+        return True, 0, "Thành công"
+    return False, ret, TACTICIAN_ERROR_MESSAGES.get(ret, f"Mã lỗi {ret}")
+
+
+def set_city_official(
+    gateway: GatewayClient,
+    city_id: int,
+    civilian_id: int,
+    office_type: int,
+) -> tuple[bool, int, str]:
+    """Bổ nhiệm hoặc bãi nhiệm Thái thú / Quân sư cấp Thành qua API OPT.ashx?id=5."""
+    otype = int(office_type)
+    if otype not in VALID_CITY_OFFICE_TYPES:
+        raise ValueError(f"Mã chức vụ thành không hợp lệ: {office_type}")
+    payload = {
+        "lGeneralID": str(int(civilian_id)),
+        "lType": str(otype),
+        "lFollowGeneralID": "0",
+        "lCityID": str(int(city_id)),
+        "_": "",
+    }
+    resp = gateway.call("OPT.ashx", 5, payload)
     if not isinstance(resp, dict):
         return False, -1, "Lỗi kết nối"
     ret = int(resp.get("ret", -1))
@@ -653,20 +414,13 @@ def _assign_tacticians_for_city(
         return
 
     # Chỉ lấy Văn quan cùng thành đang rảnh rỗi (hoặc vừa được tháo ra),
-    # loại trừ hoàn toàn Thái thú (special_status == 1), Văn quan đang bận (status != 0),
-    # và mọi Văn quan vẫn đang là Mưu sĩ của Võ tướng khác chưa tháo.
-    still_assigned_tac_ids = {
-        g.tactician_id
-        for g in roster.generals_of(city_id)
-        if g.role == "vo" and g.tactician_id > 0 and g.tactician_id not in freed_civ_ids
-    }
+    # loại trừ hoàn toàn Thái thú (1), Quân sư (2) và Văn quan đang làm nhiệm vụ khác (status != 0).
     available_civs = [
         c
         for c in roster.generals_of(city_id)
         if c.role == "van"
         and c.status == 0
-        and c.special_status != 1
-        and c.id not in still_assigned_tac_ids
+        and c.special_status not in (1, 2)
         and (c.special_status == 0 or c.id in freed_civ_ids)
     ]
 
@@ -970,12 +724,46 @@ def auto_swap_low_stamina_tacticians(
 
 
 # -----------------------------------------------------------------------------
-# TỰ ĐỘNG TRANG BỊ QUAN VĂN & VÕ TƯỚNG
+# TỰ ĐỘNG TRANG BỊ VĂN QUAN & VÕ TƯỚNG
 # -----------------------------------------------------------------------------
+def equip_priority_options(role: str) -> tuple[tuple[str, str], ...]:
+    """Trả về danh sách (mã, nhãn hiển thị) thứ tự ưu tiên trang bị theo phân hệ."""
+    return EQUIP_VAN_PRIORITY_OPTIONS if role == "van" else EQUIP_VO_PRIORITY_OPTIONS
+
+
+def normalize_equip_priority(raw: Any, role: str) -> str:
+    """Chuẩn hóa mã hoặc nhãn ưu tiên chỉ số trang bị về mã hợp lệ theo phân hệ."""
+    default = EQUIP_VAN_PRIORITY_DEFAULT if role == "van" else EQUIP_VO_PRIORITY_DEFAULT
+    if raw is None:
+        return default
+    text = str(raw).strip()
+    if not text:
+        return default
+    if text in VALID_EQUIP_PRIORITIES:
+        return text
+    for code, label in equip_priority_options(role):
+        if text == label:
+            return code
+    return default
+
+
+def equip_priority_label(priority: str, role: str) -> str:
+    """Trả về nhãn hiển thị tương ứng của mã ưu tiên chỉ số trang bị."""
+    code = normalize_equip_priority(priority, role)
+    for opt_code, label in equip_priority_options(role):
+        if opt_code == code:
+            return label
+    return code
+
+
 def get_item_display_name(item_type_id: int) -> str:
-    """Trả về tên hiển thị của trang bị theo item_type_id."""
-    tid = int(item_type_id)
-    return ITEM_NAME_MAPPING.get(tid, f"ID:{tid}")
+    """Trả về tên hiển thị Tiếng Việt của trang bị theo item_type_id."""
+    return get_equipment_vi_name(item_type_id)
+
+
+def get_item_zh_name(item_type_id: int) -> str:
+    """Trả về tên tiếng Trung gốc của trang bị theo item_type_id."""
+    return get_equipment_zh_name(item_type_id)
 
 
 def classify_item_role(item_type_id: int) -> Optional[str]:
@@ -987,10 +775,10 @@ def classify_item_role(item_type_id: int) -> Optional[str]:
 
 
 def civil_priority_tier(gen: General, active_tactician_ids: Optional[set[int]] = None) -> int:
-    """Xếp tầng ưu tiên Văn quan: 0 = Thái thú, 1 = Mưu sĩ đang biên chế, 2 = Nhàn rỗi."""
+    """Xếp tầng ưu tiên Văn quan: 0 = Thái thú, 1 = Quân sư / Mưu sĩ đang biên chế, 2 = Nhàn rỗi."""
     if gen.is_mayor:
         return 0
-    if gen.is_tactician or (active_tactician_ids is not None and gen.id in active_tactician_ids):
+    if gen.is_advisor or gen.is_tactician or (active_tactician_ids is not None and gen.id in active_tactician_ids):
         return 1
     return 2
 
@@ -1005,6 +793,17 @@ class EquipmentItem:
     general_id: int = 0
     general_name: str = ""
     politics: int = 0
+    stat1: int = 0
+    stat2: int = 0
+    stat3: int = 0
+
+    def __post_init__(self) -> None:
+        s3 = int(self.stat3 or 0)
+        pol = int(self.politics or 0)
+        if s3 == 0 and pol > 0:
+            object.__setattr__(self, "stat3", pol)
+        elif pol == 0 and s3 > 0:
+            object.__setattr__(self, "politics", s3)
 
     @property
     def role(self) -> Optional[str]:
@@ -1017,6 +816,77 @@ class EquipmentItem:
     @property
     def short_label(self) -> str:
         return f"{self.name} (Lv.{self.level})"
+
+    def stat_value(self, idx: int) -> int:
+        """Trả về giá trị chỉ số thứ 1/2/3 (row[4]/row[5]/row[6])."""
+        if idx == 1:
+            return int(self.stat1 or 0)
+        if idx == 2:
+            return int(self.stat2 or 0)
+        if idx == 3:
+            return int(self.stat3 or self.politics or 0)
+        return 0
+
+    def rank_tuple(self, priority: str) -> tuple[int, ...]:
+        """Tuple giá trị giảm dần để so sánh hơn/thua giữa hai món trang bị."""
+        prio = normalize_equip_priority(priority, self.role or "vo")
+        if prio == EQUIP_PRIORITY_LEVEL:
+            return (self.level, self.item_type_id)
+        p1, p2, p3 = (int(ch) for ch in prio)
+        return (
+            self.stat_value(p1),
+            self.stat_value(p2),
+            self.stat_value(p3),
+            self.level,
+            self.item_type_id,
+        )
+
+    def sort_key_for(self, priority: str) -> tuple[int, ...]:
+        """Khóa sắp xếp kho giảm dần theo thứ tự ưu tiên chỉ số đã chọn."""
+        return (*(-v for v in self.rank_tuple(priority)), self.item_id)
+
+    def mayor_rank_tuple(self, van_priority: str = EQUIP_VAN_PRIORITY_DEFAULT) -> tuple[int, ...]:
+        """Tuple xếp hạng cho Thái thú: Nội chính trước, sau đó theo thứ tự Văn rồi cấp/loại."""
+        prio = normalize_equip_priority(van_priority, "van")
+        if prio == EQUIP_PRIORITY_LEVEL:
+            return (self.politics, self.level, self.item_type_id)
+        other = tuple(int(ch) for ch in prio if ch != "3")
+        return (
+            self.politics,
+            *(self.stat_value(i) for i in other),
+            self.level,
+            self.item_type_id,
+        )
+
+    def mayor_sort_key_for(self, van_priority: str = EQUIP_VAN_PRIORITY_DEFAULT) -> tuple[int, ...]:
+        """Khóa sắp xếp ưu tiên cho Thái thú với tie-breaker theo cấu hình Văn quan."""
+        return (*(-v for v in self.mayor_rank_tuple(van_priority)), self.item_id)
+
+    def stats_summary(
+        self,
+        priority: Optional[str] = None,
+        role_hint: Optional[str] = None,
+    ) -> str:
+        """Chuỗi tóm tắt các chỉ số khác 0 của trang bị theo thứ tự ưu tiên."""
+        role = role_hint or self.role or "vo"
+        short_map = EQUIP_STAT_SHORT_VAN if role == "van" else EQUIP_STAT_SHORT_VO
+        if priority and len(priority) == 3 and set(priority) == {"1", "2", "3"}:
+            order = tuple(int(ch) for ch in priority)
+        else:
+            order = (1, 2, 3)
+        parts = [f"{short_map[idx]}+{self.stat_value(idx)}" for idx in order if self.stat_value(idx) > 0]
+        return ", ".join(parts)
+
+    def log_label(
+        self,
+        priority: Optional[str] = None,
+        role_hint: Optional[str] = None,
+    ) -> str:
+        """Nhãn hiển thị trong Nhật ký Trang bị (kèm chỉ số khác 0 nếu có)."""
+        summary = self.stats_summary(priority=priority, role_hint=role_hint)
+        if summary:
+            return f"{self.name} (Lv.{self.level} | {summary})"
+        return self.short_label
 
     @property
     def sort_key(self) -> tuple[int, int, int]:
@@ -1050,7 +920,7 @@ class EquipSummary:
 
 
 def parse_equipment_level(raw_level: Any) -> int:
-    """Chuyển chỉ số cấp 0-based (row[7] từ Optimization.ashx/Common.ashx) sang cấp hiển thị 1-based."""
+    """Chuyển chỉ số cấp 0-based (row[7] từ Common.ashx?id=24/117) sang cấp hiển thị 1-based."""
     try:
         return max(1, int(raw_level or 0) + 1)
     except (ValueError, TypeError):
@@ -1061,7 +931,7 @@ def _parse_inventory_rows_for_type(
     equip_type: int,
     rows: list[Any],
 ) -> tuple[dict[str, list[EquipmentItem]], dict[int, EquipmentItem], dict[int, int]]:
-    """Phân tích danh sách hàng kho/trang bị theo một lType."""
+    """Phân tích danh sách hàng kho/trang bị từ Common.ashx?id=24 theo một lType."""
     free_by_role: dict[str, list[EquipmentItem]] = {"vo": [], "van": []}
     equipped_map: dict[int, EquipmentItem] = {}
     free_quantities: dict[int, int] = {}
@@ -1072,7 +942,10 @@ def _parse_inventory_rows_for_type(
         item_id = int(row[0] or 0)
         quantity = max(1, int(row[1] or 1))
         item_type_id = int(row[2] or 0)
-        politics = max(0, int(row[6] or 0))
+        stat1 = max(0, int(row[4] or 0))
+        stat2 = max(0, int(row[5] or 0))
+        stat3 = max(0, int(row[6] or 0))
+        politics = stat3
         level = parse_equipment_level(row[7])
         general_id = int(row[8] or 0)
         general_name = str(row[9] or "") if len(row) > 9 else ""
@@ -1089,6 +962,9 @@ def _parse_inventory_rows_for_type(
                 general_id=general_id,
                 general_name=general_name,
                 politics=politics,
+                stat1=stat1,
+                stat2=stat2,
+                stat3=stat3,
             )
         else:
             free_quantities[item_id] = quantity
@@ -1105,6 +981,9 @@ def _parse_inventory_rows_for_type(
                             quantity=quantity - copy_idx,
                             general_id=0,
                             politics=politics,
+                            stat1=stat1,
+                            stat2=stat2,
+                            stat3=stat3,
                         )
                     )
 
@@ -1207,7 +1086,11 @@ def _refresh_free_slot_from_server(
     prev_quantity: int = 0,
     expected_unequipped_general_ids: Optional[set[int]] = None,
 ) -> bool:
-    """Làm mới kho đồ rảnh và trạng thái mặc của một equip_type từ Optimization.ashx?action=equipment."""
+    """Làm mới kho đồ rảnh và trạng thái mặc của một equip_type từ Optimization.ashx?action=equipment.
+
+    Trả về False và giữ nguyên trạng thái bộ nhớ nếu server mock tĩnh vẫn giữ nguyên
+    món vừa tiêu thụ hoặc tướng vừa tháo.
+    """
     rows = _fetch_all_equipment_rows(gateway, equip_type)
     if rows is None:
         return False
@@ -1253,8 +1136,7 @@ def equip_general_item(
     ret = int(resp.get("ret", -1)) if isinstance(resp, dict) else -1
     if ret == 0:
         return True, 0, "OK"
-    server_msg = str(resp.get("errMsg") or "").strip() if isinstance(resp, dict) else ""
-    return False, ret, EQUIP_ERROR_MESSAGES.get(ret) or server_msg or f"Mã lỗi {ret}"
+    return False, ret, EQUIP_ERROR_MESSAGES.get(ret, f"Mã lỗi {ret}")
 
 
 def _unequip_selected_generals(
@@ -1329,6 +1211,8 @@ def _equip_single_slot(
     current_item: Optional[EquipmentItem],
     on_log: Optional[Callable[[str], None]],
     role_note: str = "",
+    stat_priority: str = EQUIP_PRIORITY_LEVEL,
+    log_priority: Optional[str] = None,
 ) -> str:
     """Thực hiện mặc/nâng cấp một ứng viên vào ô trang bị và đồng bộ kho/server.
 
@@ -1337,6 +1221,7 @@ def _equip_single_slot(
     ``"failed"`` cho các lỗi khác.
     """
     slot_name = EQUIP_SLOT_NAMES[equip_type]
+    log_prio = log_priority or stat_priority
     ok, ret, msg = equip_general_item(gateway, city_id, gen.id, equip_type, candidate.item_id)
     if ok:
         for idx, item in enumerate(pool):
@@ -1349,18 +1234,23 @@ def _equip_single_slot(
             if replaced_role in ("vo", "van"):
                 back_pool = inventory.free_items.setdefault((replaced_role, equip_type), [])
                 back_pool.append(replace(current_item, general_id=0, general_name="", quantity=1))
-                back_pool.sort(key=lambda it: it.sort_key)
+                back_pool.sort(key=lambda it: it.sort_key_for(stat_priority))
         inventory.equipped_by_general.setdefault(gen.id, {})[equip_type] = replace(
             candidate,
             quantity=1,
             general_id=gen.id,
             general_name=gen.name,
         )
-        upgrade_note = f" (thay {current_item.short_label})" if current_item is not None else ""
+        cand_label = candidate.log_label(log_prio, role_hint=gen.role)
+        upgrade_note = (
+            f" (thay {current_item.log_label(log_prio, role_hint=gen.role)})"
+            if current_item is not None
+            else ""
+        )
         _emit(
             on_log,
             f"   ✅ [{city_name}] {gen.name}{role_note} (Lv.{gen.level}) mặc {slot_name}: "
-            f"{candidate.short_label}{upgrade_note}",
+            f"{cand_label}{upgrade_note}",
         )
         if candidate.quantity > 1 or current_item is not None:
             _refresh_free_slot_from_server(
@@ -1376,7 +1266,7 @@ def _equip_single_slot(
         _emit(
             on_log,
             f"   ⏭️ [{city_name}] {gen.name}{role_note} bỏ qua {slot_name} "
-            f"({candidate.short_label}): {msg} — thử món kế tiếp",
+            f"({candidate.log_label(log_prio, role_hint=gen.role)}): {msg} — thử món kế tiếp",
         )
         return "restricted"
 
@@ -1384,21 +1274,10 @@ def _equip_single_slot(
     pool[:] = [it for it in pool if it.item_id != candidate.item_id]
     _emit(
         on_log,
-        f"   ❌ [{city_name}] {gen.name}{role_note} mặc {slot_name} ({candidate.short_label}) thất bại: {msg}",
+        f"   ❌ [{city_name}] {gen.name}{role_note} mặc {slot_name} "
+        f"({candidate.log_label(log_prio, role_hint=gen.role)}) thất bại: {msg}",
     )
     return "failed"
-
-
-def _is_standard_upgrade(candidate: EquipmentItem, current_item: EquipmentItem) -> bool:
-    return (candidate.level, candidate.item_type_id) > (current_item.level, current_item.item_type_id)
-
-
-def _is_mayor_upgrade(candidate: EquipmentItem, current_item: EquipmentItem) -> bool:
-    return (candidate.politics, candidate.level, candidate.item_type_id) > (
-        current_item.politics,
-        current_item.level,
-        current_item.item_type_id,
-    )
 
 
 def _equip_best_candidate(
@@ -1417,6 +1296,8 @@ def _equip_best_candidate(
     role_note: str = "",
     count_empty_slot: bool = True,
     restricted_ids: Optional[set[int]] = None,
+    stat_priority: str = EQUIP_PRIORITY_LEVEL,
+    log_priority: Optional[str] = None,
 ) -> str:
     """Thử mặc ứng viên tốt nhất cho một ô; nếu gặp ret=301 thì thử món kế tiếp."""
 
@@ -1455,6 +1336,8 @@ def _equip_best_candidate(
             current_item,
             on_log,
             role_note=role_note,
+            stat_priority=stat_priority,
+            log_priority=log_priority,
         )
         if status in ("equipped", "failed"):
             return status
@@ -1475,8 +1358,9 @@ def _assign_standard_targets(
     on_log: Optional[Callable[[str], None]],
     on_progress: Optional[Callable[[int, int], None]],
     role_note: str = "",
+    stat_priority: str = EQUIP_PRIORITY_LEVEL,
 ) -> tuple[bool, int]:
-    """Phân bổ trang bị theo thứ tự bậc phẩm chất giảm dần (sort_key) cho một nhóm tướng."""
+    """Phân bổ trang bị theo thứ tự ưu tiên chỉ số (hoặc cấp trang bị) cho một nhóm tướng."""
     for city_id, city_name, gen in targets:
         if stop_event and stop_event.is_set():
             summary.stopped = True
@@ -1490,7 +1374,7 @@ def _assign_standard_targets(
                 return False, processed
 
             pool = inventory.free_items.setdefault((gen.role, equip_type), [])
-            pool.sort(key=lambda it: it.sort_key)
+            pool.sort(key=lambda it: it.sort_key_for(stat_priority))
             current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
 
             _equip_best_candidate(
@@ -1504,9 +1388,10 @@ def _assign_standard_targets(
                 pool,
                 pool,
                 current_item,
-                _is_standard_upgrade,
+                lambda cand, cur, p=stat_priority: cand.rank_tuple(p) > cur.rank_tuple(p),
                 on_log,
                 role_note=role_note,
+                stat_priority=stat_priority,
             )
 
         processed += 1
@@ -1526,8 +1411,17 @@ def _assign_civil_generals(
     stop_event: Optional[threading.Event],
     on_log: Optional[Callable[[str], None]],
     on_progress: Optional[Callable[[int, int], None]],
+    van_stat_priority: str = EQUIP_VAN_PRIORITY_DEFAULT,
 ) -> tuple[bool, int]:
     """Biên chế đồ thông minh cho Văn quan: Thái thú (Nội chính) -> Mưu sĩ -> Nhàn rỗi -> Vét Thái thú."""
+    van_prio = normalize_equip_priority(van_stat_priority, "van")
+    van_prio_label = equip_priority_label(van_prio, "van")
+    mayor_log_prio = (
+        EQUIP_PRIORITY_LEVEL
+        if van_prio == EQUIP_PRIORITY_LEVEL
+        else "3" + "".join(ch for ch in van_prio if ch != "3")
+    )
+
     active_tac_ids = roster.active_tactician_ids()
     mayor_targets: list[tuple[int, str, General]] = []
     tactician_targets: list[tuple[int, str, General]] = []
@@ -1543,7 +1437,7 @@ def _assign_civil_generals(
             idle_civil_targets.append(target)
 
     mayor_resolved_slots: set[tuple[int, int]] = set()
-    restricted_by_mayor_slot: dict[tuple[int, int], set[int]] = {}
+    mayor_restricted: dict[tuple[int, int], set[int]] = {}
 
     # Lượt 1: Thái thú ưu tiên đồ tăng Nội chính (politics > 0); nhường đồ politics == 0 cho Mưu sĩ
     if mayor_targets:
@@ -1567,9 +1461,10 @@ def _assign_civil_generals(
                 current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
                 pol_candidates = sorted(
                     (it for it in pool if it.politics > 0),
-                    key=lambda it: it.mayor_sort_key,
+                    key=lambda it: it.mayor_sort_key_for(van_prio),
                 )
-                restricted_ids = restricted_by_mayor_slot.setdefault((gen.id, equip_type), set())
+
+                restricted = mayor_restricted.setdefault((gen.id, equip_type), set())
                 status = _equip_best_candidate(
                     gateway,
                     inventory,
@@ -1581,20 +1476,22 @@ def _assign_civil_generals(
                     pool,
                     pol_candidates,
                     current_item,
-                    _is_mayor_upgrade,
+                    lambda cand, cur, p=van_prio: cand.mayor_rank_tuple(p) > cur.mayor_rank_tuple(p),
                     on_log,
                     role_note=" [Thái thú]",
                     count_empty_slot=False,
-                    restricted_ids=restricted_ids,
+                    restricted_ids=restricted,
+                    stat_priority=van_prio,
+                    log_priority=mayor_log_prio,
                 )
                 if status in ("equipped", "optimal", "failed"):
                     mayor_resolved_slots.add((gen.id, equip_type))
 
-    # Lượt 2: Mưu sĩ đang biên chế rồi mới đến Quan văn nhàn rỗi
+    # Lượt 2: Quân sư / Mưu sĩ đang biên chế rồi mới đến Văn quan nhàn rỗi
     if tactician_targets:
         _emit(
             on_log,
-            f"📌 Đang phân bổ trang bị Mưu sĩ đang biên chế ({len(tactician_targets)} tướng, ưu tiên Cao → Thấp)...",
+            f"📌 Đang phân bổ trang bị Mưu sĩ đang biên chế ({len(tactician_targets)} tướng, {van_prio_label})...",
         )
         ok, processed = _assign_standard_targets(
             gateway,
@@ -1607,6 +1504,7 @@ def _assign_civil_generals(
             on_log,
             on_progress,
             role_note=" [Mưu sĩ]",
+            stat_priority=van_prio,
         )
         if not ok:
             return False, processed
@@ -1614,7 +1512,7 @@ def _assign_civil_generals(
     if idle_civil_targets:
         _emit(
             on_log,
-            f"📌 Đang phân bổ trang bị Quan văn nhàn rỗi ({len(idle_civil_targets)} tướng, ưu tiên Cao → Thấp)...",
+            f"📌 Đang phân bổ trang bị Văn quan nhàn rỗi ({len(idle_civil_targets)} tướng, {van_prio_label})...",
         )
         ok, processed = _assign_standard_targets(
             gateway,
@@ -1626,6 +1524,7 @@ def _assign_civil_generals(
             stop_event,
             on_log,
             on_progress,
+            stat_priority=van_prio,
         )
         if not ok:
             return False, processed
@@ -1638,7 +1537,10 @@ def _assign_civil_generals(
             for eq_type in EQUIP_TYPES
         )
         if has_unresolved:
-            _emit(on_log, f"📌 Đang vét trang bị còn dư vào ô trống cho Thái thú ({len(mayor_targets)} tướng)...")
+            _emit(
+                on_log,
+                f"📌 Đang vét trang bị còn dư vào ô trống cho Thái thú ({len(mayor_targets)} tướng, {van_prio_label})...",
+            )
         for city_id, city_name, gen in mayor_targets:
             if stop_event and stop_event.is_set():
                 summary.stopped = True
@@ -1654,7 +1556,7 @@ def _assign_civil_generals(
                     return False, processed
 
                 pool = inventory.free_items.setdefault(("van", equip_type), [])
-                pool.sort(key=lambda it: it.sort_key)
+                pool.sort(key=lambda it: it.sort_key_for(van_prio))
                 current_item = inventory.equipped_by_general.get(gen.id, {}).get(equip_type)
 
                 _equip_best_candidate(
@@ -1668,10 +1570,13 @@ def _assign_civil_generals(
                     pool,
                     pool,
                     current_item,
-                    _is_mayor_upgrade,
+                    lambda cand, cur, p=van_prio: (
+                        cur.politics <= 0 and cand.rank_tuple(p) > cur.rank_tuple(p)
+                    ),
                     on_log,
                     role_note=" [Thái thú]",
-                    restricted_ids=restricted_by_mayor_slot.get((gen.id, equip_type)),
+                    restricted_ids=mayor_restricted.get((gen.id, equip_type)),
+                    stat_priority=van_prio,
                 )
 
             processed += 1
@@ -1690,10 +1595,15 @@ def configure_equipment(
     stop_event: Optional[threading.Event] = None,
     on_log: Optional[Callable[[str], None]] = None,
     on_progress: Optional[Callable[[int, int], None]] = None,
+    vo_stat_priority: Optional[str] = None,
+    van_stat_priority: Optional[str] = None,
 ) -> EquipSummary:
-    """Tự động trang bị hoặc tháo trang bị cho Quan văn & Võ tướng theo ưu tiên vai trò và cấp độ."""
+    """Tự động trang bị hoặc tháo trang bị cho Văn quan & Võ tướng theo ưu tiên vai trò, cấp độ và chỉ số."""
     if mode not in VALID_EQUIP_MODES:
         raise ValueError(f"Chế độ trang bị không hợp lệ: {mode}")
+
+    vo_prio = normalize_equip_priority(vo_stat_priority, "vo")
+    van_prio = normalize_equip_priority(van_stat_priority, "van")
 
     selected_set = {int(gid) for gid in selected_general_ids}
     summary = EquipSummary(total_selected=len(selected_set))
@@ -1779,8 +1689,9 @@ def configure_equipment(
                     eq_type,
                     expected_unequipped_general_ids=gids,
                 )
-        for bucket in inventory.free_items.values():
-            bucket.sort(key=lambda it: it.sort_key)
+        for (role_key, _eq_type), bucket in inventory.free_items.items():
+            prio_for_role = van_prio if role_key == "van" else vo_prio
+            bucket.sort(key=lambda it: it.sort_key_for(prio_for_role))
 
     # Bước 2: Tách Võ tướng (Cao -> Thấp) và Văn quan (Thái thú -> Mưu sĩ -> Nhàn rỗi)
     vo_targets = [t for t in idle_sorted_all if t[2].role == "vo"]
@@ -1791,7 +1702,11 @@ def configure_equipment(
     _emit_progress(on_progress, 0, total_targets)
 
     if vo_targets:
-        _emit(on_log, f"📌 Đang phân bổ trang bị Võ tướng ({len(vo_targets)} tướng, ưu tiên Cao → Thấp)...")
+        vo_prio_label = equip_priority_label(vo_prio, "vo")
+        _emit(
+            on_log,
+            f"📌 Đang phân bổ trang bị Võ tướng ({len(vo_targets)} tướng, {vo_prio_label})...",
+        )
         ok, processed = _assign_standard_targets(
             gateway,
             inventory,
@@ -1802,6 +1717,7 @@ def configure_equipment(
             stop_event,
             on_log,
             on_progress,
+            stat_priority=vo_prio,
         )
         if not ok:
             return summary
@@ -1818,6 +1734,7 @@ def configure_equipment(
             stop_event,
             on_log,
             on_progress,
+            van_stat_priority=van_prio,
         )
         if not ok:
             return summary
@@ -2004,7 +1921,6 @@ def rename_generals(
         f"không hợp lệ {summary.invalid_name}, khóa trạng thái {summary.skipped_blocked}, lỗi {summary.failed}.",
     )
     return summary
-
 
 # ---------------------------------------------------------------------------
 # CỘNG ĐIỂM TƯỚNG (OPT.ashx?id=67)

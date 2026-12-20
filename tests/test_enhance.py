@@ -1,4 +1,4 @@
-"""Tests for Cường Hóa Trang Bị & Hủy Trang Bị trên Server 58+ (ADR-0045)."""
+"""Tests for Cường Hóa Trang Bị & Hủy Trang Bị (ADR-0043)."""
 
 import threading
 import pytest
@@ -42,7 +42,6 @@ class FakeGateway:
     def __init__(self, handler):
         self.handler = handler
         self.calls: list[tuple[str, int, dict]] = []
-        self.opt_calls: list[tuple[str, dict]] = []
 
     def call(self, endpoint: str, api_id: int, data=None, **_kw):
         body = dict(data or {})
@@ -51,7 +50,12 @@ class FakeGateway:
 
     def optimization(self, action: str, data=None, **_kw):
         body = dict(data or {})
-        self.opt_calls.append((action, body))
+        self.calls.append(("Optimization.ashx", action, body))
+        if action == "equipment":
+            resp = self.handler("Common.ashx", 24, {"lType": str(body.get("type", "1"))})
+            if isinstance(resp, dict) and "list" in resp and "total" not in resp:
+                return {**resp, "total": len(resp["list"]), "pageSize": 50, "revision": [1, 1]}
+            return resp
         return self.handler("Optimization.ashx", action, body)
 
 
@@ -68,7 +72,7 @@ def test_fetch_enhance_resources_with_gateway_relaxed_json_and_captcha():
         RawResp('{"ret": 0, "table": [{"gem_id": 341, "counts": 7}]}'),
         RawResp('{"ret": 110}'),
     ])
-    gw = GatewayClient(58, sess, sleep=lambda _s: None)
+    gw = GatewayClient(53, sess, sleep=lambda _s: None)
 
     r1 = fetch_enhance_resources(gw)
     assert r1 == EnhanceResources(iron=25, hammer=10, crystal=150)
@@ -80,41 +84,30 @@ def test_fetch_enhance_resources_with_gateway_relaxed_json_and_captcha():
         fetch_enhance_resources(gw)
 
 
-def test_fetch_warehouse_equipment_paginates_filters_equipped_and_uses_zero_based_level():
-    """Kho Server 58+ tải phân trang từ Optimization.ashx?action=equipment (>50 món, reset 8102, bỏ đồ đang mặc, cấp = row[7]+1)."""
-    page0 = [[1000 + i, 1, 2109, 0, 0, 0, 0, 0, 0, ""] for i in range(49)]
-    page0.append([1999, 1, 2142, 0, 0, 0, 0, 14, 99, "Lữ Bố"])  # Đang mặc -> bỏ qua
-    page1 = [
-        [2001, 2, 2109, 0, 0, 0, 0, 0, 0, ""],   # Võ Lv.1 (row[7]=0)
-        [2002, 1, 2142, 0, 0, 0, 0, 8, 0, ""],   # Võ Lv.9 (row[7]=8)
-        [2004, 1, 2217, 0, 0, 0, 0, 1, 0, ""],   # Văn Lv.2 (row[7]=1)
-    ]
-    rev_bumped = {"done": False}
-
-    def _handler(ep, action, body):
-        assert ep == "Optimization.ashx" and action == "equipment"
-        assert body["kind"] == "1" and body["type"] == "2"
-        p = int(body.get("page", 0))
-        if p == 1 and not rev_bumped["done"]:
-            rev_bumped["done"] = True
-            return {"ret": 8102}
+def test_fetch_warehouse_equipment_filters_equipped_and_uses_zero_based_level():
+    def _handler(ep, oid, body):
+        assert ep == "Common.ashx" and oid == 24
+        assert body["lType"] == "2"
         return {
             "ret": 0,
-            "list": page0 if p == 0 else page1,
-            "page": p,
-            "pageSize": 50,
-            "total": 53,
-            "revision": [10, 20],
+            "list": [
+                # [id, qty, type_id, ..., [7]=level(0-based), [8]=general_id, ...]
+                [1001, 2, 2109, 0, 0, 0, 0, 0, 0, ""],        # Võ Lv.1 (row[7]=0)
+                [1002, 1, 2142, 0, 0, 0, 0, 8, 0, ""],        # Võ Lv.9 (row[7]=8)
+                [1003, 1, 2142, 0, 0, 0, 0, 14, 99, "Lữ Bố"], # Đang mặc -> bỏ qua
+                [1004, 1, 2217, 0, 0, 0, 0, 1, 0, ""],        # Văn Lv.2 (row[7]=1)
+            ],
         }
 
     gw = FakeGateway(_handler)
     grouped = fetch_warehouse_equipment(gw, 2)
-    assert len(grouped["vo"]) == 51
-    assert grouped["vo"][-1].item_id == 2002 and grouped["vo"][-1].level == 9
-    assert [(it.item_id, it.level, it.quantity) for it in grouped["van"]] == [(2004, 2, 1)]
-
-    with pytest.raises(CaptchaRequired):
-        fetch_warehouse_equipment(FakeGateway(lambda *_a: {"ret": 110}), 1)
+    assert [(it.item_id, it.level, it.quantity) for it in grouped["vo"]] == [
+        (1001, 1, 2),
+        (1002, 9, 1),
+    ]
+    assert [(it.item_id, it.level, it.quantity) for it in grouped["van"]] == [
+        (1004, 2, 1),
+    ]
 
 
 def test_fetch_enhance_materials_and_selection_prevent_duplicates_and_rollback():
@@ -135,15 +128,17 @@ def test_fetch_enhance_materials_and_selection_prevent_duplicates_and_rollback()
     pool = fetch_enhance_materials(gw, 5001)
     assert [(g.key, g.count) for g in pool.groups] == [("1104:1", 4), ("1106:2", 1)]
 
-    ok, ids, _used, missing = select_materials_for_attempt(pool, ("1104:1", "1104:1", ""), target_item_id=5001)
+    # Slot 1 lấy 5002 (used 1/2), Slot 2 phải nhảy sang 5003 vì không được trùng ID trong 1 lượt
+    ok, ids, used, missing = select_materials_for_attempt(pool, ("1104:1", "1104:1", ""), target_item_id=5001)
     assert ok is True
     assert missing is None
     assert ids == (5002, 5003, 0)
 
+    # Lượt 2 chỉ còn 5002 (1/2), 5003 đã hết -> yêu cầu 2 slot cùng loại phải báo thiếu & rollback không giữ 5002!
     ok2, _ids2, _used2, missing2 = select_materials_for_attempt(pool, ("1104:1", "1104:1", ""), target_item_id=5001)
     assert ok2 is False
     assert "1104" in missing2 or "Lv.1" in missing2
-
+    # Xác nhận 5002 vẫn còn dùng được cho 1 slot đơn
     ok3, ids3, _used3, _ = select_materials_for_attempt(pool, ("1104:1", "", ""), target_item_id=5001)
     assert ok3 is True and ids3 == (5002, 0, 0)
 
@@ -155,7 +150,9 @@ def test_protect_and_low_failure_level_rules():
     assert should_use_protect(8, 7) is True
     assert should_use_protect(9, 7) is False
 
+    # Không có búa: 1->1, 2->2, 3->2, 4->3, 5->4, 6->1, 7->1, 8->1
     assert [level_after_low_failure(lv, False) for lv in range(1, 9)] == [1, 2, 2, 3, 4, 1, 1, 1]
+    # Có búa: giữ nguyên cấp
     assert [level_after_low_failure(lv, True) for lv in range(1, 9)] == [1, 2, 3, 4, 5, 6, 7, 8]
 
 
@@ -165,7 +162,7 @@ def test_run_enhance_batch_crosses_level_9_and_drops_materials():
     low_results = iter([299, 0, 0, 0])   # 6(fail+búa=6), 6->7, 7->8, 8->9
     high_results = iter([325, 0, 0])     # 9(fail=9), 9->10, 10->11
 
-    def _handler(ep, oid, _body):
+    def _handler(ep, oid, body):
         if ep == "Common.ashx" and oid == 2:
             return {
                 "ret": 0,
@@ -202,7 +199,9 @@ def test_run_enhance_batch_crosses_level_9_and_drops_materials():
     assert summary.final_level == 11
     assert summary.iron_used == 4
     assert summary.hammer_used == 4
+    # material_from_level=7 -> lượt cấp 6 (2 lần) KHÔNG dùng phôi; lượt cấp 7 và 8 (2 lần) dùng phôi; cấp 9, 10 KHÔNG dùng phôi!
     assert summary.material_used == 2
+    # Pha Lê: cấp 9 fail (-5) + cấp 9 ok (-5) + cấp 10 ok (-10) = 20
     assert summary.crystal_used == 20
 
     low_calls = [body for ep, oid, body in gw.calls if ep == "OPT.ashx" and oid == 154]
@@ -247,25 +246,28 @@ def test_run_enhance_batch_fail_closed_when_hammer_runs_out():
 
 
 def test_run_enhance_batch_multi_item_and_network_retry_sync():
-    """Ép 2 món liên tiếp qua Optimization.ashx?action=equipment và retry lỗi mạng kèm đồng bộ cấp thật."""
+    """Ép 2 món liên tiếp (bỏ qua món đã đạt đích, hỗ trợ stack) và retry lỗi mạng kèm đồng bộ cấp thật."""
     warehouse_state = [
         [3001, 1, 1104, 0, 0, 0, 0, 0, 0, ""],  # Lv.1 (món đầu)
         [3002, 1, 1104, 0, 0, 0, 0, 2, 0, ""],  # Lv.3 (đã >= đích -> phải bỏ qua!)
         [3003, 1, 1104, 0, 0, 0, 0, 0, 0, ""],  # Lv.1 (món thứ 2 hợp lệ)
     ]
+    enhance_responses = iter([-1, 0, 0])  # Món 1: mất mạng 1 lần (server thực tế đã lên Lv.2!), rồi +1 -> 3; Món 2: 1->2->3
+    # Giả lập lần sync sau mất mạng phát hiện món 3001 thực tế đã lên cấp 2 (row[7]=1)
     synced_once = {"done": False}
 
     def _handler(ep, oid, body):
         if ep == "Common.ashx" and oid == 2:
             return {"ret": 0, "Table": [{"gem_id": PROP_IRON, "counts": 20}]}
-        if ep == "Optimization.ashx" and oid == "equipment":
-            return {"ret": 0, "list": [list(r) for r in warehouse_state], "page": 0, "pageSize": 50, "total": len(warehouse_state), "revision": [1, 1]}
+        if ep == "Common.ashx" and oid == 24:
+            return {"ret": 0, "list": [list(r) for r in warehouse_state]}
         if ep == "OPT.ashx" and oid == 154:
             eid = int(body["lDstEquipID"])
             if eid == 3001 and not synced_once["done"]:
                 synced_once["done"] = True
-                warehouse_state[0][7] = 1
-                return None
+                warehouse_state[0][7] = 1  # Server đã lên cấp 2 dù gói tin trả None/mất mạng
+                return None  # -> call_enhance_low trả ret=-1
+            # Lượt thành công kế tiếp đưa món lên đích 3
             for r in warehouse_state:
                 if r[0] == eid:
                     r[7] += 1
@@ -281,21 +283,22 @@ def test_run_enhance_batch_multi_item_and_network_retry_sync():
         start_level=1,
         target_level=3,
         protect_from_level=None,
-        loop_count=3,
+        loop_count=3,  # Yêu cầu 3 nhưng chỉ có 2 món < đích (3001 và 3003)
     )
     summary = run_enhance_batch(gw, cfg, sleep=lambda _s: None)
     assert summary.completed_items == 2
     assert "Hết món cùng loại" in summary.stop_reason
     opt_targets = [int(b["lDstEquipID"]) for ep, oid, b in gw.calls if ep == "OPT.ashx" and oid == 154]
+    # 3001: 1 lần mất mạng + 1 lần từ Lv.2 lên Lv.3; 3003: Lv.1->2->3; 3002 không bao giờ bị ép
     assert opt_targets == [3001, 3001, 3003, 3003]
 
 
 def test_run_destroy_batch_handles_stacks_stop_and_captcha():
-    rows = [[4001, 2, 1104, 0, 0, 0, 0, 0, 0, ""]]
+    rows = [[4001, 2, 1104, 0, 0, 0, 0, 0, 0, ""]]  # Stack 2 món Lv.1
 
     def _handler(ep, oid, body):
-        if ep == "Optimization.ashx" and oid == "equipment":
-            return {"ret": 0, "list": [list(r) for r in rows], "page": 0, "pageSize": 50, "total": len(rows), "revision": [1, 1]}
+        if ep == "Common.ashx" and oid == 24:
+            return {"ret": 0, "list": [list(r) for r in rows]}
         if ep == "OPT.ashx" and oid == 17:
             assert body["lEquipID"] in ("4001", "4002")
             if rows[0][1] > 1:
@@ -320,6 +323,7 @@ def test_run_destroy_batch_handles_stacks_stop_and_captcha():
     assert summary.failed == 0
     assert [int(b["lEquipID"]) for ep, oid, b in gw.calls if ep == "OPT.ashx" and oid == 17] == [4001, 4002]
 
+    # Captcha 110 phải raise CaptchaRequired ngay lập tức
     gw_cap = FakeGateway(lambda ep, oid, _b: {"ret": 110} if ep == "OPT.ashx" else {"ret": 0})
     with pytest.raises(CaptchaRequired):
         run_destroy_batch(
@@ -333,6 +337,7 @@ def test_run_destroy_batch_handles_stacks_stop_and_captcha():
             sleep=lambda _s: None,
         )
 
+    # Stop event dừng ngay trước khi hủy
     stop_ev = threading.Event()
     stop_ev.set()
     s_stop = run_destroy_batch(

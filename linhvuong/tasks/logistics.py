@@ -12,7 +12,7 @@ Hỗ trợ 2 chế độ Chuyển Quân Giới (chọn bằng radio trên giao d
      từ kho nguồn và nhả vào kho đích qua `OPT.ashx?id=50` + `Common.ashx?id=40`.
 
 Ngoài ra còn quản lý:
-- An Dân toàn bộ các thành: `/api/city/info` -> `OPT.ashx?id=4` (`lType=1`).
+- An Dân toàn bộ các thành: `City.ashx?id=6` -> `OPT.ashx?id=4` (`lType=1`).
 - Nhận thưởng chuyên cần hằng ngày: `OPT.ashx?id=63`.
 """
 
@@ -29,18 +29,29 @@ from ..armament import (
     find_general_base,
     set_general_armament,
 )
-from ..gateway import GatewayClient
+from ..gateway import GatewayClient, call_read_api, call_read_fn
 from ..roster import Roster
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .crafting import WEAPONS_DATA
 
-# Các quân giới mở rộng xuất hiện trên Server 58+ ngoài 67 loại chế tạo cơ bản.
+# Các quân giới mở rộng (Server 58+, Hồng vũ cung 252 và 10 loại cường hóa từ Quân Giới Khố).
 EXTRA_WEAPONS_DATA: dict[int, tuple[str, str]] = {
+    153: ("Cường hóa Đông dương đao", "Binh khí"),
+    154: ("Cường hóa Thú vương thương", "Binh khí"),
+    155: ("Cường hóa Đồ mã qua", "Binh khí"),
+    252: ("Hồng vũ cung", "Cung nỗ"),
+    253: ("Cường hóa Ngưu giác cung", "Cung nỗ"),
+    254: ("Cường hóa Xạ ảnh cung", "Cung nỗ"),
+    255: ("Cường hóa Hồng vũ cung", "Cung nỗ"),
     256: ("Long phi hỏa nộ", "Cung nỗ"),
+    257: ("Cường hóa Long phi hỏa nộ", "Cung nỗ"),
     258: ("Thiên mệnh thần cung", "Cung nỗ"),
     351: ("Long phi chiến giáp", "Khôi giáp"),
+    352: ("Cường hóa Long phi chiến giáp", "Khôi giáp"),
     353: ("Thiên mệnh thần giáp", "Khôi giáp"),
+    451: ("Cường hóa Hung Nô phiêu kị", "Chiến mã"),
     452: ("Long phi thiết kỵ", "Chiến mã"),
+    453: ("Cường hóa Long phi thiết kỵ", "Chiến mã"),
     454: ("Thiên mệnh bảo câu", "Chiến mã"),
 }
 
@@ -50,7 +61,8 @@ TRANSFER_ERROR_MESSAGES: dict[int, str] = {
     4: "Thành gửi và Thành nhận không hợp lệ hoặc trùng nhau",
     40: "Tướng đang bận hoặc đang hành quân",
     42: "Kho Thành xuất phát không đủ quân giới",
-    52: "Số lượng thương đội khả dụng không đủ",
+    52: "Số lượng thương đội khả dụng không đủ (hoặc Thành chưa xây Chợ)",
+    57: "Thành đích đã đầy Võ tướng hoặc chưa xây Điểm tướng đài",
     71: "Tướng đã có lính, bắt buộc có quân giới chính ở ô 1",
     110: "Máy chủ yêu cầu mã xác thực Captcha",
 }
@@ -129,9 +141,17 @@ class LogisticsTask:
 
     def get_city_weapon_stocks(self, city_id: int) -> list[dict]:
         """Lấy danh sách Quân giới hiện có trong kho Thành qua Common.ashx?id=16."""
-        resp = self.gateway.call("Common.ashx", 16, {"tid": str(int(city_id)), "_": ""}) or {}
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        resp = call_read_api(
+            self.gateway,
+            "Common.ashx",
+            16,
+            {"tid": str(int(city_id)), "_": ""},
+            validator=lambda r: isinstance(r.get("list"), list),
+        )
+        if resp is None:
+            raise RuntimeError(
+                f"Không đọc được tồn kho quân giới từ máy chủ (Common.ashx?id=16) tại Thành {city_id}."
+            )
 
         items: list[dict] = []
         for item in resp.get("list", []):
@@ -140,22 +160,23 @@ class LogisticsTask:
                 count = _to_int(item.get("count", 0))
                 cat = _to_int(item.get("type", get_weapon_category_mask(wid)))
                 name = str(item.get("name") or get_transfer_weapon_name(wid))
-            elif isinstance(item, (list, tuple)) and len(item) >= 4:
-                # Server 58+: [weapon_id, raw_name, category_mask, count]
-                wid = _to_int(item[0])
-                cat = _to_int(item[2], get_weapon_category_mask(wid))
-                count = _to_int(item[3])
-                vn_info = TRANSFER_WEAPONS_DATA.get(wid)
-                raw_name = str(item[1] or "").strip()
-                name = f"{vn_info[0]} ({raw_name})" if (vn_info and raw_name) else (vn_info[0] if vn_info else raw_name or f"Quân giới #{wid}")
             elif isinstance(item, (list, tuple)) and len(item) >= 3:
-                # Dạng 3 phần tử: [weapon_id, name, count]
                 wid = _to_int(item[0])
-                cat = get_weapon_category_mask(wid)
-                count = _to_int(item[2])
+                if len(item) >= 4:
+                    # Server 57/58: [weapon_id, raw_name, category_mask, count, ...]
+                    cat = _to_int(item[2], get_weapon_category_mask(wid))
+                    count = _to_int(item[3])
+                else:
+                    # Dạng 3 phần tử: [weapon_id, name, count]
+                    cat = get_weapon_category_mask(wid)
+                    count = _to_int(item[2])
                 vn_info = TRANSFER_WEAPONS_DATA.get(wid)
                 raw_name = str(item[1] or "").strip()
-                name = f"{vn_info[0]} ({raw_name})" if (vn_info and raw_name) else (vn_info[0] if vn_info else raw_name or f"Quân giới #{wid}")
+                name = (
+                    f"{vn_info[0]} ({raw_name})"
+                    if (vn_info and raw_name)
+                    else (vn_info[0] if vn_info else raw_name or f"Quân giới #{wid}")
+                )
             else:
                 continue
             if wid > 0:
@@ -215,11 +236,24 @@ class LogisticsTask:
         return False
 
     def comfort_city_if_needed(self, city_id: int) -> bool:
-        """Kiểm tra và An Dân nếu sĩ khí thành tụt xuống dưới 90%."""
-        data = self.gateway.city_info(city_id) or {}
-        ret = _to_int(data.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        """Kiểm tra và An Dân nếu sĩ khí thành tụt xuống dưới 90% (/api/city/info)."""
+        resp = call_read_fn(
+            lambda: self.gateway.city_info(city_id),
+            validator=lambda r: isinstance(r, dict) and (
+                "m_lmorale_current" in r
+                or "m_lmorale_complaint" in r
+                or isinstance(r.get("data"), dict)
+                or "morale" in r
+                or "anger" in r
+            ),
+            gateway=self.gateway,
+            log_label=f"GET /api/city/info?cityId={city_id}",
+        )
+        if resp is None:
+            self.notify(f"⚠️ Không đọc được trạng thái Thành {city_id} (/api/city/info), bỏ qua An Dân.")
+            return False
 
+        data = resp.get("data") if isinstance(resp.get("data"), dict) else resp
         morale = _to_int(data.get("m_lmorale_current", data.get("morale", 100)), 100)
         anger = _to_int(data.get("m_lmorale_complaint", data.get("anger", 0)), 0)
 
@@ -255,7 +289,11 @@ class LogisticsTask:
 
         transferred_count = 0
         for order in self.transfer_orders:
-            stock = self.get_garrison_troops(order.from_city_id)
+            try:
+                stock = self.get_garrison_troops(order.from_city_id)
+            except RuntimeError as exc:
+                self.notify(f"❌ {exc}")
+                break
             available = stock.get(order.army_id, 0)
             if available < order.amount:
                 wname = get_transfer_weapon_name(order.army_id)
@@ -341,10 +379,15 @@ class ArmyWeaponTransferTask:
         return ret == RET_OK, ret
 
     def get_incoming_move_duration(self, target_city_id: int, general_ids: list[int]) -> int:
-        """Lấy thời gian di chuyển còn lại (giây) từ Common.ashx?id=40 (`come`)."""
-        resp = self.gateway.call("Common.ashx", 40, {"tid": str(int(target_city_id)), "_": ""}) or {}
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_captcha_ret(ret)
+        """Lấy thời gian di chuyển còn lại (giây) từ Common.ashx?id=40 (`come`). Trả -1 nếu lỗi."""
+        resp = call_read_api(
+            self.gateway,
+            "Common.ashx",
+            40,
+            {"tid": str(int(target_city_id)), "_": ""},
+        )
+        if resp is None:
+            return -1
 
         wanted = {int(g) for g in general_ids if g}
         max_duration = 0
@@ -394,7 +437,12 @@ class ArmyWeaponTransferTask:
             if stop_event.is_set():
                 return False
             rem = self.get_incoming_move_duration(target_city_id, general_ids)
-            if rem <= 0:
+            if rem < 0:
+                self.notify(
+                    f"⚠️ [Quân đội] Không đọc được trạng thái hành quân tới Thành {target_city_id} (Common.ashx?id=40), dừng chờ."
+                )
+                return False
+            if rem == 0:
                 return True
             wait_sec = rem + 2 if not notified_wait else min(rem + 1, 15)
             msg = f"⏳ [Quân đội] Đang hành quân {direction_label}Thành {target_city_id} ({wait_sec}s)..."
@@ -472,7 +520,11 @@ class ArmyWeaponTransferTask:
             if status_cb:
                 status_cb(f"Vòng #{round_no}: Kiểm tra kho & tướng...")
 
-            stock = logistics_helper.get_garrison_troops(from_city_id)
+            try:
+                stock = logistics_helper.get_garrison_troops(from_city_id)
+            except RuntimeError as exc:
+                self.notify(f"❌ [Quân đội] {exc}")
+                return f"stopped_error:{total_transferred}"
             available = stock.get(int(weapon_id), 0)
             if available <= 0:
                 self.notify(
@@ -571,7 +623,9 @@ class ArmyWeaponTransferTask:
                     c["troops"] = counts_now.get(c["branch"], c["troops"])
                     if owner_now:
                         c["city_id"] = owner_now
+                prev_snap = c["snap"]
                 load_snap = self.build_carry_snapshot(c["snap"], c["branch"], weapon_id, load=True)
+                did_load = False
                 if load_snap is not None:
                     ok_load, ret_load = self._set_armament_checked(c["gid"], c["name"], load_snap)
                     if not ok_load:
@@ -579,6 +633,7 @@ class ArmyWeaponTransferTask:
                             out_of_stock = True
                         continue
                     c["snap"] = load_snap
+                    did_load = True
                 else:
                     _, cur_s2, cur_s3 = getattr(c["snap"], c["branch"])
                     if cur_s2 != int(weapon_id) and cur_s3 != int(weapon_id):
@@ -591,9 +646,20 @@ class ArmyWeaponTransferTask:
                 if ok_ret:
                     loaded_carriers.append(c)
                 else:
+                    err_disp = TRANSFER_ERROR_MESSAGES.get(ret_code, f"Mã lỗi {ret_code}")
                     self.notify(
-                        f"⚠️ [Quân đội] Điều {c['name']} về Thành {to_city_id} thất bại (ret={ret_code})."
+                        f"⚠️ [Quân đội] Điều {c['name']} sang Thành {to_city_id} thất bại (ret={ret_code}): {err_disp}."
                     )
+                    if did_load:
+                        ok_rb, _ = set_general_armament(self.gateway, c["gid"], prev_snap)
+                        if not ok_rb:
+                            un_rb = self.build_carry_snapshot(c["snap"], c["branch"], weapon_id, load=False)
+                            if un_rb is not None:
+                                ok_rb, _ = set_general_armament(self.gateway, c["gid"], un_rb)
+                            if ok_rb and un_rb is not None:
+                                c["snap"] = un_rb
+                        else:
+                            c["snap"] = prev_snap
 
             if not loaded_carriers:
                 if out_of_stock:

@@ -22,16 +22,20 @@ Tướng chuyên về quân sự (loại 2), có chỉ số dũng võ, thể l�
 _Avoid_: Tướng võ, martial
 
 **Văn quan**:
-Tướng chuyên về mưu lược, nội chính và điều hành (loại 1), đảm nhiệm chức vụ Thái thú, nghiên cứu Kỹ Thuật Đại Học hoặc Mưu sĩ hỗ trợ, không tham gia đánh ải Thảo Phạt.
-_Avoid_: Văn tướng, mưu sĩ (khi chỉ chung văn chức)
+Tướng chuyên về mưu trí, nội chính và điều hành (loại 1), đảm nhiệm chức vụ **Thái thú**, **Quân sư**, nghiên cứu Kỹ Thuật Đại Học hoặc **Mưu sĩ** hỗ trợ, không tham gia đánh ải Thảo Phạt.
+_Avoid_: Quan văn, Văn tướng, mưu sĩ (khi chỉ chung văn chức)
 
 **Mưu sĩ**:
-Văn quan được biên chế đi theo hỗ trợ trực tiếp cho một Võ tướng cụ thể trong tác chiến.
-_Avoid_: Quân sư, partner
+Văn quan được biên chế đi theo hỗ trợ trực tiếp cho một Võ tướng cụ thể trong tác chiến (`special_status = 3`).
+_Avoid_: Partner, quân sư (khi chỉ Mưu sĩ đi theo Võ tướng)
 
 **Thái thú**:
-Chức vụ điều hành nội chính của một Thành do một Văn quan đảm nhiệm; khi đang giữ chức vụ này thì không thể đồng thời biên chế làm Mưu sĩ.
+Chức vụ điều hành nội chính của một Thành do một Văn quan đảm nhiệm (`special_status = 1`); khi đang giữ chức vụ này thì không thể đồng thời làm **Quân sư** hay **Mưu sĩ**.
 _Avoid_: Chủ thành, mayor
+
+**Quân sư**:
+Chức vụ cố vấn cấp Thành do một Văn quan đảm nhiệm (`special_status = 2`), tách biệt với **Mưu sĩ** đi theo Võ tướng (`special_status = 3`); khi đang giữ chức vụ này thì không thể đồng thời làm **Thái thú** hay **Mưu sĩ**.
+_Avoid_: Mưu sĩ (khi chỉ chức vụ cấp Thành), advisor
 
 **Lòng trung thành**:
 Chỉ số gắn bó của Văn quan hoặc Võ tướng (thang 0–100), khác với Sĩ khí của đạo quân.
@@ -40,10 +44,6 @@ _Avoid_: Độ trung thành, loyalty (khi nói tiếng Việt)
 **Ban thưởng**:
 Hành động dùng Vàng khôi phục Lòng trung thành của Văn quan hoặc Võ tướng lên mức tối đa (100).
 _Avoid_: Thưởng vàng, tăng trung thành, reward
-
-**Đổi Tên Tướng**:
-Hành động thay đổi tên hiển thị của **Võ tướng** hoặc **Văn quan** theo từng tướng hoặc hàng loạt theo tiền tố kèm số thứ tự (`01, 02, ...`).
-_Avoid_: Sửa tên lính, rename hero
 
 **Điểm Tiềm Năng**:
 Điểm thuộc tính chưa phân bổ của **Văn quan** hoặc **Võ tướng** nhận được khi thăng cấp.
@@ -69,12 +69,8 @@ _Avoid_: Dò đường tránh vật cản, bypass obstacle, detour
 Hành động sử dụng đạo cụ (Lệnh bài tăng tốc / Vàng) để giảm thời gian hoặc hoàn tất tức thì một tiến trình nâng cấp công trình hoặc nghiên cứu.
 _Avoid_: Speedup, cắn bùa tăng tốc
 
-**Xây Xong Ngay**:
-Chế độ **Tăng tốc** hoàn tất tức thì tiến trình nâng/hạ cấp công trình khi ngưỡng giờ đặt từ `0` trở xuống, bằng cách rút ngắn theo tỷ lệ 50% xuống ngưỡng 1 giờ rồi dùng một lần giảm cố định 1 giờ.
-_Avoid_: Instant build, đập max 50% về 0
-
 **DS kiến trúc** (Đại Sư Kiến Trúc / Kích hoạt kiến trúc):
-Đặc quyền đạo cụ mở rộng hàng đợi thi công từ 1 công trình mặc định lên tối đa 3 công trình xây dựng cùng lúc (`OPT.ashx?id=69, type=3`), đồng thời tăng 20% tốc độ xây dựng. Thời hạn hiệu lực được kiểm tra qua trường `plus_finish` của trang hàng đợi xây dựng (`/api/city/pagebuilding`).
+Đặc quyền đạo cụ mở rộng hàng đợi thi công từ 1 công trình mặc định lên tối đa 3 công trình xây dựng cùng lúc (`OPT.ashx?id=69, type=3`), đồng thời tăng 20% tốc độ xây dựng. Thời hạn hiệu lực được kiểm tra qua trường `plus_finish` từ `GET /api/city/pagebuilding` (legacy: `Common.ashx?id=77`).
 _Avoid_: Boost 20%, kích hoạt bonus
 
 **Chuyển quân giới**:
@@ -89,8 +85,12 @@ _Avoid_: Quái, monster
 Một Man cụ thể đang tồn tại trên bản đồ, định danh bằng `target_id`.
 _Avoid_: Target (khi nói tiếng Việt), địch
 
+**Man Thường**:
+Các đạo quân **Man** tự nhiên từ Cấp 1 đến Cấp 10 phân bố trên bản đồ thế giới (Uy Quốc đến Hổ Báo Kỵ), có thể bị kéo về ô trống sát **Thành** qua **Gọi Man**.
+_Avoid_: Dân thường, Man hoang dã, quái thường
+
 **Gọi Man**:
-Hành động triệu hồi Man (gồm Dân thường `type=63` và Vong Linh `type=33`) về vị trí lân cận để đánh luyện tướng.
+Hành động triệu hồi hoặc kéo **Man** (gồm **Man Thường** từ phạm vi toàn bản đồ hoặc lân cận về sát **Thành**, và **Vong Linh** triệu hồi tại chỗ quanh Thành) để đánh luyện tướng.
 _Avoid_: Gọi dân, summon
 
 **Võ tướng xuất kích**:
@@ -109,11 +109,7 @@ _Avoid_: Đánh ải, càn quét
 Chế độ tự động quét và tấn công Man quanh Thành hoặc Doanh trại lưu động.
 
 **Thiên Thành**:
-Thành kích thước cấp 4 (4×4 trên bản đồ Server 58+); vùng phụ cận quanh nó bị loại khỏi phạm vi quét đánh Man.
-
-**Kênh Thông Báo Hệ Thống**:
-Luồng tin báo toàn máy chủ (ví dụ thông báo Niên Thú xuất hiện) đọc qua nhật ký thông báo hệ thống (`/api/notify/history`) trên Server 58+, thay thế cho Kênh Thế Giới Flash/XMLSocket trước đây.
-_Avoid_: WorldChat XMLSocket, SGWebIM
+Thành cấp 5 hoặc 6; vùng phụ cận quanh nó bị loại khỏi phạm vi quét đánh Man.
 
 **Mid**:
 Mã số định danh một ô trên bản đồ thế giới, tương ứng một tọa độ (x, y).
@@ -147,12 +143,12 @@ Tính năng tự động gửi lệnh Cầm Hoạch (`OPT.ashx?id=54, action=5`)
 _Avoid_: Bắt mù quáng, cắn vcoin vô tội vạ, spam action 5 khi sĩ khí cao
 
 **Thông Báo Đa Kênh**:
-Cơ chế phát tín hiệu cảnh báo tức thì đồng thời qua thông báo cục bộ trên nền tảng vận hành (Windows Desktop Toast kèm âm thanh trên bản Desktop, hoặc Web Toast/Browser Notification kèm âm thanh Web Audio trên Bảng Điều Khiển Web), ghi nhật ký tác vụ và đẩy tin nhắn từ xa qua Telegram Bot khi phát hiện sự kiện quan trọng (như BOSS xuất hiện trên chiến trường, Danh Tướng Viếng Thăm, tác vụ tạm dừng vì Captcha hoặc gián đoạn phiên kết nối).
+Cơ chế phát tín hiệu cảnh báo tức thì đồng thời qua thông báo cục bộ trên nền tảng vận hành (Windows Desktop Toast kèm âm thanh trên bản Desktop, hoặc Web Toast/Browser Notification kèm âm thanh Web Audio trên Bảng Điều Khiển Web), ghi nhật ký tác vụ và đẩy tin nhắn từ xa qua Telegram Bot khi phát hiện sự kiện quan trọng (như BOSS xuất hiện trên chiến trường, **Cảnh Báo Quân Tấn Công**, hết **Quân Giới** khi biên chế, tác vụ tạm dừng vì Captcha hoặc gián đoạn phiên kết nối).
 _Avoid_: Báo lẻ kênh, notification đơn lẻ, log thông thường
 
-**Danh Tướng Viếng Thăm**:
-Danh tướng võ hoặc danh sỹ văn đang ghé thăm trong **Tửu Quán** / **Tửu Tứ** (`gid=8`/`61`) hoặc **Quán Trọ** / **Thủy Kính Lư** (`gid=7`/`60`) của người chơi, tách biệt với **BOSS** dã ngoại trên chiến trường.
-_Avoid_: Tướng lang bạt thường, BOSS Tửu quán
+**Cảnh Báo Quân Tấn Công** (`Incoming Attack Alert`):
+Cơ chế giám sát thụ động định kỳ quân tình của toàn bộ **Căn Cứ** để phát **Thông Báo Đa Kênh** khi phát hiện đạo quân tấn công đang hành quân tới hoặc trận phòng thủ đang diễn ra tại căn cứ.
+_Avoid_: Báo động chiến tranh, war ping, auto thủ thành
 
 **An Dân**:
 Hành động tế trời hoặc phát lương thực (`OPT.ashx?id=4`) khôi phục lòng dân và sĩ khí thành trì, triệt tiêu dân nộ để ngăn ngừa bạo loạn.
@@ -182,7 +178,7 @@ _Avoid_: Queue xây, slot xây
 Danh sách các Kỹ Thuật Đại Học được tích chọn và xếp thứ tự ưu tiên nâng cấp tự động.
 
 **Ngưỡng An Toàn**:
-Ngưỡng thể lực tối thiểu của Võ tướng (khi chạm ngưỡng tại Thành sẽ chờ hồi phục thể lực tại chỗ) và ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân trong Bình Man Chế độ 1; riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và Luyện Sĩ Khí đạt ngưỡng mới xuất quân.
+Trong Bình Man được tách thành hai ngưỡng độc lập theo `%` (`0` = tắt): **Thể Lực An Toàn** (`stamina_threshold`, mặc định `30%` — chờ hồi phục thể lực tại chỗ khi có tướng dưới ngưỡng) và **Ngưỡng Quân An Toàn** (`army_threshold`, mặc định `30%` — ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân ở Chế độ 1 hoặc giữ quân tại Thành khi chưa đạt ngưỡng, giữ tương thích ngược trường `threshold` cũ). Riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và đạt **Sĩ Khí Tối Thiểu** mới xuất quân.
 _Avoid_: Mức an toàn, return threshold
 
 **Thời Gian Đóng Băng**:
@@ -205,6 +201,10 @@ _Avoid_: Buff morale hàng loạt, train sĩ khí đa thành, nâng sĩ khí hà
 Khoảng thời gian (tính bằng giây) một Võ tướng đang trong tiến trình nâng sĩ khí máy chủ (`upgrading_time > 0`); trong thời gian này cấm gửi thêm lệnh nâng để tránh phát sinh mã lỗi 40 hoặc bị hệ thống máy chủ nhận diện tự động hóa.
 _Avoid_: Timer sĩ khí, thời gian nâng dở
 
+**Sĩ Khí Tối Thiểu**:
+Ngưỡng sĩ khí hiện tại thấp nhất cho phép **Võ tướng xuất kích** ra trận ở Bình Man và Gọi Man, tách biệt với mục tiêu trần `100` của **Luyện Sĩ Khí** và cho phép xuất quân ngay khi sĩ khí hiện tại đạt ngưỡng kể cả lúc tướng còn đang **Đếm Ngược Luyện Sĩ Khí**.
+_Avoid_: Sĩ khí mục tiêu (khi dùng để chặn xuất quân), min morale, trần luyện sĩ khí
+
 **Giãn Cách Vi Mô**:
 Khoảng trễ ngẫu nhiên (100ms - 250ms) chèn giữa các lệnh `OPT.ashx?id=47` gửi lên máy chủ trong cùng một nhịp kích hoạt đồng loạt nhằm phân tán gói tin và bảo vệ tài khoản khỏi cơ chế phát hiện bot theo tần suất.
 _Avoid_: Sleep cứng, spam request
@@ -218,7 +218,7 @@ Quân số mục tiêu theo từng binh chủng (Bộ binh, Kỵ binh, Cung th�
 _Avoid_: Mức lính mục tiêu, target army, biên chế cố định
 
 **Biên Chế Quân Tự Động**:
-Quy trình chuẩn bị quân lực trước khi xuất kích (Thảo Phạt, Bình Man, Gọi Man): trị thương Võ tướng, chiêu mộ tân binh tại Thành hoặc lấy từ quân đồn trú sẵn có tại Doanh trại để bù theo Định Mức Biên Chế, sau đó Luyện Sĩ Khí đạt ngưỡng tối thiểu.
+Quy trình chuẩn bị quân lực trước khi xuất kích (Thảo Phạt, Bình Man, Gọi Man): trị thương Võ tướng, chiêu mộ tân binh tại Thành hoặc lấy từ quân đồn trú sẵn có tại Doanh trại để bù theo Định Mức Biên Chế, sau đó ưu tiên **Luyện Sĩ Khí** về `100` (hoặc đạt ngưỡng mục tiêu) và kiểm tra **Sĩ Khí Tối Thiểu**.
 _Avoid_: Bổ sung lính, refill lính, auto recruit
 
 **Biên Chế Từng Phần**:
@@ -228,6 +228,10 @@ _Avoid_: biên chế thiếu rồi đi luôn, partial refill
 **San Đều Quân**:
 Cơ chế tự động cân bằng quân số hiện có theo từng binh chủng (Bộ binh, Kỵ binh, Cung binh) giữa các **Võ tướng xuất kích** đang rảnh rỗi trong cùng một **Căn Cứ** trước khi tiến hành **Biên Chế Quân Tự Động** và **Luyện Sĩ Khí**, sử dụng trực tiếp API điều động quân giữa hai tướng tại Binh trường (`OPT.ashx?id=39`) nhằm bảo toàn sĩ khí thay vì rút quân về kho.
 _Avoid_: chia đều lính, cân bằng quân, rebalance troops
+
+**Quân Số Không Xác Định**:
+Trạng thái khi số liệu binh lực, sĩ khí, tân binh, dân nhàn rỗi hoặc **Quân Giới** của một **Căn Cứ** hoặc **Võ tướng** không đọc được tin cậy từ máy chủ, tách biệt hoàn toàn với giá trị `0` hợp lệ để ngăn hệ thống suy diễn thành `0` khi tính thiếu hụt hay điều quân.
+_Avoid_: Coi lỗi là 0, fallback 0, dữ liệu rỗng là 0
 
 **Quy Hoạch Đa Căn Cứ**:
 Thiết lập hàng đợi công trình độc lập cho từng Thành và Doanh trại, cho phép bot giám sát và tự động nâng cấp đồng thời nhiều căn cứ cùng lúc.
@@ -245,13 +249,29 @@ _Avoid_: Bình Man đa thành, multi-city binh man
 Thành hoặc Doanh trại được người chơi tích chọn tham gia chiến dịch Bình Man tự động (`enabled = True`).
 _Avoid_: Thành bình man, active binh man base
 
+**Xây Xong Ngay** (Instant Speedup — S58):
+Chế độ tăng tốc tức thì trong tác vụ Xây Dựng khi cấu hình ngưỡng giờ tăng tốc `speedup_hours <= 0` (`OPT.ashx?id=69`, `type=1|2` theo ngữ cảnh thành). Không áp dụng cho các công trình không hỗ trợ tăng tốc (`NON_SPEEDUP_BUILDING_IDS = {1, 2, 54, 55}`).
+_Avoid_: Đốt coin mù, speedup=0 lỗi
+
+**Danh Tướng Viếng Thăm** (S58):
+Sự kiện xuất hiện danh tướng võ tại Tửu Quán (`gid=8`/`61`) hoặc danh sỹ văn tại Quán Trọ (`gid=7`/`60`), đọc từ trường `rumor` qua `Build.ashx?id=2` (`tab=2`, `pid=-1`, `tid=0`) ở một **Thành** đại diện và phát **Thông Báo Đa Kênh** (ADR 0060).
+_Avoid_: Tướng lang bạt thường, quét lặp mọi thành
+
+**Đổi Tên Tướng** (S58):
+Hộp thoại đổi tên hàng loạt cho **Văn quan** và **Võ tướng** theo tiền tố/hậu tố và đánh số thứ tự (`DT_01`, `DT_02`, ...) qua `OPT.ashx?id=43`, có xem trước trực tiếp trước khi gửi lệnh.
+_Avoid_: Rename tay, đổi tên từng tướng
+
 **Hạ Cấp Công Trình**:
-Hành động gửi lệnh giảm cấp độ công trình hoặc dỡ bỏ về cấp độ mong muốn (`OPT.ashx?id=65, type=2`).
+Hành động gửi lệnh giảm cấp độ công trình hoặc dỡ bỏ về cấp độ mong muốn (`POST /api/building/update`, `type=2`; legacy: `OPT.ashx?id=65, type=2`).
 _Avoid_: Giảm cấp, downgrade
 
 **Dỡ Bỏ Công Trình**:
 Quy trình hạ cấp công trình liên tục về cấp 0 để xóa bỏ hoàn toàn công trình khỏi ô đất (`pid`), giải phóng vị trí cho việc tái quy hoạch kiến trúc mới.
 _Avoid_: Đập nhà, phá hủy, demolish
+
+**Xây Liên Tục**:
+Chế độ thi công tuần hoàn vô tận cho từng ô công trình cụ thể trong **Hàng Đợi Xây Dựng** với cặp mốc **Cấp Min – Max** (`1 ≤ min < max ≤ 40`): khi đạt `max` tự động đảo chiều **Hạ Cấp Công Trình** xuống `min`, và khi chạm `min` tự động đảo chiều nâng cấp lên `max`.
+_Avoid_: Lặp xây, build loop, dao động cấp, xây hạ xoay vòng
 
 **Hoãn Kiểm Tra Công Trình**:
 Cơ chế tự động đưa các công trình gặp mã lỗi 261 (bị chặn) hoặc 245 (chưa đủ điều kiện tiên quyết) xuống cuối hàng đợi duyệt trong các vòng lặp tiếp theo, ưu tiên thi công các công trình khác trước và tự động giải phóng khỏi danh sách hoãn ngay khi thi công thành công.
@@ -264,27 +284,27 @@ _Avoid_: Cân bằng cấp, level balance, round-robin
 
 
 **Đạo Cụ Tài Nguyên**:
-Vật phẩm dạng hòm/rương/đỉnh trong túi đồ của người chơi, khi mở sẽ cung cấp một lượng lớn tài nguyên xây dựng (Gỗ, Đá, Sắt, Lúa). Điển hình: Dân Sinh Bảo Đỉnh (ID: 24), Dân Sinh Chi Độc (ID: 16), Dân Sinh Chi Hạp (ID: 11), Dân Sinh Bảo Phiên (ID: 6), Dân Sinh Chi Nang (ID: 1), Bạch Kim Tài Nguyên Lễ Hộp (ID: 35).
-_Avoid_: Hộp quà, bùa tài nguyên, resource chest
+Vật phẩm dạng hòm/rương/đỉnh trong túi đồ của người chơi, khi mở sẽ cung cấp một lượng lớn tài nguyên xây dựng (Gỗ, Đá, Sắt, Lúa). Điển hình: Dân Sinh Bảo Đỉnh (ID: 24), Dân Sinh Bảo Độc (ID: 16), Dân Sinh Bảo Hạp (ID: 11), Dân Sinh Bảo Phiên (ID: 6), Dân Sinh Bảo Nang (ID: 1), Bạch Kim Tài Nguyên Lễ Hộp (ID: 35).
+_Avoid_: Hộp quà, bùa tài nguyên, Dân Sinh Chi Độc/Hạp/Nang, resource chest
 
 **Tự Động Mở Rương**:
 Cơ chế tự động gửi lệnh mở đạo cụ tài nguyên qua API `Common.ashx?id=48` (`lBoxID`) ngay khi phát hiện căn cứ không đủ tài nguyên để tiến hành nâng cấp hoặc hạ cấp công trình.
 _Avoid_: Cắn rương, auto open box
 
 **Rương Đạo Cụ**:
-Các vật phẩm dạng túi/phiên/hạp/độc/đỉnh trong túi đồ của người chơi được mở qua `Common.ashx?id=48` (`lBoxID`), bao gồm rương tài nguyên Dân Sinh (1, 6, 11, 16, 24), Bạch Kim Tư Nguyên Lễ Hạp (35), Cổ Khí (2, 7, 12, 17, 25, 73), Thần Vũ (3, 8, 13, 21, 26), Thiên Túc (4, 27), Phúc Khoán (5, 10, 15, 23, 28), Quân Giới Bổ Cấp (44, 72), Ngự Tứ Bảo Hạp (53), Long Phi Rương (75) và Thiên Mệnh Rương (76).
-_Avoid_: Rương thường, box item
+Các vật phẩm dạng túi/phiên/hạp/độc/đỉnh trong túi đồ của người chơi được mở qua `Common.ashx?id=48` (`lBoxID`), bao gồm rương tài nguyên Dân Sinh (1, 6, 11, 16, 24), Bạch Kim Tài Nguyên Lễ Hộp (35), Cổ Khí (2, 7, 12, 17, 25, 73), Thần Vũ (3, 8, 13, 21, 26), Thiên Túc (4, 27), Phúc Khoán (5, 10, 15, 23, 28), Quân Giới Bổ Cấp (44, 72), Ngự Tứ Bảo Hạp (53), Long Phi Rương (75) và Thiên Mệnh Rương (76).
+_Avoid_: Rương thường, Bạch Kim Tư Nguyên Lễ Hạp, box item
 
 **Lễ Bao Đặc Biệt**:
 Các gói lễ bao sự kiện đặc biệt mở qua `OPT.ashx?id=69` với `type=33`, `param2=0`, `paytype=1` và mã định danh gói truyền ở `param1` (`222`: Kim Bích Huy Hoàng Lễ Bao, `221`: Vạn Phu Mạc Khai Lễ Bao, `346`: Dược Mã Dương Đao Lễ Bao, `347`: Hổ Cứ Nhất Phương Lễ Bao).
 _Avoid_: Rương 69, special chest, gói quà đặc biệt
 
 **Mở Rương Hàng Loạt**:
-Tiện ích do người chơi chủ động kích hoạt để mở liên tiếp một số lượng lớn Rương Đạo Cụ hoặc Lễ Bao Đặc Biệt theo số lượt chỉ định. Đối với các rương hỗ trợ mở theo lô (`bulkAllowed`), hệ thống mở theo từng đợt tối đa 99 rương qua tác vụ bất đồng bộ (`bulk-start`/`bulk-status`); các rương ngoại lệ (như Ngự Tứ Bảo Hạp ID 53 hoặc Lễ Bao Đặc Biệt qua `OPT.ashx?id=69`) tiếp tục mở đơn luồng/đa luồng sau khi chuyển ngữ cảnh Thành (`/api/city/current`), tự động dừng khi hết rương hoặc gặp Captcha.
+Tiện ích do người chơi chủ động kích hoạt để mở liên tiếp một số lượng lớn Rương Đạo Cụ hoặc Lễ Bao Đặc Biệt theo số lượt chỉ định bằng đa luồng (hoặc `Optimization.ashx?action=bulk-start`/`bulk-status` trên Server 58+), tự động chuyển ngữ cảnh Thành (`POST /api/city/current`; legacy: `City.ashx?id=50`) đối với các loại rương cộng vật phẩm trực tiếp vào thành trì và tự động dừng ngay khi hết rương trong túi đồ (mã lỗi 10014/8108) hoặc phát sinh Captcha (mã lỗi 110).
 _Avoid_: Spam mở rương, auto cắn rương thủ công, batch chest opener
 
 **Chu Kỳ Lặp**:
-Khoảng thời gian nghỉ (đơn vị: Giây) giữa các lượt thực thi hoặc kiểm tra định kỳ của các tác vụ chạy nền (Thảo Phạt, Gọi Dân, Bình Man, Xây Dựng, Nghiên Cứu Kỹ Thuật), có ngưỡng sàn an toàn tối thiểu 3.0s.
+Khoảng thời gian nghỉ (đơn vị: Giây) giữa các lượt thực thi hoặc kiểm tra định kỳ của các tác vụ chạy nền (Thảo Phạt, Gọi Man, Bình Man, Xây Dựng, Nghiên Cứu Kỹ Thuật), có ngưỡng sàn an toàn tối thiểu 3.0s.
 _Avoid_: Tần suất, frequency, loop duration
 
 **Độ Trễ Ngẫu Nhiên**:
@@ -332,7 +352,7 @@ Nguyên tắc bất biến duy trì chính xác vị trí sắp xếp của các
 _Avoid_: Reset thứ tự, xếp lại theo server, auto-sort mặc định
 
 **Nhật Ký Tác Vụ**:
-Bản ghi tuần tự các sự kiện, hành động và kết quả thực thi của các phân hệ tự động hóa (Thảo Phạt, Bình Man, Gọi Dân, Xây Dựng, Nghiên Cứu, Hậu Cần) theo mốc thời gian thực.
+Bản ghi tuần tự các sự kiện, hành động và kết quả thực thi của các phân hệ tự động hóa (Thảo Phạt, Bình Man, Gọi Man, Xây Dựng, Nghiên Cứu, Hậu Cần) theo mốc thời gian thực.
 _Avoid_: File log thô, console output
 
 **Cắt Tỉa Nhật Ký**:
@@ -347,9 +367,13 @@ _Avoid_: Đồ lính, vũ khí thô, trang bị lính
 Tiến trình tự động điều phối lệnh sản xuất trang thiết bị quân sự định kỳ tại các công xưởng chuyên trách trong thành trì (Xưởng Binh Khí, Xưởng Khôi Giáp, Xưởng Ngựa) theo chỉ định về chủng loại, số lượng mẻ và chu kỳ lặp lại.
 _Avoid_: Rèn vũ khí, đúc kiếm, mua đồ quân sự
 
-**Đồng Bộ Quân Giới**:
-Hoạt động sao chép cấu hình **Quân Giới** mặc định cho từng binh chủng (Bộ binh, Kỵ binh, Cung binh, Xe ném đá) — cùng **Trận hình** xuất kích nếu chọn — từ một **Võ tướng** mẫu sang các **Võ tướng** khác, độc lập hoàn toàn với **Tự Động Trang Bị**, **Chuyển quân giới** và các phân hệ chiến dịch.
-_Avoid_: Gán đồ lính, auto-equip quân, đồng bộ trang bị tướng
+**Quân Giới Khố**:
+Công trình quận thành của liên minh cho phép chuyển đổi một số loại **Quân Giới** bậc cao thành phiên bản cường hóa theo tỷ lệ chuyển đổi và tốc độ xử lý phụ thuộc cấp hiệu lực công trình.
+_Avoid_: Xưởng quân giới thành (dành cho **Chế Tạo Quân Giới**), kho vũ khí, armory
+
+**Nâng Cấp Quân Giới**:
+Hoạt động chuyển đổi 10 loại **Quân Giới** đặc thù trong kho của một **Thành** sang phiên bản cường hóa tại **Quân Giới Khố**, bị giới hạn một lượt duy nhất toàn tài khoản tại cùng thời điểm theo khối thời gian 10 phút và tối đa 8 giờ mỗi lượt.
+_Avoid_: **Chế Tạo Quân Giới** (rèn mới tại xưởng trong Thành), **Cường Hóa Trang Bị** (ép đồ tướng cấp 1→15), ép quân giới
 
 **Ngưỡng Nhật Ký**:
 Giới hạn số dòng tối đa trên khung hiển thị giao diện (mặc định 500 dòng cho tác vụ thường, 300 dòng cho chiến trường) hoặc dung lượng tệp log trên ổ đĩa (mặc định 2MB/tệp, giữ 3 bản sao và lưu giữ tối đa 7 ngày) trước khi kích hoạt Cắt Tỉa Nhật Ký.
@@ -372,16 +396,24 @@ Thành trì được người chơi chỉ định (đánh dấu `NC` trên danh 
 _Avoid_: Research city, thành học viện
 
 **Ngưỡng Tài Nguyên**:
-Mức Vàng tối thiểu và tỷ lệ phần trăm khoáng sản (Gỗ, Sắt, Đá, Thực) cài đặt làm mốc để bot tự động kiểm tra định kỳ, ưu tiên mua qua Chợ hoặc cắn mở rương tài nguyên khi số dư thực tế tụt xuống dưới ngưỡng, và tự động bán bớt khi vượt ngưỡng bán cấu hình.
+Mức Vàng tối thiểu và tỷ lệ phần trăm khoáng sản (Gỗ, Sắt, Đá, Thực) cài đặt làm mốc để bot tự động kiểm tra định kỳ để bù bằng **Ưu Tiên Mua Chợ** hoặc cắn mở rương tài nguyên khi tụt dưới ngưỡng, và **Treo Đơn Bán** khi vượt **Ngưỡng Bán Tài Nguyên**.
 _Avoid_: Resource threshold, mức khoáng sản
 
-**Chợ / Tập Thị**:
-Công trình giao dịch tài nguyên trong thành chính (Chợ hoặc Tập Thị) cho phép mua và bán Gỗ, Sắt, Đá, Thực theo đơn vị Đản (mỗi Đản = 1.000 tài nguyên). Thành không có Chợ/Tập Thị hoặc Doanh Trại không thực hiện giao dịch chợ.
-_Avoid_: Market building, resource shop
+**Đản**:
+Đơn vị giao dịch tài nguyên trên Chợ hoặc Tập Thị, quy đổi cố định 1 đản bằng 1.000 tài nguyên (Thực, Gỗ, Đá, Sắt).
+_Avoid_: Lô, gói, đơn vị chợ, dan
+
+**Treo Đơn Bán**:
+Hành động đăng bán tài nguyên dư lên sàn Chợ hoặc Tập Thị; tài nguyên bị trừ khỏi kho ngay khi treo, không thể hủy đơn mà chỉ có thể sửa giá trong biên độ giá máy chủ cho phép, và thu Vàng sau khi có người mua.
+_Avoid_: Bán trực tiếp, bán NPC, xả kho tức thì
+
+**Ưu Tiên Mua Chợ**:
+Chế độ trong Giám sát Tài Nguyên ưu tiên mua trực tiếp loại tài nguyên thiếu từ sàn Chợ tại các Thành có Chợ hoặc Tập Thị trước khi fallback mở rương, và bỏ qua bước mua chợ (mở rương mặc định) ở các Căn Cứ không có Chợ.
+_Avoid_: Chỉ mua chợ, bỏ qua thành không chợ
 
 **Ngưỡng Bán Tài Nguyên**:
-Tỷ lệ phần trăm sức chứa kho dùng làm mốc kích hoạt bán bớt tài nguyên dư thừa qua Chợ/Tập Thị (mặc định 90%) về mức mục tiêu an toàn.
-_Avoid_: Sell threshold, overflow sell
+Tỷ lệ phần trăm sức chứa kho (mặc định 90%) làm mốc kích hoạt tự động Treo Đơn Bán phần tài nguyên dôi dư tại Thành có Chợ, đưa tồn kho về mức an toàn thấp hơn ngưỡng bán 10% nhưng không thấp hơn ngưỡng mua tương ứng.
+_Avoid_: Trần kho, mức xả đồ, sell cap
 
 **Cấp Hiện Tại** (Cấp HT):
 Cấp độ thực tế của công trình kiến trúc hoặc công nghệ kỹ thuật Viện Đại Học đang hiện hữu trên máy chủ game tại căn cứ được chọn. Đối với nhóm công trình đa ô đất khi thu gọn, Cấp HT thể hiện dải cấp độ từ ô thấp nhất đến ô cao nhất (`min - max`).
@@ -467,13 +499,13 @@ _Avoid_: FreeProxyList, ProxyScrapeFeed, danh sách proxy chùa
 Hoạt động tầm phỏng và khám phá báu vật, danh tướng định kỳ cấp tài khoản (`Common.ashx?id=140`), vận hành theo hai chế độ: chờ hết thời gian đếm ngược tự nhiên (`lAction=0`, `lAction=1`) hoặc xóa thời gian chờ cưỡng bức bằng đạo cụ Roi (`lAction=2, lParam=1`) / Coin (`lAction=2, lParam=2`) theo số lượt chỉ định.
 _Avoid_: Đào bảo, quay thưởng, explore
 
-**Đào Tạo Tướng** (`训练`):
-Hoạt động huấn luyện nhận điểm kinh nghiệm định kỳ cấp tài khoản tại **Điểm Tướng Đài** (`lType=2`, cho **Võ tướng**) và **Tụ Hiền Lâu** (`lType=1`, cho **Văn quan**). Trên Server 58+, hệ thống kiểm tra tối đa 5 ô đào tạo qua `Common.ashx?id=141` (`lType`, `tid` > 0) và gửi lệnh đào tạo qua `OPT.ashx?id=178` (`lType`, `lPos`, `lHeroID`, `tid`) theo thứ tự ưu tiên đã chọn; mỗi ô sau khi kích hoạt vào chu kỳ hồi **24 giờ (86.400 giây)** và không làm tướng bị bận.
-_Avoid_: Train tướng tự động, mở khóa ô bằng Nguyên bảo (`OPT.ashx?id=177`)
-
 **Tự Động Trang Bị** (`Auto-Equip Generals`):
-Cơ chế truy vấn đầy đủ kho đồ đạc và trang bị đang mặc của toàn bộ tướng theo từng trang (`Optimization.ashx?action=equipment`, hỗ trợ trên 50 món) và tự động phân bổ hoặc tháo trang bị qua `OPT.ashx?id=58` (`lCityTentID`, `lGeneralID`, `lEquipType`, `lEquipID`; với `lEquipID=0` là tháo đồ). Mã loại `item_type_id = XYZZ` (`item[2]`) quy định ô trang bị ở `X` (`1..4`) và phân hệ ở `Y` (`Y=1` cho **Võ tướng**, `Y=2` cho **Văn quan**). Hệ thống chỉ thao tác trên tướng rảnh (`status == 0`), tách riêng từng hệ và hỗ trợ tùy chọn **Đổi trang bị** (tháo về kho chia lại từ đầu) và **Tháo trang bị**. Với **Võ tướng**, ưu tiên theo cấp độ giảm dần (`Cao → Thấp`) và ghép trang bị theo bậc/phẩm chất giảm dần (`(-level, -item_type_id, item_id)`). Với **Văn quan**, phân bổ thông minh theo 3 tầng ưu tiên (**Thái thú** → **Mưu sĩ đang biên chế** → **Quan văn nhàn rỗi**, trong mỗi tầng xếp theo cấp độ giảm dần `Cao → Thấp`): **Thái thú** ưu tiên chọn trang bị có chỉ số **Nội chính** (`item[6]`) cao nhất trước, nhường trang bị thuần Trí mưu/Mị lực (`Nội chính = 0`) cho **Mưu sĩ đang biên chế** và **Quan văn nhàn rỗi**, sau đó mới vét đồ còn dư trong kho vào các ô còn trống của Thái thú.
+Cơ chế truy vấn kho đồ đạc và trang bị đang mặc của toàn bộ tướng qua `Optimization.ashx?action=equipment` (phân trang `page` bắt đầu từ `0`, thử lại từ đầu khi `ret=8102`; legacy: `Common.ashx?id=24`, `lType` ∈ {`1: Mũ`, `2: Vũ khí`, `3: Giáp`, `4: Thú cưỡi`}), đọc 3 chỉ số thực tế tại `row[4..6]` (Sức Mạnh / Nhanh Nhẹn / Thống Lĩnh cho **Võ tướng** và Mị Lực / Mưu Trí / Nội Chính cho **Văn quan**) và tự động phân bổ hoặc tháo trang bị qua `OPT.ashx?id=58` (`lCityTentID`, `lGeneralID`, `lEquipType`, `lEquipID`; với `lEquipID=0` là tháo đồ). Mã loại `item_type_id = XYZZ` (`item[2]`) quy định ô trang bị ở `X` (`1..4`) và phân hệ ở `Y` (`Y=1` cho **Võ tướng**, `Y=2` cho **Văn quan**). Hệ thống chỉ thao tác trên tướng rảnh (`status == 0`), tách riêng từng hệ và hỗ trợ tùy chọn **Đổi trang bị** (tháo về kho chia lại từ đầu) và **Tháo trang bị**. Với **Võ tướng**, ưu tiên theo cấp độ giảm dần (`Cao → Thấp`) và ghép trang bị theo **Ưu Tiên Chỉ Số Trang Bị** (hoặc chế độ theo cấp trang bị). Với **Văn quan**, phân bổ thông minh theo 3 tầng ưu tiên (**Thái thú** → **Quân sư / Mưu sĩ đang biên chế** → **Văn quan nhàn rỗi**, trong mỗi tầng xếp theo cấp độ giảm dần `Cao → Thấp`): **Thái thú** giữ luật riêng ưu tiên trang bị có chỉ số **Nội chính** (`row[6]`) cao nhất trước (dùng **Ưu Tiên Chỉ Số Trang Bị** của **Văn quan** làm tiêu chí phụ khi bằng Nội chính), nhường trang bị có `Nội chính = 0` cho **Quân sư / Mưu sĩ đang biên chế** và **Văn quan nhàn rỗi** (ghép theo **Ưu Tiên Chỉ Số Trang Bị** của **Văn quan**), sau đó mới vét đồ còn dư trong kho vào các ô chưa mặc đồ Nội chính của Thái thú.
 _Avoid_: Mặc đồ ngẫu nhiên, auto-gear chung hệ, đồng bộ đồ mù quáng
+
+**Ưu Tiên Chỉ Số Trang Bị**:
+Thứ tự so sánh tuần tự theo 3 chỉ số thực của trang bị (hoặc chế độ theo cấp trang bị) được cấu hình độc lập cho **Võ tướng** (mặc định `Sức Mạnh → Thống Lĩnh → Nhanh Nhẹn`) và **Văn quan** (mặc định `Mưu Trí → Mị Lực → Nội Chính`), áp dụng đồng nhất cho cả 4 ô khi chạy **Tự Động Trang Bị**.
+_Avoid_: ưu tiên cấp cứng, điểm trọng số trang bị, lọc chỉ số thủ công
 
 **Cường Hóa Trang Bị**:
 Hoạt động nâng cấp bậc cường hóa của trang bị tướng trong kho từ cấp 1 đến cấp 15, chia làm hai giai đoạn (cấp 1→9 dùng Huyền Thiết, Phôi Cường Hóa, Búa Bảo Hộ; cấp 9→15 dùng Pha Lê).
@@ -511,13 +543,37 @@ _Avoid_: Game session, token đăng nhập game
 Kho lưu trữ tùy chọn bảo vệ mật khẩu tài khoản game ở trạng thái mã hóa trên ổ đĩa, cho phép dịch vụ nền tự động khôi phục kết nối sau khi khởi động lại máy chủ khi được mở khóa.
 _Avoid_: Lưu mật khẩu thô, auto-login cache, file password
 
-**Tự Động Đổi Mưu Sĩ** (`Auto-Swap Tactician`):
-Tùy chọn theo từng tác vụ **Bình Man** / từng căn cứ và tác vụ **Gọi Man** tự động kiểm tra **Mưu Sĩ** đang biên chế cho các **Võ Tướng** rảnh tại thành/trại trước khi xuất quân (và khi bấm `Biên chế ngay`). Nếu tướng chưa có mưu sĩ hoặc thể lực (%) của mưu sĩ đang biên chế thấp hơn **Ngưỡng Thể Lực Mưu Sĩ** (`min_tactician_stamina`, mặc định `30%`), hệ thống ghép cặp tướng cấp cao nhất với văn quan rảnh cùng `origin_id` có thể lực đạt ngưỡng từ cấp cao xuống thấp; nếu không có văn quan thay thế đạt ngưỡng thì giữ nguyên mưu sĩ hiện tại để tránh mất chỉ số.
-_Avoid_: Đổi chéo thành/trại, tháo mưu sĩ khi không có người thay
+**Tự Động Đổi Mưu Sĩ**:
+Cơ chế kiểm tra tỷ lệ thể lực của **Mưu sĩ** đang biên chế cho **Võ tướng xuất kích** (trong **Bình Man** và **Gọi Man**) và tự động thay thế bằng **Văn quan** rảnh rỗi cùng căn cứ đạt ngưỡng thể lực tối thiểu, ưu tiên theo cấp độ giảm dần.
+_Avoid_: Đổi quân sư tự động, auto swap partner
+
+**Đào Tạo Tướng**:
+Hoạt động huấn luyện nhận điểm kinh nghiệm định kỳ cấp tài khoản tại **Điểm Tướng Đài** (`lType=2`, cho **Võ tướng**) và **Tụ Hiền Lâu** (`lType=1`, cho **Văn quan**). Hệ thống kiểm tra trạng thái tối đa 5 ô đào tạo qua `Common.ashx?id=141` (trên Server 58+ dùng tham số `tid` chọn Thành cho `hero`; legacy: `lCityID > 0`) và gửi lệnh đào tạo qua `OPT.ashx?id=178` cho các tướng theo thứ tự ưu tiên đã chọn; mỗi ô sau khi kích hoạt sẽ vào chu kỳ hồi **24 giờ (86.400 giây)** và không làm tướng bị bận.
+_Avoid_: Train tướng tự động, mở khóa ô bằng Nguyên bảo (`OPT.ashx?id=177`)
 
 **Tài Khoản Gọi Hộ** (`Helper Caller Account`):
 Tài khoản Linh Vương cùng máy chủ được cấu hình tùy chọn trong chế độ **Gọi Man** để thay tài khoản chính tiêu thụ đạo cụ kéo **Man Thường** (Cấp 1–10) về ô đất trống sát thành đã chọn của tài khoản chính; tài khoản chính sau đó xuất quân tiêu diệt, hồi phục quân số và sĩ khí rồi tiếp tục vòng lặp. Không áp dụng cho **Vong Linh** vì bùa Vong Linh chỉ triệu hồi quanh thành của chính tài khoản kích hoạt.
 _Avoid_: account phụ, acc phụ, alt account, helper account
+
+**Chỉ Mục Bản Đồ Máy Chủ**:
+Danh sách các khung nhìn bản đồ có chứa mỏ tài nguyên, thành trì hoặc **Man** trên một máy chủ, được lập lũy tiến và lưu dùng chung giữa mọi tài khoản cùng máy chủ để bỏ qua các vùng bản đồ trống ở các lượt quét sau.
+_Avoid_: Bản đồ cache, full grid dump, tọa độ mỏ rời rạc
+
+**Bộ Đệm Mục Tiêu Toàn Bản Đồ**:
+Hàng đợi tạm thời trong bộ nhớ dùng chung theo máy chủ, lưu giữ các **Man Thường** vừa bắt gặp trong quá trình quét để phục vụ các lượt kéo **Gọi Man** kế tiếp mà không phải quét lại bản đồ.
+_Avoid_: Target cache lẻ, danh sách quái tạm
+
+**Luyện Văn**:
+Tính năng tự động kiểm tra định kỳ cấp độ của **Thái thú** và **Quân sư** tại các **Thành** được chọn; khi đương nhiệm đạt hoặc vượt **Cấp Mục Tiêu** (hoặc ô chức vụ đang trống), tự động bổ nhiệm **Văn quan** nhàn rỗi cùng Thành có cấp thấp hơn **Cấp Mục Tiêu** (ưu tiên cấp Cao → Thấp).
+_Avoid_: Đào Tạo Tướng (dành cho Điểm Tướng Đài & Tụ Hiền Lâu), train văn
+
+**Luân Phiên Ô Gọi Man**:
+Cơ chế trong **Gọi Man** chọn ngẫu nhiên không lặp theo chu kỳ một ô trống khác nhau sát **Thành** cho mỗi lượt kéo **Man Thường**, ưu tiên các ô liền kề sát vách trước khi mở rộng khi thiếu ô trống.
+_Avoid_: Kéo 1 ô cố định, random mù, xoay vòng cố định
+
+**Ngọc Thỏ Trình Tường**:
+Vật phẩm phần thưởng sự kiện thu thập từ hoạt động săn Niên Thú, làm mốc điều kiện tùy chọn để tự động dừng chiến dịch Niên Thú ngay khi sở hữu.
+_Avoid_: 玉兔呈祥, thỏ ngọc, vật phẩm Niên Thú
 
 
 ## Danh Mục Công Trình (Nhà)

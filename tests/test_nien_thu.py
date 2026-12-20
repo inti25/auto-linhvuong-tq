@@ -240,7 +240,7 @@ def test_nien_thu_task_stops_immediately_when_stop_on_jade_finds_5001():
 
     assert engine.get_status("nien_thu") == TaskStatus.COMPLETED
     assert completed_cb == [True]
-    assert any("5001" in m or "玉兔呈祥" in m for m in logs)
+    assert any("5001" in m or "玉兔呈祥" in m or "Ngọc Thỏ Trình Tường" in m for m in logs)
 
 
 def test_nien_thu_task_uses_world_chat_picks_idle_general_and_caps_speedup():
@@ -383,3 +383,32 @@ def test_nien_thu_task_speeds_up_return_when_expedition_returning_and_avoids_ove
     assert res == "expedition_busy:returning"
     assert not any(ep == "OPT.ashx?id=162" for ep, _ in server.calls)
     assert any(ep == "OPT.ashx?id=167" for ep, _ in server.calls)
+
+
+def test_nien_thu_skips_attack_when_pagemytroops_fails():
+    from linhvuong.troops import TargetArmy
+
+    def handler(ep, data):
+        if ep == "Common.ashx?id=126":
+            return {"ret": 0, "list": [[3101, 712, 0, "年兽"]]} if data["lStatID"] == "5" else {"ret": 0, "list": []}
+        if ep == "Common.ashx?id=127":
+            return {"ret": 0, "infos": [0] * 14}
+        if ep == "/api/city/pageofficial":
+            return {"ret": 0, "data": {"ret": 0, "list": [[21936, "T", 0, 0, [[102, "G2", "", 2, 0, 0, 10, 100, 100, 100]]]]}}
+        if ep == "/api/city/pagemytroopslist":
+            return {"ret": 1}
+        raise AssertionError(f"Unexpected {ep}")
+
+    ctx, server, logs = _make_ctx(handler)
+    task = NienThuTask(
+        ctx=ctx,
+        general_ids=[102],
+        city_id=21936,
+        target_army=TargetArmy(infantry=1000),
+        use_world_chat=False,
+        now_fn=lambda: datetime(2026, 11, 14, 9, 0, 1),
+        sleep_fn=lambda s: None,
+    )
+    assert task.run_step() == "waiting_troops"
+    assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=162") for ep, _ in server.calls)
+    assert any("pagemytroopslist" in m or "quân số" in m.lower() for m in logs)

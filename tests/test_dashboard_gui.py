@@ -82,7 +82,7 @@ def test_dashboard_loaded_populates_camps_and_filters_martial_generals():
 
         # Comboboxes nhận căn cứ
         assert len(dash.tp_city_combo["values"]) == 3
-        assert len(dash.gd_city_combo["values"]) == 2  # Chỉ gọi dân ở Thành kiên cố
+        assert len(dash.gm_city_combo["values"]) == 2  # Chỉ gọi man ở Thành kiên cố
         assert len(dash.bm_parent_city_combo["values"]) == 2  # Căn cứ xuất phát (Thành cha)
         assert len(dash.bm_city_combo["values"]) == 1  # Doanh trại cần di dời
         assert len(dash.bld_city_combo["values"]) == 2  # Chỉ xây ở Thành kiên cố
@@ -231,7 +231,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash._set_res_target_lvl_all()
 
         dash.tp_min_army_var.set("7500")
-        dash.gd_radius_var.set("9")
+        dash.gm_radius_var.set("9")
 
         dash.bld_open_box_var.set(True)
         dash.bld_box_combo.current(1)
@@ -256,7 +256,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash.bld_box_fallback_var.set(True)
         dash.res_art_var.set(False)
         dash.tp_min_army_var.set("1000")
-        dash.gd_radius_var.set("3")
+        dash.gm_radius_var.set("3")
 
         # Nạp lại hồ sơ
         ok, msg = dash._load_unified_profile(prof_file)
@@ -281,7 +281,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
             assert int(dash.res_tree.item(iid, "values")[2]) == 18
 
         assert dash.tp_min_army_var.get() == "7500"
-        assert dash.gd_radius_var.get() == "9"
+        assert dash.gm_radius_var.get() == "9"
     finally:
         dash.destroy()
 
@@ -573,14 +573,14 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
     try:
         # 1. Kiểm tra giá trị mặc định của 5 biến interval
         assert dash.tp_interval_var.get() == "10"
-        assert dash.gd_interval_var.get() == "10"
+        assert dash.gm_interval_var.get() == "10"
         assert dash.bm_interval_var.get() == "15"
         assert dash.bld_interval_var.get() == "20"
         assert dash.res_interval_var.get() == "30"
 
         # 2. Thay đổi giá trị tùy chỉnh
         dash.tp_interval_var.set("8")
-        dash.gd_interval_var.set("12")
+        dash.gm_interval_var.set("12")
         dash.bm_interval_var.set("25")
         dash.bld_interval_var.set("18")
         dash.res_interval_var.set("45")
@@ -588,7 +588,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         # 3. Thu thập và kiểm tra profile dictionary
         profile = dash._collect_unified_profile()
         assert profile["thao_phat"]["interval"] == "8"
-        assert profile["goi_dan"]["interval"] == "12"
+        assert profile["goi_man"]["interval"] == "12"
         assert profile["binh_man"]["interval"] == "25"
         assert profile["building"]["interval"] == "18"
         assert profile["research"]["interval"] == "45"
@@ -599,7 +599,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         assert saved.exists()
 
         dash.tp_interval_var.set("10")
-        dash.gd_interval_var.set("10")
+        dash.gm_interval_var.set("10")
         dash.bm_interval_var.set("15")
         dash.bld_interval_var.set("20")
         dash.res_interval_var.set("30")
@@ -608,7 +608,7 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
         ok, msg = dash._load_unified_profile(prof_file)
         assert ok is True
         assert dash.tp_interval_var.get() == "8"
-        assert dash.gd_interval_var.get() == "12"
+        assert dash.gm_interval_var.get() == "12"
         assert dash.bm_interval_var.get() == "25"
         assert dash.bld_interval_var.get() == "18"
         assert dash.res_interval_var.get() == "45"
@@ -820,7 +820,10 @@ def test_dashboard_fetch_city_techs_supports_thai_hoc_dien():
 
         def fake_call(path, api_id, payload):
             calls.append((path, api_id, payload))
-            if path == "Build.ashx" and api_id == 2:
+            if path == "City.ashx" and api_id == 5:
+                # Thành có Thái Học Điện (gid=59) ở ô đất pid=12
+                return {"ret": 0, "infos": [[12, 59, "太学殿", 20]]}
+            elif path == "Build.ashx" and api_id == 2:
                 return {"ret": 0, "list": [[1, "Tech1", 10], [2, "Tech2", 5]]}
             return {"ret": 0}
 
@@ -1911,18 +1914,18 @@ def test_dashboard_goi_man_target_level_options():
     dash = safe_dashboard()
     try:
         # Kiểm tra danh sách 11 cấp độ (1..10 + Vong Linh)
-        assert len(dash.gd_target_options) == 11
-        assert dash.gd_target_options[0] == (301, "Vong Linh (ID 301)")
-        assert dash.gd_target_options[7] == (7, "Cấp 7 - Hung Nô")
-        assert dash.gd_target_options[10] == (10, "Cấp 10 - Hổ Báo Kỵ")
+        assert len(dash.gm_target_options) == 11
+        assert dash.gm_target_options[0] == (301, "Vong Linh (ID 301)")
+        assert dash.gm_target_options[7] == (7, "Cấp 7 - Hung Nô")
+        assert dash.gm_target_options[10] == (10, "Cấp 10 - Hổ Báo Kỵ")
 
         # Chọn Cấp 7 - Hung Nô (index 7)
-        dash.gd_mode_combo.current(7)
-        assert dash._get_gd_target_type() == 7
+        dash.gm_mode_combo.current(7)
+        assert dash._get_gm_target_type() == 7
 
         # Chọn Vong Linh (index 0)
-        dash.gd_mode_combo.current(0)
-        assert dash._get_gd_target_type() == 301
+        dash.gm_mode_combo.current(0)
+        assert dash._get_gm_target_type() == 301
     finally:
         dash.destroy()
 
@@ -1931,16 +1934,16 @@ def test_dashboard_multiselect_dropdown_sync():
     dash = safe_dashboard()
     try:
         # 1. Gọi Man MultiSelect
-        assert hasattr(dash, "gd_target_dropdown")
-        dash.gd_target_dropdown.set_selected([7, 8, 301])
-        selected_gd = set(dash.gd_target_dropdown.get_selected())
-        assert selected_gd == {7, 8, 301}
+        assert hasattr(dash, "gm_target_dropdown")
+        dash.gm_target_dropdown.set_selected([7, 8, 301])
+        selected_gm = set(dash.gm_target_dropdown.get_selected())
+        assert selected_gm == {7, 8, 301}
 
-        dash.gd_target_dropdown.deselect_all()
-        assert dash.gd_target_dropdown.get_selected() == []
+        dash.gm_target_dropdown.deselect_all()
+        assert dash.gm_target_dropdown.get_selected() == []
 
-        dash.gd_target_dropdown.select_all()
-        assert len(dash.gd_target_dropdown.get_selected()) == 11
+        dash.gm_target_dropdown.select_all()
+        assert len(dash.gm_target_dropdown.get_selected()) == 11
 
         # 2. Bình Man MultiSelect
         assert hasattr(dash, "bm_mantypes_dropdown")
@@ -1950,21 +1953,21 @@ def test_dashboard_multiselect_dropdown_sync():
 
         # 3. Profile collect & apply sync
         profile = dash._collect_unified_profile()
-        assert profile["goi_dan"]["target_types"] == [val for val, _ in dash.gd_target_options]
+        assert profile["goi_man"]["target_types"] == [val for val, _ in dash.gm_target_options]
         assert profile["binh_man"]["target_types"] == [7, 8, 9, 10]
 
         # Thay đổi dữ liệu và nạp lại
         dash._apply_unified_profile({
-            "goi_dan": {"target_types": [7, 8]},
+            "goi_man": {"target_types": [7, 8]},
             "binh_man": {"target_types": [5, 6, 7]},
         })
-        assert set(dash.gd_target_dropdown.get_selected()) == {7, 8}
+        assert set(dash.gm_target_dropdown.get_selected()) == {7, 8}
         assert set(dash.bm_mantypes_dropdown.get_selected()) == {5, 6, 7}
     finally:
         dash.destroy()
 
 
-def test_dashboard_goidan_general_selection_and_task_creation():
+def test_dashboard_goiman_general_selection_and_task_creation():
     dash = safe_dashboard()
     try:
         c1 = City(id=101, name="ThanhChinh", type="Thành", pos_x=100, pos_y=200, level=20)
@@ -1978,35 +1981,35 @@ def test_dashboard_goidan_general_selection_and_task_creation():
         r = Roster(cities=[c1], camps=[], _generals={101: gens})
         dash._loaded(r)
 
-        # 1. gd_gen_tree checks
-        assert hasattr(dash, "gd_gen_tree")
-        children = dash.gd_gen_tree.get_children()
+        # 1. gm_gen_tree checks
+        assert hasattr(dash, "gm_gen_tree")
+        children = dash.gm_gen_tree.get_children()
         # Chỉ có 4 võ tướng xuất hiện, văn quan 1005 bị loại
         assert len(children) == 4
         # Mặc định chọn 3 tướng đầu tiên
-        assert dash.gd_gen_tree.item("1001", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1002", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1003", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("1004", "values")[0] == "☐"
+        assert dash.gm_gen_tree.item("1001", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1002", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1003", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("1004", "values")[0] == "☐"
 
         # 2. Deselect all & Select all
-        dash._deselect_all_gd_gens()
+        dash._deselect_all_gm_gens()
         for iid in children:
-            assert dash.gd_gen_tree.item(iid, "values")[0] == "☐"
+            assert dash.gm_gen_tree.item(iid, "values")[0] == "☐"
 
-        dash._select_all_gd_gens()
+        dash._select_all_gm_gens()
         for iid in children:
-            assert dash.gd_gen_tree.item(iid, "values")[0] == "☑"
+            assert dash.gm_gen_tree.item(iid, "values")[0] == "☑"
 
         # 3. Task creation with selected generals
-        task = dash._create_goidan_task()
+        task = dash._create_goiman_task()
         assert task is not None
         assert task.generals == [1001, 1002, 1003, 1004]
 
         # 4. Khi không chọn tướng nào, task không được tạo
-        dash._deselect_all_gd_gens()
+        dash._deselect_all_gm_gens()
         with patch("tkinter.messagebox.showwarning") as mock_warn:
-            task_empty = dash._create_goidan_task()
+            task_empty = dash._create_goiman_task()
             assert task_empty is None
             assert mock_warn.called
     finally:
@@ -2083,22 +2086,22 @@ def test_dashboard_profile_sync_generals_selection():
         dash._loaded(r)
 
         # Chỉ chọn tướng 3002 ở Gọi Man
-        dash._deselect_all_gd_gens()
-        vals = list(dash.gd_gen_tree.item("3002", "values"))
+        dash._deselect_all_gm_gens()
+        vals = list(dash.gm_gen_tree.item("3002", "values"))
         vals[0] = "☑"
-        dash.gd_gen_tree.item("3002", values=vals)
+        dash.gm_gen_tree.item("3002", values=vals)
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_dan"]["generals"] == [3002]
+        assert prof["goi_man"]["generals"] == [3002]
 
         # Apply profile chỉ định chọn 3001 và 3003
         dash._apply_unified_profile({
-            "goi_dan": {"generals": [3001, 3003]},
+            "goi_man": {"generals": [3001, 3003]},
             "binh_man": {"generals": [3002]},
         })
-        assert dash.gd_gen_tree.item("3001", "values")[0] == "☑"
-        assert dash.gd_gen_tree.item("3002", "values")[0] == "☐"
-        assert dash.gd_gen_tree.item("3003", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("3001", "values")[0] == "☑"
+        assert dash.gm_gen_tree.item("3002", "values")[0] == "☐"
+        assert dash.gm_gen_tree.item("3003", "values")[0] == "☑"
     finally:
         dash.destroy()
 
@@ -2119,16 +2122,16 @@ def test_dashboard_gen_count_label_displays_and_updates():
         dash._loaded(r)
 
         # 1. Gọi Man: Mặc định chọn 3 tướng đầu tiên -> 1 đợt xuất kích
-        assert hasattr(dash, "gd_gen_count_lbl")
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 3 tướng (1 đợt xuất kích)"
+        assert hasattr(dash, "gm_gen_count_lbl")
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 3 tướng (1 đợt xuất kích)"
 
         # Bỏ chọn tất cả Gọi Man -> 0 tướng, 0 đợt
-        dash._deselect_all_gd_gens()
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 0 tướng (0 đợt xuất kích)"
+        dash._deselect_all_gm_gens()
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 0 tướng (0 đợt xuất kích)"
 
         # Chọn tất cả Gọi Man (5 tướng) -> 2 đợt xuất kích
-        dash._select_all_gd_gens()
-        assert dash.gd_gen_count_lbl.cget("text") == "Đã chọn: 5 tướng (2 đợt xuất kích)"
+        dash._select_all_gm_gens()
+        assert dash.gm_gen_count_lbl.cget("text") == "Đã chọn: 5 tướng (2 đợt xuất kích)"
 
         # 2. Bình Man: Mặc định chọn tất cả tướng võ trong căn cứ (5 tướng) -> 2 đợt xuất kích
         assert hasattr(dash, "bm_gen_count_lbl")
@@ -2141,24 +2144,24 @@ def test_dashboard_gen_count_label_displays_and_updates():
         dash.destroy()
 
 
-def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_sync(tmp_path):
+def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_sync(tmp_path):
     dash = safe_dashboard()
     try:
         # 1. Kiểm tra tồn tại và giá trị mặc định (0 / 0 / 0) của Gọi Man
-        assert hasattr(dash, "gd_target_inf_var")
-        assert hasattr(dash, "gd_target_cav_var")
-        assert hasattr(dash, "gd_target_arc_var")
-        assert hasattr(dash, "gd_auto_recruit_var")
-        assert hasattr(dash, "gd_auto_morale_var")
-        assert hasattr(dash, "gd_min_morale_var")
-        assert hasattr(dash, "gd_adjust_troops_btn")
+        assert hasattr(dash, "gm_target_inf_var")
+        assert hasattr(dash, "gm_target_cav_var")
+        assert hasattr(dash, "gm_target_arc_var")
+        assert hasattr(dash, "gm_auto_recruit_var")
+        assert hasattr(dash, "gm_auto_morale_var")
+        assert hasattr(dash, "gm_min_morale_var")
+        assert hasattr(dash, "gm_adjust_troops_btn")
 
-        assert dash.gd_target_inf_var.get() == "0"
-        assert dash.gd_target_cav_var.get() == "0"
-        assert dash.gd_target_arc_var.get() == "0"
-        assert dash.gd_auto_recruit_var.get() is True
-        assert dash.gd_auto_morale_var.get() is True
-        assert dash.gd_min_morale_var.get() == "95"
+        assert dash.gm_target_inf_var.get() == "0"
+        assert dash.gm_target_cav_var.get() == "0"
+        assert dash.gm_target_arc_var.get() == "0"
+        assert dash.gm_auto_recruit_var.get() is True
+        assert dash.gm_auto_morale_var.get() is True
+        assert dash.gm_min_morale_var.get() == "95"
 
         # 2. Kiểm tra tồn tại và giá trị mặc định (0 / 0 / 0) của Bình Man
         assert hasattr(dash, "bm_target_inf_var")
@@ -2177,12 +2180,12 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         assert dash.bm_min_morale_var.get() == "95"
 
         # 3. Thay đổi giá trị và kiểm tra _collect_unified_profile
-        dash.gd_target_inf_var.set("2000")
-        dash.gd_target_cav_var.set("3000")
-        dash.gd_target_arc_var.set("1000")
-        dash.gd_auto_recruit_var.set(False)
-        dash.gd_auto_morale_var.set(True)
-        dash.gd_min_morale_var.set("90")
+        dash.gm_target_inf_var.set("2000")
+        dash.gm_target_cav_var.set("3000")
+        dash.gm_target_arc_var.set("1000")
+        dash.gm_auto_recruit_var.set(False)
+        dash.gm_auto_morale_var.set(True)
+        dash.gm_min_morale_var.set("90")
 
         dash.bm_target_inf_var.set("4000")
         dash.bm_target_cav_var.set("500")
@@ -2192,12 +2195,12 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         dash.bm_min_morale_var.set("85")
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_dan"]["target_infantry"] == "2000"
-        assert prof["goi_dan"]["target_cavalry"] == "3000"
-        assert prof["goi_dan"]["target_archers"] == "1000"
-        assert prof["goi_dan"]["auto_recruit"] is False
-        assert prof["goi_dan"]["auto_morale"] is True
-        assert prof["goi_dan"]["min_morale"] == "90"
+        assert prof["goi_man"]["target_infantry"] == "2000"
+        assert prof["goi_man"]["target_cavalry"] == "3000"
+        assert prof["goi_man"]["target_archers"] == "1000"
+        assert prof["goi_man"]["auto_recruit"] is False
+        assert prof["goi_man"]["auto_morale"] is True
+        assert prof["goi_man"]["min_morale"] == "90"
 
         assert prof["binh_man"]["target_infantry"] == "4000"
         assert prof["binh_man"]["target_cavalry"] == "500"
@@ -2211,17 +2214,17 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         dash._save_unified_profile(prof_file)
 
         # Reset các biến trên GUI về 0
-        dash.gd_target_inf_var.set("0")
+        dash.gm_target_inf_var.set("0")
         dash.bm_target_inf_var.set("0")
 
         ok, msg = dash._load_unified_profile(prof_file)
         assert ok is True
-        assert dash.gd_target_inf_var.get() == "2000"
-        assert dash.gd_target_cav_var.get() == "3000"
-        assert dash.gd_target_arc_var.get() == "1000"
-        assert dash.gd_auto_recruit_var.get() is False
-        assert dash.gd_auto_morale_var.get() is True
-        assert dash.gd_min_morale_var.get() == "90"
+        assert dash.gm_target_inf_var.get() == "2000"
+        assert dash.gm_target_cav_var.get() == "3000"
+        assert dash.gm_target_arc_var.get() == "1000"
+        assert dash.gm_auto_recruit_var.get() is False
+        assert dash.gm_auto_morale_var.get() is True
+        assert dash.gm_min_morale_var.get() == "90"
 
         assert dash.bm_target_inf_var.get() == "4000"
         assert dash.bm_target_cav_var.get() == "500"
@@ -2230,18 +2233,18 @@ def test_dashboard_binhman_and_goidan_army_provisioning_controls_and_profile_syn
         assert dash.bm_auto_morale_var.get() is False
         assert dash.bm_min_morale_var.get() == "85"
 
-        # 5. Kiểm tra _create_goidan_task và _create_binhman_task nhận TargetArmy
+        # 5. Kiểm tra _create_goiman_task và _create_binhman_task nhận TargetArmy
         r = dummy_roster()
         dash._loaded(r)
-        dash.gd_city_combo.current(0)
-        dash._on_gd_city_selected()
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.target_army is not None
-        assert gd_task.target_army.infantry == 2000
-        assert gd_task.target_army.cavalry == 3000
-        assert gd_task.auto_recruit is False
-        assert gd_task.min_morale == 90
+        dash.gm_city_combo.current(0)
+        dash._on_gm_city_selected()
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.target_army is not None
+        assert gm_task.target_army.infantry == 2000
+        assert gm_task.target_army.cavalry == 3000
+        assert gm_task.auto_recruit is False
+        assert gm_task.min_morale == 90
 
         dash.bm_city_combo.current(0)
         dash._on_bm_city_selected()
@@ -2471,14 +2474,14 @@ def test_dashboard_combat_log_and_manual_clear_buttons():
     try:
         # Ghi log vào từng tab
         dash._append_tp_log("Log Thảo Phạt 1")
-        dash._append_gd_log("Log Gọi Man 1")
+        dash._append_gm_log("Log Gọi Man 1")
         dash._append_bm_log("Log Bình Man 1")
         dash._append_logis_log("Log Hậu Cần 1")
         dash._append_bt_log("Log Chiến Trường 1")
 
         # Kiểm tra nội dung xuất hiện
         assert "Log Thảo Phạt 1" in dash.tp_log_text.get("1.0", "end")
-        assert "Log Gọi Man 1" in dash.gd_log_text.get("1.0", "end")
+        assert "Log Gọi Man 1" in dash.gm_log_text.get("1.0", "end")
         assert "Log Bình Man 1" in dash.bm_log_text.get("1.0", "end")
         assert "Log Hậu Cần 1" in dash.logis_log_text.get("1.0", "end")
         assert "Log Chiến Trường 1" in dash.bt_log_text.get("1.0", "end")
@@ -2487,8 +2490,8 @@ def test_dashboard_combat_log_and_manual_clear_buttons():
         dash._tp_clear_log()
         assert dash.tp_log_text.get("1.0", "end-1c") == ""
 
-        dash._gd_clear_log()
-        assert dash.gd_log_text.get("1.0", "end-1c") == ""
+        dash._gm_clear_log()
+        assert dash.gm_log_text.get("1.0", "end-1c") == ""
 
         dash._bm_clear_log()
         assert dash.bm_log_text.get("1.0", "end-1c") == ""
@@ -2751,17 +2754,49 @@ def test_notification_and_boss_capture_gui():
         dash._notify_win.destroy()
         dash._notify_win = None
 
+        # Kiểm tra _handle_equipment_shortage dùng thông tin từ roster và gọi dispatch_equipment_shortage_alert
+        from linhvuong.troops import EquipmentShortageEvent, EquipmentShortageItem
+
+        dash.username = "guiuser"
+        dash.roster = Roster(
+            cities=[City(id=1001, name="ThanhGUI", type="Thành")],
+            _generals={1001: [General(id=77, name="TrieuVan", role="vo", level=10, morale=100, stamina=100, stamina_max=100)]},
+        )
+        ev_raw = EquipmentShortageEvent(
+            city_id=1001,
+            city_name="",
+            general_id=77,
+            soldier_type=2,
+            requested=1000,
+            provisioned=0,
+            missing_troops=1000,
+            items=(EquipmentShortageItem(406, "Du huy mã", "逾辉马", 0, 1000, 1),),
+        )
+        with patch("linhvuong.dashboard.dispatch_equipment_shortage_alert") as mock_eq_dispatch:
+            dash._handle_equipment_shortage(ev_raw)
+            mock_eq_dispatch.assert_called_once()
+            eq_kw = mock_eq_dispatch.call_args.kwargs
+            assert eq_kw["event"].city_name == "ThanhGUI"
+            assert eq_kw["event"].general_name == "TrieuVan"
+            assert eq_kw["config"].equipment_shortage_alert_enabled is True
+
         # 4. Profile Collect & Apply roundtrip
+        dash.notification_config.equipment_shortage_alert_enabled = False
+        dash.notification_config.boss_alert_enabled = False
         prof = dash._collect_unified_profile()
         assert "notifications" in prof
         assert prof["combat"]["auto_capture_boss"] is True
         assert prof["combat"]["capture_boss_max_morale"] == "55"
         assert prof["notifications"]["telegram_bot_token"] == "123:ABC"
+        assert prof["notifications"]["equipment_shortage_alert_enabled"] is False
+        assert prof["notifications"]["boss_alert_enabled"] is False
 
         # Reset vars and reapply
         dash.bt_auto_capture_boss_var.set(False)
         dash.bt_capture_morale_var.set("60")
         dash.notification_config.telegram_bot_token = ""
+        dash.notification_config.equipment_shortage_alert_enabled = True
+        dash.notification_config.boss_alert_enabled = True
 
         sections = dash._apply_unified_profile(prof)
         assert "Chiến Trường" in sections
@@ -2769,6 +2804,8 @@ def test_notification_and_boss_capture_gui():
         assert dash.bt_auto_capture_boss_var.get() is True
         assert dash.bt_capture_morale_var.get() == "55"
         assert dash.notification_config.telegram_bot_token == "123:ABC"
+        assert dash.notification_config.equipment_shortage_alert_enabled is False
+        assert dash.notification_config.boss_alert_enabled is False
     finally:
         dash.destroy()
 
@@ -2928,8 +2965,6 @@ def test_overview_tab_displays_loyalty_tactician_and_action_buttons():
         assert hasattr(dash, "reward_all_btn")
         assert hasattr(dash, "tactician_btn")
         assert hasattr(dash, "equip_btn")
-        assert hasattr(dash, "armament_btn")
-        assert hasattr(dash, "rename_btn")
 
         c1 = City(id=15230, name="ThanhChinh", type="Thành", pos_x=100, pos_y=200, level=20)
         g1 = General(
@@ -2954,7 +2989,7 @@ def test_overview_tab_displays_loyalty_tactician_and_action_buttons():
             stamina_max=100,
             loyalty=100,
             status=0,
-            special_status=2,
+            special_status=3,
         )
         roster = Roster(cities=[c1], camps=[], _generals={15230: [g1, g2]})
         dash._loaded(roster)
@@ -3025,7 +3060,7 @@ def test_tactician_dialog_selection_and_by_level_execution():
             tactician_id=11, tactician_name="VanOld",
         )
         vo2 = General(id=2, name="Vo2", role="vo", level=30, morale=100, stamina=100, stamina_max=100)
-        van_old = General(id=11, name="VanOld", role="van", level=20, morale=100, stamina=100, stamina_max=100, special_status=2)
+        van_old = General(id=11, name="VanOld", role="van", level=20, morale=100, stamina=100, stamina_max=100, special_status=3)
         van_mayor = General(id=12, name="ThaiThu", role="van", level=99, morale=100, stamina=100, stamina_max=100, special_status=1)
         van_new = General(id=13, name="VanNew", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=0)
         roster = Roster(cities=[c1], camps=[], _generals={100: [vo1, vo2, van_old, van_mayor, van_new]})
@@ -3330,18 +3365,18 @@ def test_equip_dialog_filters_sorting_and_quick_select():
                     return {
                         "ret": 0,
                         "list": [
-                            [11, 1, 1135, 0, 0, 0, 0, 9, 0, ""],
-                            [12, 1, 1220, 0, 0, 0, 0, 8, 3, "VanFull"],
+                            [11, 1, 1135, 0, 0, 0, 0, 8, 0, ""],        # Mũ võ rảnh Lv.9 (row[7]=8)
+                            [12, 1, 1220, 0, 0, 0, 0, 7, 3, "VanFull"],  # VanFull mặc đủ 4 món (row[7]=7 -> Lv.8)
                         ],
                         "page": 0, "pageSize": 50, "total": 2, "revision": [1, 1],
                     }
                 if lt == "2":
-                    return {"ret": 0, "list": [[22, 1, 2217, 0, 0, 0, 0, 8, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
+                    return {"ret": 0, "list": [[22, 1, 2217, 0, 0, 0, 0, 7, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
                 if lt == "3":
-                    return {"ret": 0, "list": [[32, 1, 3220, 0, 0, 0, 0, 8, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
+                    return {"ret": 0, "list": [[32, 1, 3220, 0, 0, 0, 0, 7, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
                 if lt == "4":
-                    return {"ret": 0, "list": [[42, 1, 4212, 0, 0, 0, 0, 8, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
-            return {"ret": 0, "list": []}
+                    return {"ret": 0, "list": [[42, 1, 4212, 0, 0, 0, 0, 7, 3, "VanFull"]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]}
+            return {"ret": 0, "list": [], "page": 0, "pageSize": 50, "total": 0, "revision": [1, 1]}
 
         dash.gateway.optimization = fake_opt
         dash.gateway.call = lambda *a, **kw: {"ret": 0}
@@ -3405,9 +3440,9 @@ def test_equip_dialog_execution_assign_and_unequip():
                     return {
                         "ret": 0,
                         "list": [
-                            [501, 1, 1135, 0, 0, 0, 0, 11, 2, "VoLow"],  # Mũ xịn Lv.12 (row[7]=11)
-                            [502, 1, 1104, 0, 0, 0, 0, 0, 0, ""],        # Mũ cùi Lv.1 (row[7]=0)
-                            [503, 1, 1220, 0, 0, 0, 0, 5, 0, ""],        # Mũ văn Lv.6 (row[7]=5)
+                            [501, 1, 1135, 0, 0, 0, 0, 11, 2, "VoLow"],  # VoLow đang giữ mũ xịn Lv.12 (row[7]=11)
+                            [502, 1, 1104, 0, 0, 0, 0, 0, 0, ""],        # Mũ võ Lv.1 rảnh (row[7]=0)
+                            [503, 1, 1220, 0, 0, 0, 0, 5, 0, ""],        # Mũ văn Lv.6 rảnh (row[7]=5)
                         ],
                         "page": 0, "pageSize": 50, "total": 3, "revision": [1, 1],
                     }
@@ -3449,9 +3484,9 @@ def test_equip_dialog_execution_assign_and_unequip():
                 (3, 1, 503),
             ]
             assert mock_info.called
-            assert "赤金吞天盔 (Lv.12)" in dash.equip_tree.item("1", "values")[4]
-            assert "精铁头盔 (Lv.1)" in dash.equip_tree.item("2", "values")[4]
-            assert "武侯纶巾 (Lv.6)" in dash.equip_tree.item("3", "values")[4]
+            assert "Xích Kim Thôn Thiên Khôi (Lv.12)" in dash.equip_tree.item("1", "values")[4]
+            assert "Tinh Thiết Đầu Khôi (Lv.1)" in dash.equip_tree.item("2", "values")[4]
+            assert "Vũ Hầu Luân Cân (Lv.6)" in dash.equip_tree.item("3", "values")[4]
 
         # Thử luôn nút Tháo Trang Bị qua GUI
         opt_calls.clear()
@@ -3470,9 +3505,9 @@ def test_equip_dialog_execution_assign_and_unequip():
                                 [502, 1, 1104, 0, 0, 0, 0, 0, 2, "VoLow"],
                                 [503, 1, 1220, 0, 0, 0, 0, 5, 3, "VanHigh"],
                             ],
-                            "page": 0, "pageSize": 50, "total": 3, "revision": [1, 1],
+                            "page": 0, "pageSize": 50, "total": 3, "revision": [2, 1],
                         }
-                    return {"ret": 0, "list": [], "page": 0, "pageSize": 50, "total": 0, "revision": [1, 1]}
+                    return {"ret": 0, "list": [], "page": 0, "pageSize": 50, "total": 0, "revision": [2, 1]}
                 return {"ret": 0}
 
             def fake_gw_worn(ep, oid, payload=None, **_kw):
@@ -3515,6 +3550,7 @@ def test_equip_dialog_civil_priority_order():
         roster = Roster(cities=[c1], camps=[], _generals={100: [idle_high, tactician, mayor]})
         dash._loaded(roster)
 
+        dash.gateway.optimization = lambda *_a, **_kw: {"ret": 0, "list": []}
         dash.gateway.call = lambda *_a, **_kw: {"ret": 0, "list": []}
         dash._open_equip_dialog()
         deadline = time.time() + 2.0
@@ -3526,6 +3562,74 @@ def test_equip_dialog_civil_priority_order():
         assert dash.equip_tree.item("12", "values")[8] == "Thái thú"
         assert dash.equip_tree.item("11", "values")[8] == "Mưu sĩ"
         assert dash.equip_tree.item("10", "values")[8] == "Rảnh rỗi"
+    finally:
+        dash.destroy()
+
+
+def test_equip_dialog_stat_priority_profile_sync_and_forwarding():
+    """Combobox ưu tiên chỉ số trang bị đồng bộ Profile, kích hoạt auto-save và truyền xuống configure_equipment."""
+    import time
+    from linhvuong.generals import EQUIP_MODE_ASSIGN, equip_priority_label
+
+    dash = safe_dashboard()
+    try:
+        c1 = City(id=100, name="ThanhA", type="Thành", pos_x=10, pos_y=20, level=15)
+        vo_gen = General(id=1, name="Vo1", role="vo", level=60, morale=100, stamina=100, stamina_max=100)
+        van_gen = General(id=2, name="Van1", role="van", level=50, morale=100, stamina=100, stamina_max=100)
+        roster = Roster(cities=[c1], camps=[], _generals={100: [vo_gen, van_gen]})
+        dash._loaded(roster)
+        dash.gateway.optimization = lambda *_a, **_kw: {"ret": 0, "list": []}
+        dash.gateway.call = lambda *_a, **_kw: {"ret": 0, "list": []}
+
+        dash._open_equip_dialog()
+        deadline = time.time() + 2.0
+        while dash._equip_running and time.time() < deadline:
+            dash.update()
+            time.sleep(0.02)
+
+        assert dash.equip_vo_priority_combo.get() == equip_priority_label("132", "vo")
+        assert dash.equip_van_priority_combo.get() == equip_priority_label("213", "van")
+
+        # Đổi lựa chọn trên Combobox -> cập nhật _collect_unified_profile và gọi _schedule_auto_save
+        dash.equip_vo_priority_combo.set(equip_priority_label("312", "vo"))
+        dash.equip_van_priority_combo.set(equip_priority_label("321", "van"))
+        with patch.object(dash, "_schedule_auto_save") as mock_save:
+            dash._on_equip_priority_changed()
+            mock_save.assert_called_once()
+        assert dash._collect_unified_profile()["equip"] == {
+            "vo_stat_priority": "312",
+            "van_stat_priority": "321",
+        }
+
+        # Nạp profile -> cập nhật lại Combobox đang mở
+        loaded = dash._apply_unified_profile(
+            {"equip": {"vo_stat_priority": "213", "van_stat_priority": "123"}}
+        )
+        assert "Trang Bị Tướng" in loaded
+        assert dash.equip_vo_priority_combo.get() == equip_priority_label("213", "vo")
+        assert dash.equip_van_priority_combo.get() == equip_priority_label("123", "van")
+
+        # Chạy Tự động trang bị -> truyền đúng ưu tiên chỉ số xuống configure_equipment
+        dash._equip_select_all()
+        captured_kw = {}
+
+        def fake_configure(*_a, **kwargs):
+            from linhvuong.generals import EquipSummary
+
+            captured_kw.update(kwargs)
+            return EquipSummary(total_selected=2)
+
+        with patch("linhvuong.dashboard.fetch_roster", return_value=roster), patch(
+            "linhvuong.dashboard.equip_dialog.configure_equipment", side_effect=fake_configure
+        ), patch("linhvuong.dashboard.messagebox.showinfo") as mock_info:
+            dash._start_equip_action(EQUIP_MODE_ASSIGN)
+            deadline = time.time() + 2.0
+            while not mock_info.called and time.time() < deadline:
+                dash.update()
+                time.sleep(0.02)
+
+        assert captured_kw["vo_stat_priority"] == "213"
+        assert captured_kw["van_stat_priority"] == "123"
     finally:
         dash.destroy()
 
@@ -3630,7 +3734,7 @@ def test_dashboard_attack_action_combos_include_counterattack_14():
         assert len(expected) == 6
         assert "Cố định Phản kích (14)" in expected
 
-        for attr in ("bt_action_mode_combo", "bm_action_mode_combo", "gd_action_mode_combo"):
+        for attr in ("bt_action_mode_combo", "bm_action_mode_combo", "gm_action_mode_combo"):
             combo = getattr(dash, attr)
             assert list(combo["values"]) == expected
             assert combo.current() == 0
@@ -3659,7 +3763,7 @@ def test_dashboard_attack_action_combos_include_counterattack_14():
         dash.destroy()
 
 
-def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_path):
+def test_dashboard_binhman_goiman_attack_action_config_runtime_and_profile(tmp_path):
     """Bình Man (theo từng căn cứ) và Gọi Man dùng Chiêu tấn công riêng, giữ cờ Chiến Trường & lưu profile."""
     dash = safe_dashboard()
     try:
@@ -3673,17 +3777,17 @@ def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_p
         dash._on_bt_action_mode_changed()
 
         # 1. Gọi Man chọn "Cố định Phản kích (14)" (index 4)
-        dash.gd_action_mode_combo.current(4)
-        dash._on_gd_action_mode_changed()
-        assert dash.gd_action_mode_var.get() == "fixed"
+        dash.gm_action_mode_combo.current(4)
+        dash._on_gm_action_mode_changed()
+        assert dash.gm_action_mode_var.get() == "fixed"
 
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.combat_config.attack_action_mode == "fixed"
-        assert gd_task.combat_config.fixed_action_id == 14
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.combat_config.attack_action_mode == "fixed"
+        assert gm_task.combat_config.fixed_action_id == 14
         # Vẫn kế thừa thiết lập phụ trợ từ Tab Chiến Trường
-        assert gd_task.combat_config.auto_counter_formation is False
-        assert gd_task.combat_config.offensive_stratagem_id == 93
+        assert gm_task.combat_config.auto_counter_formation is False
+        assert gm_task.combat_config.offensive_stratagem_id == 93
 
         # 2. Bình Man: căn cứ ThànhChinh (15230) chọn Phản kích (14 - idx 4), Trại (-1085) chọn Mãnh công (11 - idx 3)
         dash.bm_bases_tree.selection_set("15230")
@@ -3721,16 +3825,16 @@ def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_p
         prof_file = tmp_path / "combat_action_profile.json"
         dash._save_unified_profile(prof_file)
 
-        dash.gd_action_mode_combo.current(0)
-        dash._on_gd_action_mode_changed()
+        dash.gm_action_mode_combo.current(0)
+        dash._on_gm_action_mode_changed()
         dash.bm_action_mode_combo.current(0)
         dash._on_bm_action_mode_changed()
         dash.bm_base_configs.clear()
 
         ok, _msg = dash._load_unified_profile(prof_file)
         assert ok is True
-        assert dash.gd_action_mode_combo.current() == 4
-        assert dash.gd_action_mode_var.get() == "fixed"
+        assert dash.gm_action_mode_combo.current() == 4
+        assert dash.gm_action_mode_var.get() == "fixed"
         assert dash.bm_base_configs[15230].action_combo_idx == 4
         assert dash.bm_base_configs[15230].attack_action_mode == "fixed"
         assert dash.bm_base_configs[-1085].action_combo_idx == 3
@@ -3746,18 +3850,578 @@ def test_dashboard_binhman_goidan_attack_action_config_runtime_and_profile(tmp_p
         dash.destroy()
 
 
+def test_dashboard_transfer_mode_radio_switches_ui_and_syncs_profile():
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        dash._loaded(r)
+
+        assert dash.log_transfer_mode_var.get() == "market"
+        assert dash.log_market_frame.winfo_manager() == "pack"
+        assert dash.log_army_frame.winfo_manager() == ""
+
+        dash.log_transfer_mode_var.set("army")
+        dash._on_transfer_mode_changed()
+        assert dash.log_army_frame.winfo_manager() == "pack"
+        assert dash.log_market_frame.winfo_manager() == ""
+
+        dash.army_xfer_from_combo.current(0)
+        dash.army_xfer_to_combo.current(1)
+        dash._select_weapon_in_combo(dash.army_xfer_weapon_combo, 452)
+        dash._army_xfer_selected_gids = {1001}
+        dash.army_xfer_loop_var.set(False)
+        dash._market_xfer_orders = [{"from_city_id": 15230, "to_city_id": 15231, "army_id": 108, "amount": 2500}]
+
+        collected = dash._collect_logistics_profile_dict()
+        assert collected["transfer_mode"] == "army"
+        assert collected["army_transfer_weapon_id"] == 452
+        assert collected["army_transfer_general_ids"] == [1001]
+        assert collected["army_transfer_loop"] is False
+        assert collected["transfer_orders"][0]["army_id"] == 108
+
+        collected["transfer_mode"] = "market"
+        dash._apply_logistics_profile_dict(collected)
+        assert dash.log_transfer_mode_var.get() == "market"
+        assert dash.log_market_frame.winfo_manager() == "pack"
+        assert len(dash.log_transfers_tree.get_children()) == 1
+    finally:
+        dash.destroy()
 
 
+def test_dashboard_enhance_tab_load_filter_enhance_and_destroy_guard(monkeypatch):
+    """Kiểm tra Tab 8 Cường Hóa: tải kho/tài nguyên/phôi, lọc bảng, tự gợi ý Búa, chạy ép và xác nhận hủy cấp cao."""
+    import time
+
+    monkeypatch.setattr("linhvuong.enhance.DEFAULT_DELAY_RANGE", (0.0, 0.0))
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        dash._loaded(r)
+
+        enh_calls = []
+
+        def fake_opt(action, payload=None, **_kw):
+            if action == "equipment":
+                return {
+                    "ret": 0,
+                    "list": [
+                        [6101, 1, 1135, 0, 0, 0, 0, 5, 0, ""],  # Mũ võ Lv.6 (row[7]=5)
+                        [6102, 2, 1104, 0, 0, 0, 0, 0, 0, ""],  # Mũ võ Lv.1 (row[7]=0)
+                        [6201, 1, 1220, 0, 0, 0, 0, 6, 0, ""],  # Mũ văn Lv.7 (row[7]=6)
+                    ],
+                    "page": 0,
+                    "pageSize": 50,
+                    "total": 3,
+                    "revision": [1, 1],
+                }
+            return {"ret": 0}
+
+        def fake_gw(ep, oid, payload=None, **_kw):
+            p = dict(payload or {})
+            if ep == "Common.ashx" and oid == 2:
+                return {"ret": 0, "Table": [{"gem_id": 341, "counts": 10}, {"gem_id": 342, "counts": 5}, {"gem_id": 354, "counts": 30}]}
+            if ep == "Common.ashx" and oid == 117:
+                return {"ret": 0, "list": [[6102, 2, 1104, 0, 0, 0, 0, 0]]}
+            if ep == "OPT.ashx" and oid == 154:
+                enh_calls.append(p)
+                return {"ret": 0}
+            return {"ret": 0}
+
+        dash.gateway.optimization = fake_opt
+        dash.gateway.call = fake_gw
+        dash._load_enhance_resources()
+        dash._load_enhance_warehouse(1)
+
+        deadline = time.time() + 2.0
+        while (dash.enh_iron_var.get() == "0" or not dash.enh_vo_tree.get_children()) and time.time() < deadline:
+            dash.update()
+            time.sleep(0.02)
+
+        assert dash.enh_iron_var.get() == "10"
+        assert dash.enh_hammer_var.get() == "5"
+        assert dash.enh_crystal_var.get() == "30"
+        assert set(dash.enh_vo_tree.get_children()) == {"6101", "6102"}
+        assert list(dash.enh_van_tree.get_children()) == ["6201"]
+
+        # Lọc theo ID hoặc cấp
+        dash.enh_filter_var.set("6101")
+        dash._refresh_enhance_trees()
+        assert list(dash.enh_vo_tree.get_children()) == ["6101"]
+        dash.enh_filter_var.set("")
+        dash._refresh_enhance_trees()
+
+        # Chọn món 6101 (Cấp 6) -> tự gợi ý đích 7 và Búa Từ cấp 7
+        dash.enh_vo_tree.selection_set("6101")
+        dash._on_enhance_item_selected()
+        deadline = time.time() + 2.0
+        while len(dash.enh_mat_combos[0]["values"]) <= 1 and time.time() < deadline:
+            dash.update()
+            time.sleep(0.02)
+
+        assert dash.enh_target_combo.get() == "Cấp 7"
+        assert dash.enh_protect_combo.get() == "Từ cấp 7"
+
+        # Test đổi cấp đích sang 8 khi trước đó đang Không dùng Búa -> tự gợi ý Từ cấp 7
+        dash.enh_protect_combo.set("Không dùng Búa")
+        dash.enh_target_combo.set("Cấp 8")
+        dash._on_enhance_target_changed()
+        assert dash.enh_protect_combo.get() == "Từ cấp 7"
+
+        # Chạy cường hóa Cấp 6 -> 8
+        dash.enh_loop_var.set("1")
+        dash._start_enhancing()
+        deadline = time.time() + 2.0
+        while dash._enhance_running and time.time() < deadline:
+            dash.update()
+            time.sleep(0.02)
+        assert len(enh_calls) == 2
+
+        # Chọn đồ Văn Cấp 7 (6201) -> mở hộp thoại Hủy Đồ phải khóa nút xác nhận cho đến khi tick checkbox
+        dash.enh_role_nb.select(1)
+        dash._on_enhance_role_tab_changed()
+        dash.enh_van_tree.selection_set("6201")
+        dash._on_enhance_item_selected()
+        dash._open_destroy_dialog()
+        dlg = dash._enhance_destroy_dialog
+        try:
+            assert str(dlg._confirm_btn.cget("state")) == "disabled"
+            dlg._confirm_var.set(True)
+            dash.update()
+            assert str(dlg._confirm_btn.cget("state")) == "normal"
+        finally:
+            dlg.destroy()
+    finally:
+        dash.destroy()
 
 
+def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp_path, monkeypatch):
+    import time
+    import linhvuong.dashboard.binhman as bm_mod
+    import linhvuong.dashboard.goiman as gm_mod
+
+    dash = safe_dashboard()
+    try:
+        # 1. Giá trị mặc định
+        assert dash.gm_auto_swap_tactician_var.get() is False
+        assert dash.gm_min_tactician_stamina_var.get() == "30"
+        assert dash.bm_auto_swap_tactician_var.get() is False
+        assert dash.bm_min_tactician_stamina_var.get() == "30"
+
+        # 2. Thay đổi và đồng bộ profile save/load
+        dash.gm_auto_swap_tactician_var.set(True)
+        dash.gm_min_tactician_stamina_var.set("40")
+        dash.bm_auto_swap_tactician_var.set(True)
+        dash.bm_min_tactician_stamina_var.set("35")
+
+        prof = dash._collect_unified_profile()
+        assert prof["goi_man"]["auto_swap_tactician"] is True
+        assert prof["goi_man"]["min_tactician_stamina"] == "40"
+        assert prof["binh_man"]["auto_swap_tactician"] is True
+        assert prof["binh_man"]["min_tactician_stamina"] == "35"
+
+        pfile = tmp_path / "tac_swap_profile.json"
+        dash._save_unified_profile(pfile)
+        dash.gm_auto_swap_tactician_var.set(False)
+        dash.gm_min_tactician_stamina_var.set("30")
+        dash.bm_auto_swap_tactician_var.set(False)
+        dash.bm_min_tactician_stamina_var.set("30")
+
+        ok, _ = dash._load_unified_profile(pfile)
+        assert ok is True
+        assert dash.gm_auto_swap_tactician_var.get() is True
+        assert dash.gm_min_tactician_stamina_var.get() == "40"
+        assert dash.bm_auto_swap_tactician_var.get() is True
+        assert dash.bm_min_tactician_stamina_var.get() == "35"
+
+        # 3. Truyền vào GoiMan và BinhMan task
+        r = dummy_roster()
+        dash._loaded(r)
+        dash.gm_city_combo.current(0)
+        dash._on_gm_city_selected()
+        gm_task = dash._create_goiman_task()
+        assert gm_task is not None
+        assert gm_task.auto_swap_tactician is True
+        assert gm_task.min_tactician_stamina == 40.0
+
+        dash.bm_city_combo.current(0)
+        dash._on_bm_city_selected()
+        bm_task = dash._create_binhman_task()
+        assert bm_task is not None
+        assert bm_task.auto_swap_tactician is True
+        assert bm_task.min_tactician_stamina == 35.0
+
+        # 4. Nút Biên chế ngay gọi auto_swap_low_stamina_tacticians trên cả Gọi Man và Bình Man
+        calls: list[tuple[str, int, float]] = []
+
+        def _fake_swap(gateway, roster, base_id, general_ids, min_stamina_pct=30.0, **kwargs):
+            calls.append(("swap", base_id, min_stamina_pct))
+
+        monkeypatch.setattr(bm_mod, "auto_swap_low_stamina_tacticians", _fake_swap)
+        monkeypatch.setattr(gm_mod, "auto_swap_low_stamina_tacticians", _fake_swap)
+        monkeypatch.setattr("linhvuong.dashboard.fetch_roster", lambda *_a, **_kw: r, raising=False)
+        dash.gateway = MagicMock()
+        dash.gateway.call.return_value = {"ret": 0}
+        dash.gm_auto_morale_var.set(False)
+
+        with patch("linhvuong.dashboard.binhman._default_fetch_roster", return_value=r), patch(
+            "linhvuong.dashboard.goiman._default_fetch_roster", return_value=r
+        ):
+            from linhvuong.profile import BaseBinhManConfig
+            from linhvuong.troops import ArmyProvisioner
+
+            prov = MagicMock(spec=ArmyProvisioner)
+            cfg_mode2 = BaseBinhManConfig(
+                enabled=True, mode=2, generals=[417506], auto_morale=False,
+                auto_swap_tactician=True, min_tactician_stamina="35",
+            )
+            dash._provision_base_troops(15230, "ThanhChinh", cfg_mode2, prov)
+            assert ("swap", 15230, 35.0) in calls
+
+            cfg_mode1 = BaseBinhManConfig(
+                enabled=True, mode=1, camp_id="-1085", parent_city_id="15230",
+                generals=[417520], auto_morale=False,
+                auto_swap_tactician=True, min_tactician_stamina="45",
+            )
+            dash._provision_base_troops(-1085, "TienDon", cfg_mode1, prov)
+            assert ("swap", -1085, 45.0) in calls
+
+            with patch("linhvuong.dashboard.goiman.threading.Thread") as mock_gm_thread:
+                dash._manual_adjust_gm_troops()
+                assert mock_gm_thread.called
+                worker_fn = mock_gm_thread.call_args.kwargs["target"]
+                worker_fn()
+                dash.update()
+            assert ("swap", 15230, 40.0) in calls
+    finally:
+        dash.destroy()
 
 
+def test_dashboard_training_dialog_profile_sync_and_selection(tmp_path):
+    dash = safe_dashboard()
+    try:
+        assert len(dash.notebook.tabs()) == 8
+        assert hasattr(dash, "aux_training_var")
+        assert dash.aux_training_var.get() is False
+        assert hasattr(dash, "training_btn")
+
+        r = dummy_roster()
+        dash._loaded(r)
+
+        dash.aux_training_var.set(True)
+        dash._training_vo_ids = [417506, 417520]
+        dash._training_van_ids = [417513]
+        prof = dash._collect_unified_profile()
+        assert prof["training"] == {
+            "enabled": True,
+            "vo_general_ids": [417506, 417520],
+            "van_general_ids": [417513],
+        }
+
+        pfile = tmp_path / "training_profile.json"
+        dash._save_unified_profile(pfile)
+        dash.aux_training_var.set(False)
+        dash._training_vo_ids = []
+        dash._training_van_ids = []
+
+        ok, _ = dash._load_unified_profile(pfile)
+        assert ok is True
+        assert dash.aux_training_var.get() is True
+        assert dash._training_vo_ids == [417506, 417520]
+        assert dash._training_van_ids == [417513]
+
+        # Mở hộp thoại Đào Tạo Tướng (mock gateway để không gọi mạng thật)
+        dash.gateway = MagicMock()
+        dash.gateway.call.return_value = {"ret": 0, "slots": 1, "list": [], "hero": []}
+        dash._open_training_dialog()
+        dlg = dash._trn_dialog
+        try:
+            dash.update()
+            vo_items = list(dash.trn_tree.get_children())
+            assert set(vo_items) == {"417506", "417520"}
+            assert dash.trn_tree.item("417506", "values")[0] == "☑"
+
+            # Chuyển sang Tụ Hiền Lâu (Văn quan)
+            dash.trn_hall_var.set("van")
+            dash._refresh_training_dialog_all()
+            van_items = list(dash.trn_tree.get_children())
+            assert van_items == ["417513"]
+            assert dash.trn_tree.item("417513", "values")[0] == "☑"
+
+            # Toggle bỏ chọn 417513
+            dash._toggle_trn_item("417513")
+            assert dash._training_van_ids == []
+            assert dash.trn_tree.item("417513", "values")[0] == "☐"
+        finally:
+            dlg.destroy()
+    finally:
+        dash.destroy()
 
 
+def test_add_points_dialog_filters_and_locks_inputs_on_add_all():
+    """Hộp thoại Cộng Điểm hiển thị chỉ số + Điểm Tiềm Năng và khóa ô nhập khi bật Cộng hết điểm."""
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        c1 = r.cities[0]
+        camp1 = r.camps[0]
+        g_vo = General(
+            id=417506, name="TrieuVan", role="vo", level=10, morale=100,
+            stamina=95, stamina_max=100, stat1=140, stat2=80, stat3=120, skill_point=15,
+        )
+        g_van = General(
+            id=417513, name="GiaCatLuong", role="van", level=12, morale=100,
+            stamina=100, stamina_max=100, stat1=60, stat2=210, stat3=190, skill_point=0,
+        )
+        g_camp = General(
+            id=417520, name="QuanVu", role="vo", level=11, morale=100,
+            stamina=90, stamina_max=100, stat1=200, stat2=90, stat3=150, skill_point=25,
+        )
+        dash.roster = Roster(cities=[c1], camps=[camp1], _generals={15230: [g_vo, g_van], -1085: [g_camp]})
+        dash.gateway = None
+
+        dash._open_add_points_dialog()
+        rows = dash.ap_tree.get_children()
+        assert set(rows) == {"417506", "417513", "417520"}
+        assert tuple(str(v) for v in dash.ap_tree.item("417506", "values")[4:8]) == ("140", "80", "120", "15")
+
+        # Mặc định bỏ tick Cộng hết điểm, chế độ Cộng 1 & 3 -> 2 ô nhập mở
+        assert dash.ap_add_all_var.get() is False
+        assert str(dash.ap_points_entry.cget("state")) == "normal"
+        assert str(dash.ap_times_entry.cget("state")) == "normal"
+
+        # Chọn Max 1 -> khóa Số lần mỗi loại
+        dash.ap_mode_var.set("Max 1 (Sức Mạnh / Mị Lực)")
+        dash._on_ap_config_changed()
+        assert str(dash.ap_points_entry.cget("state")) == "normal"
+        assert str(dash.ap_times_entry.cget("state")) == "disabled"
+
+        # Bật Cộng hết điểm -> khóa cả Điểm/lần và Số lần
+        dash.ap_add_all_var.set(True)
+        dash._on_ap_config_changed()
+        assert str(dash.ap_points_entry.cget("state")) == "disabled"
+        assert str(dash.ap_times_entry.cget("state")) == "disabled"
+
+        # Lọc chỉ hiện tướng còn điểm > 0
+        dash.ap_only_avail_var.set(True)
+        dash._refresh_add_points_tree()
+        assert set(dash.ap_tree.get_children()) == {"417506", "417520"}
+
+        # Chọn tướng còn điểm
+        dash._ap_select_with_points()
+        assert dash._ap_selected_ids == {417506, 417520}
+
+        dash._add_points_dialog.destroy()
+    finally:
+        dash.destroy()
 
 
+def test_dashboard_continuous_building_loop_ui_and_protections():
+    """Kiểm tra Xây Liên Tục trên Desktop UI: bật/tắt theo ô, cấm theo nhóm, bảo vệ nhóm/tất cả, đồng bộ chiều."""
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        dash._loaded(r)
+        dash._current_bld_city_id = 15230
+
+        plans = [
+            {"pid": 11, "gid": 3, "name": "民房 - Nhà Dân", "cur_lvl": 8, "target_level": 20, "enabled": True},
+            {"pid": 12, "gid": 3, "name": "民房 - Nhà Dân", "cur_lvl": 10, "target_level": 20, "enabled": True},
+            {"pid": 20, "gid": 4, "name": "仓库 - Kho", "cur_lvl": 12, "target_level": 20, "enabled": False},
+        ]
+        dash._render_bld_tree_from_plans(plans)
+
+        # 1. Cấm bật trên dòng Nhóm & kiểm tra validate 1 <= min < max <= 40
+        ok_grp, _ = dash._apply_continuous_build_to_item("group_3", True, 5, 15)
+        assert ok_grp is False
+        ok_zero, _ = dash._apply_continuous_build_to_item("11", True, 0, 15)
+        assert ok_zero is False
+        ok_ge, _ = dash._apply_continuous_build_to_item("11", True, 15, 15)
+        assert ok_ge is False
+
+        # 2. Bật Xây Liên Tục cho ô 11 (min=5, max=15, cur_lvl=8 -> up)
+        ok_11, err_11 = dash._apply_continuous_build_to_item("11", True, 5, 15)
+        assert ok_11 is True, err_11
+        vals_11 = dash.bld_tree.item("11", "values")
+        assert vals_11[0] == "☑"
+        assert str(vals_11[4]) == "5⇄15 ↑"
+        assert "loop" in dash.bld_tree.item("11", "tags")
+
+        # Dòng Nhóm thu gọn hiển thị 🔁 và tag loop
+        grp_vals = dash.bld_tree.item("group_3", "values")
+        assert "🔁" in str(grp_vals[4])
+        assert "loop" in dash.bld_tree.item("group_3", "tags")
+
+        # 3. Nâng/Hạ ở cấp Nhóm (group_3 -> 25) phải bảo vệ ô 11
+        dash.bld_target_lvl_var.set("25")
+        dash.bld_tree.selection_set("group_3")
+        dash._set_bld_target_lvl()
+        assert int(dash.bld_tree.item("12", "values")[4]) == 25
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↑"
+
+        # 4. Đặt cấp tất cả (30) phải bảo vệ ô 11
+        dash.bld_target_lvl_var.set("30")
+        dash._set_bld_target_lvl_all()
+        assert int(dash.bld_tree.item("12", "values")[4]) == 30
+        assert int(dash.bld_tree.item("20", "values")[4]) == 30
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↑"
+
+        # 5. Callback đổi chiều cập nhật UI + cache
+        dash._on_bld_loop_direction_change(15230, 11, "down")
+        assert str(dash.bld_tree.item("11", "values")[4]) == "5⇄15 ↓"
+
+        # 6. Round-trip profile giữ nguyên thông số Xây Liên Tục
+        collected = dash._collect_building_profile_dict()
+        p11_saved = next(p for p in collected["cities"]["15230"]["plans"] if p["pid"] == 11)
+        assert p11_saved["loop_enabled"] is True
+        assert p11_saved["loop_min"] == 5
+        assert p11_saved["loop_max"] == 15
+        assert p11_saved["loop_direction"] == "down"
+
+        # 7. Đồng bộ công trình mới cùng loại (pid 13): kế thừa Cấp MT từ ô thường (30), không kế thừa loop
+        dash._sync_city_buildings_data(
+            15230,
+            [
+                {"pid": 11, "gid": 3, "level": 14},
+                {"pid": 12, "gid": 3, "level": 10},
+                {"pid": 13, "gid": 3, "level": 1},
+                {"pid": 20, "gid": 4, "level": 12},
+            ],
+            from_auto_cycle=True,
+        )
+        p13 = next(p for p in dash._city_building_plans[15230] if p["pid"] == 13)
+        assert p13["enabled"] is True
+        assert p13["target_level"] == 30
+        assert not p13.get("loop_enabled", False)
+
+        # 8. Chỉnh trực tiếp ô 11 bằng nút Nâng (target 18) -> tắt Xây Liên Tục
+        dash.bld_target_lvl_var.set("18")
+        dash.bld_tree.selection_set("11")
+        dash._set_bld_target_lvl()
+        assert int(dash.bld_tree.item("11", "values")[4]) == 18
+        assert dash._is_bld_item_loop_enabled("11") is False
+
+        # 9. _toggle_building truyền BuildingPlan có loop_enabled và callback on_loop_direction_change
+        assert dash._apply_continuous_build_to_item("20", True, 5, 18)[0] is True
+        dash._selected_building_cities = {15230}
+        with patch("linhvuong.dashboard.BuildingTask") as mock_bld_task, \
+             patch("linhvuong.dashboard.BuildingAutoRunner"):
+            dash._toggle_building()
+            assert mock_bld_task.called
+            kw = mock_bld_task.call_args.kwargs
+            loop_plans = [p for p in kw["plans"] if p.pid == 20]
+            assert len(loop_plans) == 1
+            assert loop_plans[0].loop_enabled is True
+            assert loop_plans[0].loop_min == 5
+            assert loop_plans[0].loop_max == 18
+            assert callable(kw.get("on_loop_direction_change"))
+    finally:
+        dash.destroy()
 
 
+def test_dashboard_civil_leveling_dialog_and_profile_roundtrip(tmp_path):
+    dash = safe_dashboard()
+    try:
+        assert hasattr(dash, "civil_leveling_btn")
+        c1 = City(id=100, name="ThanhA", type="Thành", pos_x=10, pos_y=20, level=15)
+        camp = City(id=-50, name="Trai", type="Doanh trại", pos_x=12, pos_y=22, level=5)
+        tt = General(id=11, name="ThaiThu", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=1)
+        qs = General(id=12, name="QuanSu", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2)
+        db = General(id=13, name="DuBi", role="van", level=45, morale=100, stamina=100, stamina_max=100, special_status=0)
+        roster = Roster(cities=[c1], camps=[camp], _generals={100: [tt, qs, db], -50: []})
+        dash._loaded(roster)
+
+        dash._open_civil_leveling_dialog()
+        assert dash._cl_dialog.winfo_exists()
+        # Chỉ hiển thị Thành (không có Doanh trại)
+        assert list(dash.cl_tree.get_children()) == ["100"]
+        vals = dash.cl_tree.item("100", "values")
+        assert vals[0] == "☐"
+        assert "ThaiThu" in vals[1]
+        assert vals[2] == "☐"
+        assert "QuanSu" in vals[3]
+        assert vals[4] == "1"
+
+        # Chọn nhanh TT và lưu/nạp profile
+        dash._cl_bulk_toggle("mayor", True)
+        dash.cl_target_level_var.set("110")
+        dash.cl_interval_var.set("15")
+        prof_file = tmp_path / "cl_prof.json"
+        dash._save_unified_profile(prof_file)
+
+        dash._cl_bulk_toggle("mayor", False)
+        dash.cl_target_level_var.set("50")
+        ok, msg = dash._load_unified_profile(prof_file)
+        assert ok is True
+        assert "Luyện Văn" in msg
+        assert dash.cl_target_level_var.get() == "110"
+        assert dash.cl_interval_var.get() == "15"
+        assert dash.civil_leveling_configs[100].mayor_enabled is True
+        assert dash.civil_leveling_configs[100].advisor_enabled is False
+
+        # Bật/tắt vòng lặp qua AutomationEngine
+        with patch.object(dash.engine, "start") as mock_start, patch.object(
+            dash.engine, "stop"
+        ) as mock_stop, patch.object(dash.engine, "is_running", side_effect=[False, True, True, False]):
+            dash._toggle_civil_leveling_loop()
+            mock_start.assert_called_once()
+            assert mock_start.call_args[0][0] == "civil_leveling"
+            assert mock_start.call_args[1]["interval"] == 900.0
+            dash._toggle_civil_leveling_loop()
+            mock_stop.assert_called_once_with("civil_leveling")
+    finally:
+        dash.destroy()
+
+
+def test_dashboard_loads_legacy_goi_dan_profile_json_and_saves_goi_man(tmp_path):
+    import json
+
+    dash = safe_dashboard()
+    try:
+        dash._loaded(dummy_roster())
+        legacy_file = tmp_path / "auto_profile_legacy.json"
+        legacy_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "goi_dan": {
+                        "city_id": 15230,
+                        "radius": "13",
+                        "interval": "18",
+                        "target_types": [8, 9],
+                        "generals": [417506],
+                        "target_infantry": "2200",
+                        "even_troops": True,
+                        "caller_enabled": True,
+                        "caller_username": "alt_old",
+                        "scan_full_map": False,
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        ok, msg = dash._load_unified_profile(legacy_file)
+        assert ok is True
+        assert "Gọi Man" in msg
+        assert dash.gm_radius_var.get() == "13"
+        assert dash.gm_interval_var.get() == "18"
+        assert set(dash.gm_target_dropdown.get_selected()) == {8, 9}
+        assert dash.gm_target_inf_var.get() == "2200"
+        assert dash.gm_even_troops_var.get() is True
+        assert dash.gm_caller_enabled_var.get() is True
+        assert dash.gm_caller_user_var.get() == "alt_old"
+        assert dash.gm_scan_full_map_var.get() is False
+
+        out_file = tmp_path / "auto_profile_saved.json"
+        dash._save_unified_profile(out_file)
+        saved = json.loads(out_file.read_text(encoding="utf-8"))
+        assert "goi_man" in saved
+        assert "goi_dan" not in saved
+        assert saved["goi_man"]["radius"] == "13"
+        assert saved["goi_man"]["caller_username"] == "alt_old"
+    finally:
+        dash.destroy()
 
 
 def test_armament_dialog_lists_vo_generals_and_marks_mismatch():
@@ -3792,6 +4456,32 @@ def test_armament_dialog_lists_vo_generals_and_marks_mismatch():
     finally:
         dash.destroy()
 
+
+def test_overview_tab_hides_profile_section_and_rename_dialog_previews_prefix():
+    """Tab Tổng quan giữ nút Quân Giới / Đổi Tên Tướng; hộp thoại Đổi Tên xem trước DT_01, DT_02..."""
+    dash = safe_dashboard()
+    try:
+        assert hasattr(dash, "profile_path_var")
+        dash.roster = dummy_roster()
+        dash.gateway = None
+        dash._open_rename_dialog()
+        rows = dash.ren_tree.get_children()
+        assert set(rows) == {"417506", "417513", "417520"}
+
+        dash.ren_prefix_var.set("DT_")
+        dash.ren_numbered_var.set(True)
+        dash._ren_select_all()
+        assert dash.ren_tree.item("417513", "values")[4] == "DT_01"
+        assert dash.ren_tree.item("417506", "values")[4] == "DT_02"
+        assert dash.ren_tree.item("417520", "values")[4] == "DT_03"
+        assert "DT_01" in dash.ren_example_var.get()
+
+        dash.ren_numbered_var.set(False)
+        dash._on_rename_pattern_changed()
+        assert dash.ren_tree.item("417506", "values")[4] == "DT_"
+        dash._rename_dialog.destroy()
+    finally:
+        dash.destroy()
 
 
 def test_resource_monitor_switches_city_and_skips_failed_reads():
@@ -3867,439 +4557,38 @@ def test_resource_monitor_switches_city_and_skips_failed_reads():
         assert opened_into == [(10254, "24")]
 
         # Nếu chuyển thành (set_current_city) thất bại (vd ret=8600), không được mở rương vào sai thành.
+        from linhvuong.market import CityMarketCache, ResourceMonitorSettings, process_city_resource_cycle
+
         opened_into.clear()
         active_city[0] = 10129
         dash.gateway.set_current_city = lambda _cid: {"ret": 8600}
-        dash._check_resource_thresholds_for_city(10254)
+        process_city_resource_cycle(
+            dash.gateway,
+            10254,
+            "6",
+            ResourceMonitorSettings(
+                gold_threshold=10000,
+                buy_pcts={"wood": 11.0, "iron": 11.0, "stone": 11.0, "food": 11.0},
+                gold_box_id=24,
+                tn_box_id=24,
+            ),
+            CityMarketCache(),
+        )
         assert opened_into == []
     finally:
         dash.destroy()
 
 
 
-def test_overview_tab_hides_profile_section_and_rename_dialog_previews_prefix():
-    """Tab Tổng quan không hiển thị khối Hồ Sơ Cấu Hình; hộp thoại Đổi Tên xem trước DT_01, DT_02..."""
-    dash = safe_dashboard()
-    try:
-        overview_tab = dash.nametowidget(dash.notebook.tabs()[0])
-
-        def _collect_texts(widget):
-            texts = []
-            try:
-                t = widget.cget("text")
-                if t:
-                    texts.append(str(t))
-            except Exception:
-                pass
-            for child in widget.winfo_children():
-                texts.extend(_collect_texts(child))
-            return texts
-
-        overview_texts = _collect_texts(overview_tab)
-        assert not any("Hồ Sơ Cấu Hình" in t for t in overview_texts)
-        assert not any("Lưu Cấu Hình Tổng" in t for t in overview_texts)
-        assert not any("Nạp Cấu Hình Tổng" in t for t in overview_texts)
-        # Tab Nội Chính vẫn còn Lưu / Load và profile_path_var nội bộ vẫn tồn tại
-        assert hasattr(dash, "profile_path_var")
-
-        dash.roster = dummy_roster()
-        dash.gateway = None
-        dash._open_rename_dialog()
-        rows = dash.ren_tree.get_children()
-        assert set(rows) == {"417506", "417513", "417520"}
-
-        dash.ren_prefix_var.set("DT_")
-        dash.ren_numbered_var.set(True)
-        dash._ren_select_all()
-        assert dash.ren_tree.item("417513", "values")[4] == "DT_01"
-        assert dash.ren_tree.item("417506", "values")[4] == "DT_02"
-        assert dash.ren_tree.item("417520", "values")[4] == "DT_03"
-        assert "DT_01" in dash.ren_example_var.get()
-
-        dash.ren_numbered_var.set(False)
-        dash._on_rename_pattern_changed()
-        assert dash.ren_tree.item("417506", "values")[4] == "DT_"
-        dash._rename_dialog.destroy()
-    finally:
-        dash.destroy()
 
 
-def test_add_points_dialog_filters_and_locks_inputs_on_add_all():
-    """Hộp thoại Cộng Điểm hiển thị chỉ số + Điểm Tiềm Năng và khóa ô nhập khi bật Cộng hết điểm."""
-    dash = safe_dashboard()
-    try:
-        r = dummy_roster()
-        c1 = r.cities[0]
-        camp1 = r.camps[0]
-        g_vo = General(
-            id=417506, name="TrieuVan", role="vo", level=10, morale=100,
-            stamina=95, stamina_max=100, stat1=140, stat2=80, stat3=120, skill_point=15,
-        )
-        g_van = General(
-            id=417513, name="GiaCatLuong", role="van", level=12, morale=100,
-            stamina=100, stamina_max=100, stat1=60, stat2=210, stat3=190, skill_point=0,
-        )
-        g_camp = General(
-            id=417520, name="QuanVu", role="vo", level=11, morale=100,
-            stamina=90, stamina_max=100, stat1=200, stat2=90, stat3=150, skill_point=25,
-        )
-        dash.roster = Roster(cities=[c1], camps=[camp1], _generals={15230: [g_vo, g_van], -1085: [g_camp]})
-        dash.gateway = None
-
-        dash._open_add_points_dialog()
-        rows = dash.ap_tree.get_children()
-        assert set(rows) == {"417506", "417513", "417520"}
-        assert tuple(str(v) for v in dash.ap_tree.item("417506", "values")[4:8]) == ("140", "80", "120", "15")
-
-        # Mặc định bỏ tick Cộng hết điểm, chế độ Cộng 1 & 3 -> 2 ô nhập mở
-        assert dash.ap_add_all_var.get() is False
-        assert str(dash.ap_points_entry.cget("state")) == "normal"
-        assert str(dash.ap_times_entry.cget("state")) == "normal"
-
-        # Chọn Max 1 -> khóa Số lần mỗi loại
-        dash.ap_mode_var.set("Max 1 (Sức Mạnh / Mị Lực)")
-        dash._on_ap_config_changed()
-        assert str(dash.ap_points_entry.cget("state")) == "normal"
-        assert str(dash.ap_times_entry.cget("state")) == "disabled"
-
-        # Bật Cộng hết điểm -> khóa cả Điểm/lần và Số lần
-        dash.ap_add_all_var.set(True)
-        dash._on_ap_config_changed()
-        assert str(dash.ap_points_entry.cget("state")) == "disabled"
-        assert str(dash.ap_times_entry.cget("state")) == "disabled"
-
-        # Lọc chỉ hiện tướng còn điểm > 0
-        dash.ap_only_avail_var.set(True)
-        dash._refresh_add_points_tree()
-        assert set(dash.ap_tree.get_children()) == {"417506", "417520"}
-
-        # Chọn tướng còn điểm
-        dash._ap_select_with_points()
-        assert dash._ap_selected_ids == {417506, 417520}
-
-        dash._add_points_dialog.destroy()
-    finally:
-        dash.destroy()
 
 
-def test_dashboard_transfer_mode_radio_switches_ui_and_syncs_profile():
-    dash = safe_dashboard()
-    try:
-        r = dummy_roster()
-        dash._loaded(r)
-
-        # Mặc định là Chợ: log_market_frame được pack, log_army_frame ẩn
-        assert dash.log_transfer_mode_var.get() == "market"
-        assert dash.log_market_frame.winfo_manager() == "pack"
-        assert dash.log_army_frame.winfo_manager() == ""
-
-        # Chuyển radio sang Quân đội: log_army_frame được pack, log_market_frame ẩn
-        dash.log_transfer_mode_var.set("army")
-        dash._on_transfer_mode_changed()
-        assert dash.log_army_frame.winfo_manager() == "pack"
-        assert dash.log_market_frame.winfo_manager() == ""
-
-        # Chọn tướng & cấu hình -> lưu và nạp lại hồ sơ
-        dash.army_xfer_from_combo.current(0)
-        dash.army_xfer_to_combo.current(1)
-        dash._select_weapon_in_combo(dash.army_xfer_weapon_combo, 452)
-        dash._army_xfer_selected_gids = {1001}
-        dash.army_xfer_loop_var.set(False)
-        dash._market_xfer_orders = [{"from_city_id": 15230, "to_city_id": 15231, "army_id": 108, "amount": 2500}]
-
-        collected = dash._collect_logistics_profile_dict()
-        assert collected["transfer_mode"] == "army"
-        assert collected["army_transfer_weapon_id"] == 452
-        assert collected["army_transfer_general_ids"] == [1001]
-        assert collected["army_transfer_loop"] is False
-        assert collected["transfer_orders"][0]["army_id"] == 108
-
-        # Nạp lại chế độ Chợ từ profile
-        collected["transfer_mode"] = "market"
-        dash._apply_logistics_profile_dict(collected)
-        assert dash.log_transfer_mode_var.get() == "market"
-        assert dash.log_market_frame.winfo_manager() == "pack"
-        assert len(dash.log_transfers_tree.get_children()) == 1
-    finally:
-        dash.destroy()
 
 
-def test_dashboard_enhance_tab_load_filter_enhance_and_destroy_guard(monkeypatch):
-    """Kiểm tra Tab 8 Cường Hóa (S58 Optimization API): tải kho/tài nguyên/phôi, lọc bảng, tự gợi ý Búa, chạy ép và xác nhận hủy cấp cao."""
-    import time
-
-    monkeypatch.setattr("linhvuong.enhance.DEFAULT_DELAY_RANGE", (0.0, 0.0))
-    dash = safe_dashboard()
-    try:
-        r = dummy_roster()
-        dash._loaded(r)
-
-        enh_calls = []
-
-        def fake_opt(action, payload=None, **_kw):
-            if action == "equipment":
-                return {
-                    "ret": 0,
-                    "list": [
-                        [6101, 1, 1135, 0, 0, 0, 0, 5, 0, ""],  # Mũ võ Lv.6 (row[7]=5)
-                        [6102, 2, 1104, 0, 0, 0, 0, 0, 0, ""],  # Mũ võ Lv.1 (row[7]=0)
-                        [6201, 1, 1220, 0, 0, 0, 0, 6, 0, ""],  # Mũ văn Lv.7 (row[7]=6)
-                    ],
-                    "page": 0,
-                    "pageSize": 50,
-                    "total": 3,
-                    "revision": [1, 1],
-                }
-            return {"ret": 0}
-
-        def fake_gw(ep, oid, payload=None, **_kw):
-            p = dict(payload or {})
-            if ep == "Common.ashx" and oid == 2:
-                return {"ret": 0, "Table": [{"gem_id": 341, "counts": 10}, {"gem_id": 342, "counts": 5}, {"gem_id": 354, "counts": 30}]}
-            if ep == "Common.ashx" and oid == 117:
-                return {"ret": 0, "list": [[6102, 2, 1104, 0, 0, 0, 0, 0]]}
-            if ep == "OPT.ashx" and oid == 154:
-                enh_calls.append(p)
-                return {"ret": 0}
-            return {"ret": 0}
-
-        dash.gateway.optimization = fake_opt
-        dash.gateway.call = fake_gw
-        dash._load_enhance_resources()
-        dash._load_enhance_warehouse(1)
-
-        deadline = time.time() + 2.0
-        while (dash.enh_iron_var.get() == "0" or not dash.enh_vo_tree.get_children()) and time.time() < deadline:
-            dash.update()
-            time.sleep(0.02)
-
-        assert dash.enh_iron_var.get() == "10"
-        assert dash.enh_hammer_var.get() == "5"
-        assert dash.enh_crystal_var.get() == "30"
-        assert set(dash.enh_vo_tree.get_children()) == {"6101", "6102"}
-        assert list(dash.enh_van_tree.get_children()) == ["6201"]
-
-        dash.enh_filter_var.set("6101")
-        dash._refresh_enhance_trees()
-        assert list(dash.enh_vo_tree.get_children()) == ["6101"]
-        dash.enh_filter_var.set("")
-        dash._refresh_enhance_trees()
-
-        dash.enh_vo_tree.selection_set("6101")
-        dash._on_enhance_item_selected()
-        deadline = time.time() + 2.0
-        while len(dash.enh_mat_combos[0]["values"]) <= 1 and time.time() < deadline:
-            dash.update()
-            time.sleep(0.02)
-
-        assert dash.enh_target_combo.get() == "Cấp 7"
-        assert dash.enh_protect_combo.get() == "Từ cấp 7"
-
-        dash.enh_protect_combo.set("Không dùng Búa")
-        dash.enh_target_combo.set("Cấp 8")
-        dash._on_enhance_target_changed()
-        assert dash.enh_protect_combo.get() == "Từ cấp 7"
-
-        dash.enh_loop_var.set("1")
-        dash._start_enhancing()
-        deadline = time.time() + 2.0
-        while dash._enhance_running and time.time() < deadline:
-            dash.update()
-            time.sleep(0.02)
-        assert len(enh_calls) == 2
-
-        dash.enh_role_nb.select(1)
-        dash._on_enhance_role_tab_changed()
-        dash.enh_van_tree.selection_set("6201")
-        dash._on_enhance_item_selected()
-        dash._open_destroy_dialog()
-        dlg = dash._enhance_destroy_dialog
-        try:
-            assert str(dlg._confirm_btn.cget("state")) == "disabled"
-            dlg._confirm_var.set(True)
-            dash.update()
-            assert str(dlg._confirm_btn.cget("state")) == "normal"
-        finally:
-            dlg.destroy()
-    finally:
-        dash.destroy()
 
 
-def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision():
-    from linhvuong.profile import BaseBinhManConfig
-    from linhvuong.troops import ArmyProvisioner
-
-    dash = safe_dashboard()
-    try:
-        r = dummy_roster()
-        dash._loaded(r)
-
-        assert dash.bm_auto_swap_tactician_var.get() is False
-        assert dash.bm_min_tactician_stamina_var.get() == "30"
-        assert dash.gd_auto_swap_tactician_var.get() is False
-        assert dash.gd_min_tactician_stamina_var.get() == "30"
-
-        # Bình Man per-base config & roundtrip
-        dash.bm_base_configs[15230] = BaseBinhManConfig(
-            name="ThanhChinh",
-            enabled=True,
-            mode=2,
-            generals=[417506],
-            auto_recruit=False,
-            auto_morale=False,
-            auto_swap_tactician=True,
-            min_tactician_stamina="45",
-        )
-        dash.bm_base_configs[-1085] = BaseBinhManConfig(
-            name="TienDon",
-            enabled=False,
-            mode=1,
-            generals=[417520],
-            auto_recruit=False,
-            auto_morale=False,
-            auto_swap_tactician=False,
-            min_tactician_stamina="35",
-        )
-        dash._load_bm_base_config(15230)
-        assert dash.bm_auto_swap_tactician_var.get() is True
-        assert dash.bm_min_tactician_stamina_var.get() == "45"
-        dash._load_bm_base_config(-1085)
-        assert dash.bm_auto_swap_tactician_var.get() is False
-        assert dash.bm_min_tactician_stamina_var.get() == "35"
-
-        bm_prof = dash._collect_binh_man_profile_dict()
-        dash._apply_binh_man_profile_dict(bm_prof)
-        assert dash.bm_base_configs[15230].auto_swap_tactician is True
-        assert dash.bm_base_configs[15230].min_tactician_stamina == "45"
-
-        # Gọi Man profile roundtrip & task forwarding
-        dash.gd_auto_swap_tactician_var.set(True)
-        dash.gd_min_tactician_stamina_var.set("55")
-        gd_prof = dash._collect_goi_dan_profile_dict()
-        dash.gd_auto_swap_tactician_var.set(False)
-        dash.gd_min_tactician_stamina_var.set("30")
-        dash._apply_goi_dan_profile_dict(gd_prof)
-        assert dash.gd_auto_swap_tactician_var.get() is True
-        assert dash.gd_min_tactician_stamina_var.get() == "55"
-
-        tasks = dash._create_binhman_tasks()
-        assert len(tasks) == 1
-        assert tasks[0].auto_swap_tactician is True
-        assert tasks[0].min_tactician_stamina == 45.0
-
-        dash._load_bm_base_config(15230)
-        single_bm = dash._create_binhman_task()
-        assert single_bm is not None
-        assert single_bm.auto_swap_tactician is True
-        assert single_bm.min_tactician_stamina == 45.0
-
-        dash.gd_city_combo.current(0)
-        gd_task = dash._create_goidan_task()
-        assert gd_task is not None
-        assert gd_task.auto_swap_tactician is True
-        assert gd_task.min_tactician_stamina == 55.0
-
-        # Kiểm tra manual provision ("Biên chế ngay") chạy auto-swap ngay cả khi target_army=0 & auto_morale=False
-        swap_roster = Roster(
-            cities=[City(id=15230, name="ThanhChinh", type="Thành", pos_x=100, pos_y=200)],
-            _generals={
-                15230: [
-                    General(id=417506, name="TrieuVan", role="vo", level=50, morale=100, stamina=95, stamina_max=100, tactician_id=0),
-                    General(id=417513, name="GiaCatLuong", role="van", level=60, morale=100, stamina=80, stamina_max=100, special_status=0, status=0),
-                ]
-            },
-        )
-        fetch_calls = []
-
-        def fake_fetch_roster(_gw, **kwargs):
-            fetch_calls.append(kwargs)
-            return swap_roster
-
-        dash.gateway = MagicMock()
-        dash.gateway.call.return_value = {"ret": 0}
-        with patch("linhvuong.dashboard.binhman._default_fetch_roster", side_effect=fake_fetch_roster), patch.object(
-            ArmyProvisioner, "heal_general", return_value=(True, 0, "")
-        ):
-            dash._provision_base_troops(15230, "ThanhChinh", dash.bm_base_configs[15230], ArmyProvisioner(dash.gateway))
-        assert any(c.get("include_civil") is True for c in fetch_calls)
-        assert any(call.args[:2] == ("OPT.ashx", 5) for call in dash.gateway.call.call_args_list)
-
-        dash.gateway.call.reset_mock()
-        dash.gd_auto_recruit_var.set(False)
-        dash.gd_auto_morale_var.set(False)
-        dash.gd_target_inf_var.set("0")
-        dash.gd_target_cav_var.set("0")
-        dash.gd_target_arc_var.set("0")
-        dash.gd_gen_tree.item("417506", values=("☑", 417506, "TrieuVan", "Bộ:100 Kỵ:200 Cung:300", 10, 100, 95))
-        with patch("linhvuong.dashboard.goidan._default_fetch_roster", side_effect=fake_fetch_roster), patch.object(
-            ArmyProvisioner, "heal_general", return_value=(True, 0, "")
-        ), patch("linhvuong.dashboard.goidan.threading.Thread") as mock_gd_thread:
-            dash._manual_adjust_gd_troops()
-            assert mock_gd_thread.called
-            mock_gd_thread.call_args.kwargs["target"]()
-            dash.update()
-        assert any(call.args[:2] == ("OPT.ashx", 5) for call in dash.gateway.call.call_args_list)
-    finally:
-        dash.destroy()
 
 
-def test_dashboard_training_dialog_profile_sync_and_selection(tmp_path):
-    dash = safe_dashboard()
-    try:
-        assert len(dash.notebook.tabs()) == 8
-        assert hasattr(dash, "aux_training_var")
-        assert hasattr(dash, "aux_training_time_lbl")
-        assert dash.aux_training_var.get() is False
-        assert hasattr(dash, "training_btn")
 
-        r = dummy_roster()
-        dash._loaded(r)
 
-        dash.aux_training_var.set(True)
-        dash._training_vo_ids = [417506, 417520]
-        dash._training_van_ids = [417513]
-        prof = dash._collect_unified_profile()
-        assert prof["training"] == {
-            "enabled": True,
-            "vo_general_ids": [417506, 417520],
-            "van_general_ids": [417513],
-        }
-
-        pfile = tmp_path / "training_profile.json"
-        dash._save_unified_profile(pfile)
-        dash.aux_training_var.set(False)
-        dash._training_vo_ids = []
-        dash._training_van_ids = []
-
-        ok, _ = dash._load_unified_profile(pfile)
-        assert ok is True
-        assert dash.aux_training_var.get() is True
-        assert dash._training_vo_ids == [417506, 417520]
-        assert dash._training_van_ids == [417513]
-
-        # Mở hộp thoại Đào Tạo Tướng (mock gateway để không gọi mạng thật)
-        dash.gateway = MagicMock()
-        dash.gateway.call.return_value = {"ret": 0, "slots": 2, "list": [], "hero": []}
-        dash._open_training_dialog()
-        dlg = dash._trn_dialog
-        try:
-            dash.update()
-            vo_items = list(dash.trn_tree.get_children())
-            assert set(vo_items) == {"417506", "417520"}
-            assert dash.trn_tree.item("417506", "values")[0] == "☑"
-
-            # Chuyển sang Tụ Hiền Lâu (Văn quan)
-            dash.trn_hall_var.set("van")
-            dash._refresh_training_dialog_all()
-            van_items = list(dash.trn_tree.get_children())
-            assert van_items == ["417513"]
-            assert dash.trn_tree.item("417513", "values")[0] == "☑"
-
-            # Toggle bỏ chọn 417513
-            dash._toggle_trn_item("417513")
-            assert dash._training_van_ids == []
-            assert dash.trn_tree.item("417513", "values")[0] == "☐"
-        finally:
-            dlg.destroy()
-    finally:
-        dash.destroy()

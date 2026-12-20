@@ -13,6 +13,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from .generals import (
+    EQUIP_VAN_PRIORITY_DEFAULT,
+    EQUIP_VO_PRIORITY_DEFAULT,
+    normalize_equip_priority,
+)
+
 
 @dataclass
 class CityBuildingConfig:
@@ -44,7 +50,7 @@ class BuildingProfile:
     even_upgrade: bool = False
     auto_open_box: bool = False
     box_type_idx: int = 0
-    box_max: str = "10"
+    box_max: str = "5"
     auto_fallback_box: bool = True
     interval: str = "20"
     plans: list[dict] = field(default_factory=list)
@@ -107,12 +113,26 @@ class ResearchProfile:
         if not isinstance(data, dict):
             return cls()
         cid = data.get("city_id")
+        from .tasks.research import TECH_NAMES
+
+        normalized_techs: list[dict] = []
+        for raw_t in (data.get("techs") or data.get("plans") or []):
+            if not isinstance(raw_t, dict):
+                continue
+            item = dict(raw_t)
+            try:
+                tid = int(item.get("id", 0))
+            except (TypeError, ValueError):
+                tid = 0
+            if tid in TECH_NAMES:
+                item["name"] = TECH_NAMES[tid]
+            normalized_techs.append(item)
         return cls(
             art_speedup=bool(data.get("art_speedup", False)),
             even_research=bool(data.get("even_research", False)),
             interval=str(data.get("interval", "30")),
             city_id=int(cid) if cid is not None and str(cid).isdigit() else None,
-            techs=list(data.get("techs") or data.get("plans") or []),
+            techs=normalized_techs,
         )
 
 
@@ -144,6 +164,9 @@ class ResourceProfile:
                 except (ValueError, TypeError):
                     pass
 
+        raw_sell_pct = data.get("sell_threshold_pct", "90")
+        sell_pct_str = str(raw_sell_pct) if raw_sell_pct not in (None, "") else "90"
+
         return cls(
             gold_threshold=str(data.get("gold_threshold", "100000000")),
             wood_pct=str(data.get("wood_pct", "70")),
@@ -155,7 +178,7 @@ class ResourceProfile:
             auto_open_box=bool(data.get("auto_open_box", False)),
             prefer_market_buy=bool(data.get("prefer_market_buy", False)),
             auto_sell_resource=bool(data.get("auto_sell_resource", False)),
-            sell_threshold_pct=str(data.get("sell_threshold_pct", "90")),
+            sell_threshold_pct=sell_pct_str,
             resource_cities=sorted(res_cities),
         )
 
@@ -198,7 +221,7 @@ class ThaoPhatProfile:
 
 
 @dataclass
-class GoiDanProfile:
+class GoiManProfile:
     city_id: Optional[int] = None
     mode_idx: int = 0
     radius: str = "5"
@@ -220,9 +243,10 @@ class GoiDanProfile:
     action_combo_idx: int = 0
     caller_enabled: bool = False
     caller_username: str = ""
+    scan_full_map: bool = True
 
     @classmethod
-    def from_dict(cls, data: dict) -> "GoiDanProfile":
+    def from_dict(cls, data: dict) -> "GoiManProfile":
         if not isinstance(data, dict):
             return cls()
         raw_types = data.get("target_types")
@@ -268,10 +292,8 @@ class GoiDanProfile:
             action_combo_idx=int(data.get("action_combo_idx", 0)),
             caller_enabled=bool(data.get("caller_enabled", False)),
             caller_username=str(data.get("caller_username", "") or "").strip(),
+            scan_full_map=bool(data.get("scan_full_map", True)),
         )
-
-
-GoiManProfile = GoiDanProfile
 
 
 @dataclass
@@ -287,6 +309,8 @@ class BaseBinhManConfig:
     camp_id: str = ""
     parent_city_id: str = ""
     threshold: str = "30"
+    stamina_threshold: str = "30"
+    army_threshold: str = "30"
     mantypes: str = "7,8,9,10"
     target_types: list[int] = field(default_factory=lambda: [7, 8, 9, 10])
     generals: list[int] = field(default_factory=list)
@@ -323,6 +347,10 @@ class BaseBinhManConfig:
         raw_gens = data.get("generals", [])
         gens = [int(x) for x in raw_gens if str(x).isdigit()] if isinstance(raw_gens, list) else []
 
+        legacy_thresh = str(data.get("threshold", "30"))
+        stamina_thresh = str(data.get("stamina_threshold", legacy_thresh))
+        army_thresh = str(data.get("army_threshold", legacy_thresh))
+
         return cls(
             name=str(data.get("name", "")),
             enabled=bool(data.get("enabled", False)),
@@ -334,7 +362,9 @@ class BaseBinhManConfig:
             interval=str(data.get("interval", "15")),
             camp_id=str(data.get("camp_id", "")),
             parent_city_id=str(data.get("parent_city_id", "")),
-            threshold=str(data.get("threshold", "30")),
+            threshold=legacy_thresh if "threshold" in data else army_thresh,
+            stamina_threshold=stamina_thresh,
+            army_threshold=army_thresh,
             mantypes=mantypes,
             target_types=t_types,
             generals=gens,
@@ -363,6 +393,8 @@ class BinhManProfile:
     camp_id: str = ""
     parent_city_id: str = ""
     threshold: str = "30"
+    stamina_threshold: str = "30"
+    army_threshold: str = "30"
     mantypes: str = "7,8,9,10"
     target_types: list[int] = field(default_factory=lambda: [7, 8, 9, 10])
     generals: list[int] = field(default_factory=list)
@@ -407,6 +439,10 @@ class BinhManProfile:
         cbid = data.get("current_base_id")
         current_base_id = int(cbid) if cbid is not None and str(cbid).lstrip("-").isdigit() else None
 
+        legacy_thresh = str(data.get("threshold", "30"))
+        stamina_thresh = str(data.get("stamina_threshold", legacy_thresh))
+        army_thresh = str(data.get("army_threshold", legacy_thresh))
+
         return cls(
             mode=int(data.get("mode", 1)),
             radius=str(data.get("radius", "5")),
@@ -416,7 +452,9 @@ class BinhManProfile:
             interval=str(data.get("interval", "15")),
             camp_id=str(data.get("camp_id", "")),
             parent_city_id=str(data.get("parent_city_id", "")),
-            threshold=str(data.get("threshold", "30")),
+            threshold=legacy_thresh if "threshold" in data else army_thresh,
+            stamina_threshold=stamina_thresh,
+            army_threshold=army_thresh,
             mantypes=mantypes,
             target_types=t_types,
             generals=gens,
@@ -446,7 +484,7 @@ class LogisticsProfile:
     explore_use_whip: bool = False
     explore_use_coin: bool = False
     explore_turns: str = "1"
-    # ADR-0043 + Chuyển quân giới 2 chế độ (Chợ / Quân đội)
+    # ADR-0042 + Chuyển quân giới 2 chế độ (Chợ / Quân đội)
     transfer_mode: str = "market"  # "market" | "army"
     transfer_orders: list[dict] = field(default_factory=list)  # {from_city_id,to_city_id,army_id,amount}
     transfer_interval: str = "60"
@@ -504,8 +542,6 @@ class LogisticsProfile:
             army_wid = int(data.get("army_transfer_weapon_id", 406) or 406)
         except (TypeError, ValueError):
             army_wid = 406
-        if army_wid <= 0:
-            army_wid = 406
         try:
             t_gid = int(data.get("tribute_building_gid", 1))
         except (TypeError, ValueError):
@@ -558,8 +594,21 @@ class NotificationProfile:
     telegram_alert_captcha: bool = True
     telegram_alert_disconnect: bool = True
     telegram_alert_general_visit: bool = True
+    attack_alert_enabled: bool = True
+    attack_alert_pvp_only: bool = False
+    attack_check_interval_minutes: int = 5
+    equipment_shortage_alert_enabled: bool = True
+    boss_alert_enabled: bool = True
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+
+    @staticmethod
+    def _parse_attack_interval(val: Any) -> int:
+        try:
+            iv = int(str(val).strip())
+        except (ValueError, TypeError):
+            return 5
+        return max(1, min(60, iv))
 
     def __init__(
         self,
@@ -576,6 +625,11 @@ class NotificationProfile:
         telegram_alert_captcha: Optional[bool] = None,
         telegram_alert_disconnect: Optional[bool] = None,
         telegram_alert_general_visit: Optional[bool] = None,
+        attack_alert_enabled: Optional[bool] = None,
+        attack_alert_pvp_only: Optional[bool] = None,
+        attack_check_interval_minutes: Optional[int] = None,
+        equipment_shortage_alert_enabled: Optional[bool] = None,
+        boss_alert_enabled: Optional[bool] = None,
         **kwargs,
     ):
         d_val = notify_desktop_toast if notify_desktop_toast is not None else desktop_enabled
@@ -595,6 +649,15 @@ class NotificationProfile:
         self.telegram_alert_general_visit = (
             True if telegram_alert_general_visit is None else bool(telegram_alert_general_visit)
         )
+        self.attack_alert_enabled = True if attack_alert_enabled is None else bool(attack_alert_enabled)
+        self.attack_alert_pvp_only = False if attack_alert_pvp_only is None else bool(attack_alert_pvp_only)
+        self.attack_check_interval_minutes = (
+            5 if attack_check_interval_minutes is None else self._parse_attack_interval(attack_check_interval_minutes)
+        )
+        self.equipment_shortage_alert_enabled = (
+            True if equipment_shortage_alert_enabled is None else bool(equipment_shortage_alert_enabled)
+        )
+        self.boss_alert_enabled = True if boss_alert_enabled is None else bool(boss_alert_enabled)
 
         self.telegram_bot_token = str(kwargs.get("telegram_bot_token", telegram_bot_token)).strip()
         self.telegram_chat_id = str(kwargs.get("telegram_chat_id", telegram_chat_id)).strip()
@@ -635,21 +698,21 @@ class NotificationProfile:
     def from_dict(cls, data: dict) -> "NotificationProfile":
         if not isinstance(data, dict):
             return cls()
-        d_val = data.get("notify_desktop_toast")
+        d_val = data.get("desktop_enabled")
         if d_val is None:
-            d_val = data.get("desktop_enabled", True)
+            d_val = data.get("notify_desktop_toast", True)
 
-        s_val = data.get("notify_sound")
+        s_val = data.get("sound_enabled")
         if s_val is None:
-            s_val = data.get("sound_enabled", True)
+            s_val = data.get("notify_sound", True)
 
-        w_val = data.get("notify_web")
+        w_val = data.get("web_enabled")
         if w_val is None:
-            w_val = data.get("web_enabled", True)
+            w_val = data.get("notify_web", True)
 
-        t_val = data.get("notify_telegram")
+        t_val = data.get("telegram_enabled")
         if t_val is None:
-            t_val = data.get("telegram_enabled", False)
+            t_val = data.get("notify_telegram", False)
 
         return cls(
             desktop_enabled=bool(d_val),
@@ -659,6 +722,13 @@ class NotificationProfile:
             telegram_alert_captcha=bool(data.get("telegram_alert_captcha", True)),
             telegram_alert_disconnect=bool(data.get("telegram_alert_disconnect", True)),
             telegram_alert_general_visit=bool(data.get("telegram_alert_general_visit", True)),
+            attack_alert_enabled=bool(data.get("attack_alert_enabled", True)),
+            attack_alert_pvp_only=bool(data.get("attack_alert_pvp_only", False)),
+            attack_check_interval_minutes=cls._parse_attack_interval(
+                data.get("attack_check_interval_minutes", 5)
+            ),
+            equipment_shortage_alert_enabled=bool(data.get("equipment_shortage_alert_enabled", True)),
+            boss_alert_enabled=bool(data.get("boss_alert_enabled", True)),
             telegram_bot_token=str(data.get("telegram_bot_token", "")).strip(),
             telegram_chat_id=str(data.get("telegram_chat_id", "")).strip(),
         )
@@ -672,6 +742,11 @@ class NotificationProfile:
             "telegram_alert_captcha": self.telegram_alert_captcha,
             "telegram_alert_disconnect": self.telegram_alert_disconnect,
             "telegram_alert_general_visit": self.telegram_alert_general_visit,
+            "attack_alert_enabled": self.attack_alert_enabled,
+            "attack_alert_pvp_only": self.attack_alert_pvp_only,
+            "attack_check_interval_minutes": self.attack_check_interval_minutes,
+            "equipment_shortage_alert_enabled": self.equipment_shortage_alert_enabled,
+            "boss_alert_enabled": self.boss_alert_enabled,
             "notify_desktop_toast": self.desktop_enabled,
             "notify_sound": self.sound_enabled,
             "notify_web": self.web_enabled,
@@ -776,6 +851,68 @@ class CraftProfile:
 
 
 @dataclass
+class ArmyUpgradeItemConfig:
+    city_id: int = 0
+    weapon_id: int = 450
+    batch_mode: str = "max_8h"
+    amount: str = "1000"
+    reserve: str = "0"
+    enabled: bool = True
+
+    def __post_init__(self):
+        self.city_id = int(self.city_id or 0)
+        self.weapon_id = int(self.weapon_id or 450)
+        self.batch_mode = "fixed" if str(self.batch_mode or "").strip() == "fixed" else "max_8h"
+        self.amount = str(self.amount if self.amount not in (None, "") else "1000")
+        self.reserve = str(self.reserve if self.reserve not in (None, "") else "0")
+        self.enabled = bool(self.enabled)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ArmyUpgradeItemConfig":
+        if not isinstance(data, dict):
+            return cls()
+        try:
+            cid = int(data.get("city_id", 0) or 0)
+        except (TypeError, ValueError):
+            cid = 0
+        try:
+            wid = int(data.get("weapon_id", 450) or 450)
+        except (TypeError, ValueError):
+            wid = 450
+        raw_mode = str(data.get("batch_mode", "max_8h") or "max_8h").strip()
+        mode = "fixed" if raw_mode == "fixed" else "max_8h"
+        amt = data.get("amount", "1000")
+        res = data.get("reserve", "0")
+        return cls(
+            city_id=cid,
+            weapon_id=wid,
+            batch_mode=mode,
+            amount=str(amt if amt not in (None, "") else "1000"),
+            reserve=str(res if res not in (None, "") else "0"),
+            enabled=bool(data.get("enabled", True)),
+        )
+
+
+@dataclass
+class ArmyUpgradeProfile:
+    items: list[ArmyUpgradeItemConfig] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ArmyUpgradeProfile":
+        if not isinstance(data, dict):
+            return cls()
+        items: list[ArmyUpgradeItemConfig] = []
+        raw_items = data.get("items")
+        if isinstance(raw_items, list):
+            for entry in raw_items:
+                if isinstance(entry, dict):
+                    cfg = ArmyUpgradeItemConfig.from_dict(entry)
+                    if cfg.city_id > 0:
+                        items.append(cfg)
+        return cls(items=items)
+
+
+@dataclass
 class NienThuProfile:
     city_id: int = 0
     generals: list[int] = field(default_factory=list)
@@ -860,6 +997,75 @@ class TrainingProfile:
 
 
 @dataclass
+class CityCivilLevelingConfig:
+    city_id: int = 0
+    name: str = ""
+    mayor_enabled: bool = False
+    advisor_enabled: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict, fallback_city_id: Optional[int] = None) -> "CityCivilLevelingConfig":
+        if not isinstance(data, dict):
+            return cls(city_id=int(fallback_city_id or 0))
+        parsed_cid = _parse_int_id(data.get("city_id"))
+        if parsed_cid is None or parsed_cid <= 0:
+            parsed_cid = fallback_city_id if (fallback_city_id is not None and fallback_city_id > 0) else 0
+        return cls(
+            city_id=int(parsed_cid),
+            name=str(data.get("name", "") or ""),
+            mayor_enabled=bool(data.get("mayor_enabled", False)),
+            advisor_enabled=bool(data.get("advisor_enabled", False)),
+        )
+
+
+@dataclass
+class CivilLevelingProfile:
+    target_level: str = "100"
+    interval: str = "10"  # Chu kỳ kiểm tra (phút)
+    cities: dict[str, CityCivilLevelingConfig] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "CivilLevelingProfile":
+        if not isinstance(data, dict):
+            return cls()
+        raw_tl = data.get("target_level", "100")
+        tl_str = str(raw_tl).strip() if raw_tl not in (None, "") else "100"
+        raw_iv = data.get("interval", "10")
+        iv_str = str(raw_iv).strip() if raw_iv not in (None, "") else "10"
+        cities_map: dict[str, CityCivilLevelingConfig] = {}
+        raw_cities = data.get("cities")
+        if isinstance(raw_cities, dict):
+            for cid_str, cinfo in raw_cities.items():
+                parsed_key = _parse_int_id(cid_str)
+                if parsed_key is None or parsed_key <= 0:
+                    continue
+                cfg = CityCivilLevelingConfig.from_dict(cinfo if isinstance(cinfo, dict) else {}, fallback_city_id=parsed_key)
+                if cfg.city_id <= 0:
+                    cfg.city_id = parsed_key
+                cities_map[str(parsed_key)] = cfg
+        return cls(
+            target_level=tl_str,
+            interval=iv_str,
+            cities=cities_map,
+        )
+
+
+@dataclass
+class EquipProfile:
+    vo_stat_priority: str = EQUIP_VO_PRIORITY_DEFAULT
+    van_stat_priority: str = EQUIP_VAN_PRIORITY_DEFAULT
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "EquipProfile":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            vo_stat_priority=normalize_equip_priority(data.get("vo_stat_priority"), "vo"),
+            van_stat_priority=normalize_equip_priority(data.get("van_stat_priority"), "van"),
+        )
+
+
+@dataclass
 class BaseSyncResult:
     """Kết quả Đồng Bộ Danh Sách Căn Cứ vào Hồ Sơ Cấu Hình."""
 
@@ -932,15 +1138,18 @@ class Profile:
     research: ResearchProfile = field(default_factory=ResearchProfile)
     resource: ResourceProfile = field(default_factory=ResourceProfile)
     thao_phat: ThaoPhatProfile = field(default_factory=ThaoPhatProfile)
-    goi_dan: GoiDanProfile = field(default_factory=GoiDanProfile)
+    goi_man: GoiManProfile = field(default_factory=GoiManProfile)
     binh_man: BinhManProfile = field(default_factory=BinhManProfile)
     logistics: LogisticsProfile = field(default_factory=LogisticsProfile)
     ditrai: DiTraiProfile = field(default_factory=DiTraiProfile)
     combat: CombatProfile = field(default_factory=CombatProfile)
     crafting: CraftProfile = field(default_factory=CraftProfile)
+    army_upgrade: ArmyUpgradeProfile = field(default_factory=ArmyUpgradeProfile)
     notifications: NotificationProfile = field(default_factory=NotificationProfile)
     nien_thu: NienThuProfile = field(default_factory=NienThuProfile)
     training: TrainingProfile = field(default_factory=TrainingProfile)
+    civil_leveling: CivilLevelingProfile = field(default_factory=CivilLevelingProfile)
+    equip: EquipProfile = field(default_factory=EquipProfile)
 
     def sync_with_bases(
         self,
@@ -948,7 +1157,7 @@ class Profile:
         *,
         add_missing_building_cities: bool = True,
     ) -> BaseSyncResult:
-        """Đồng bộ toàn bộ Hồ Sơ theo danh sách Căn Cứ thực tế từ máy chủ (ADR-0042).
+        """Đồng bộ toàn bộ Hồ Sơ theo danh sách Căn Cứ thực tế từ máy chủ (ADR-0040).
 
         Chỉ thanh lọc khi `bases` hợp lệ và khác rỗng; tuyệt đối không xóa dữ liệu khi
         danh sách máy chủ rỗng do lỗi mạng hoặc phiên hết hạn.
@@ -1072,11 +1281,38 @@ class Profile:
             self.crafting.cities = new_craft_cities
             res.changed = True
 
+        # 4a. ArmyUpgrade.items (chỉ Thành)
+        if self.army_upgrade.items:
+            kept_au: list[ArmyUpgradeItemConfig] = []
+            for au_item in self.army_upgrade.items:
+                if au_item.city_id in valid_city_ids:
+                    kept_au.append(au_item)
+                else:
+                    if au_item.city_id != 0:
+                        removed_set.add(au_item.city_id)
+                    res.changed = True
+            self.army_upgrade.items = kept_au
+
+        # 4b. CivilLeveling.cities (chỉ Thành)
+        new_cl_cities, cl_removed, cl_changed = _prune_id_dict(self.civil_leveling.cities, valid_city_ids)
+        removed_set.update(cl_removed)
+        if cl_changed:
+            res.changed = True
+        for cid_str, ccfg in new_cl_cities.items():
+            cid = int(cid_str)
+            cname = base_name_map.get(cid, "")
+            if cname and ccfg.name != cname:
+                ccfg.name = cname
+                if cid not in res.renamed_ids:
+                    res.renamed_ids.append(cid)
+                res.changed = True
+        self.civil_leveling.cities = new_cl_cities
+
         # 5. Các trường tham chiếu đơn theo Thành (roster.cities)
         for attr_name, section in (
             ("research.city_id", self.research),
             ("thao_phat.city_id", self.thao_phat),
-            ("goi_dan.city_id", self.goi_dan),
+            ("goi_man.city_id", self.goi_man),
         ):
             cur_val = section.city_id
             if cur_val is not None and cur_val not in valid_city_ids:
@@ -1112,6 +1348,18 @@ class Profile:
                 k: asdict(v) if not isinstance(v, dict) else v
                 for k, v in self.crafting.cities.items()
             }
+        # Chuyển items của army_upgrade thành list dict thuần
+        if "army_upgrade" in data and "items" in data["army_upgrade"]:
+            data["army_upgrade"]["items"] = [
+                asdict(v) if not isinstance(v, dict) else dict(v)
+                for v in self.army_upgrade.items
+            ]
+        # Chuyển cities của civil_leveling thành dict thuần
+        if "civil_leveling" in data and "cities" in data["civil_leveling"]:
+            data["civil_leveling"]["cities"] = {
+                k: asdict(v) if not isinstance(v, dict) else v
+                for k, v in self.civil_leveling.cities.items()
+            }
         if "notifications" in data and hasattr(self.notifications, "to_dict"):
             data["notifications"] = self.notifications.to_dict()
         return data
@@ -1134,21 +1382,30 @@ class Profile:
 
         craft_raw = data.get("crafting") or data.get("weapon_crafting") or {}
 
+        goi_man_raw = data.get("goi_man")
+        if not isinstance(goi_man_raw, dict) or (
+            not goi_man_raw and isinstance(data.get("goi_dan"), dict) and data["goi_dan"]
+        ):
+            goi_man_raw = data.get("goi_dan", {})
+
         return cls(
             version=int(data.get("version", 1)),
             building=BuildingProfile.from_dict(bld_raw),
             research=ResearchProfile.from_dict(res_raw),
             resource=ResourceProfile.from_dict(data.get("resource", {})),
             thao_phat=ThaoPhatProfile.from_dict(data.get("thao_phat", {})),
-            goi_dan=GoiDanProfile.from_dict(data.get("goi_man") or data.get("goi_dan", {})),
+            goi_man=GoiManProfile.from_dict(goi_man_raw),
             binh_man=BinhManProfile.from_dict(data.get("binh_man", {})),
             logistics=LogisticsProfile.from_dict(data.get("logistics", {})),
             ditrai=DiTraiProfile.from_dict(data.get("ditrai", {})),
             combat=CombatProfile.from_dict(data.get("combat", {})),
             crafting=CraftProfile.from_dict(craft_raw),
+            army_upgrade=ArmyUpgradeProfile.from_dict(data.get("army_upgrade", {})),
             notifications=NotificationProfile.from_dict(data.get("notifications", {})),
             nien_thu=NienThuProfile.from_dict(data.get("nien_thu", {})),
             training=TrainingProfile.from_dict(data.get("training", {})),
+            civil_leveling=CivilLevelingProfile.from_dict(data.get("civil_leveling", {})),
+            equip=EquipProfile.from_dict(data.get("equip", {})),
         )
 
 

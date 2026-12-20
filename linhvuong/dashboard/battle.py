@@ -2,7 +2,7 @@
 
 import threading
 import tkinter as tk
-from tkinter import messagebox as _default_messagebox, ttk
+from tkinter import messagebox, ttk
 from typing import Optional
 
 from ..battle import (
@@ -15,6 +15,7 @@ from ..battle import (
     CombatConfig,
     parse_attack_action_combo,
 )
+from ..gui import set_app_icon
 from ..notifications import NotificationConfig, dispatch_boss_alert as _default_dispatch_boss_alert
 from .shared import (
     BG,
@@ -79,93 +80,148 @@ class BattleMixin:
 
     def _open_notification_settings_dialog(self):
         """Mở cửa sổ cài đặt Thông Báo Đa Kênh & Tự Động Bắt Sống BOSS (Coin) (ADR-0036)."""
-        if hasattr(self, "_notify_win") and self._notify_win and self._notify_win.winfo_exists():
-            self._notify_win.lift()
-            self._notify_win.focus_force()
+        existing = getattr(self, "_notify_win", None)
+        if existing and getattr(existing, "winfo_exists", lambda: False)():
+            existing.lift()
+            existing.focus_force()
             return
 
         win = tk.Toplevel(self)
-        win.title("🔔 Cài Đặt Thông Báo & Bắt Sống BOSS (Coin)")
-        win.geometry("520x510")
+        win.title("🔔 Cài Đặt Thông Báo & Bắt Sống BOSS")
+        win.geometry("490x675")
         win.configure(bg=BG)
         win.resizable(False, False)
+        set_app_icon(win)
         self._notify_win = win
 
-        # Khởi tạo biến từ self.notification_config và combat vars
         v_toast = tk.BooleanVar(value=self.notification_config.notify_desktop_toast)
         v_sound = tk.BooleanVar(value=self.notification_config.notify_sound)
         v_tele = tk.BooleanVar(value=self.notification_config.notify_telegram)
-        v_tele_visit = tk.BooleanVar(value=self.notification_config.telegram_alert_general_visit)
+        v_tele_visit = tk.BooleanVar(
+            value=getattr(self.notification_config, "telegram_alert_general_visit", True)
+        )
         v_token = tk.StringVar(value=self.notification_config.telegram_bot_token)
         v_chat_id = tk.StringVar(value=self.notification_config.telegram_chat_id)
+        v_atk_en = tk.BooleanVar(value=getattr(self.notification_config, "attack_alert_enabled", True))
+        v_atk_pvp = tk.BooleanVar(value=getattr(self.notification_config, "attack_alert_pvp_only", False))
+        v_atk_int = tk.StringVar(value=str(getattr(self.notification_config, "attack_check_interval_minutes", 5)))
+        v_equip_en = tk.BooleanVar(
+            value=getattr(self.notification_config, "equipment_shortage_alert_enabled", True)
+        )
+        v_boss_en = tk.BooleanVar(
+            value=getattr(self.notification_config, "boss_alert_enabled", True)
+        )
+        v_capture = tk.BooleanVar(
+            value=bool(self.bt_auto_capture_boss_var.get()) if hasattr(self, "bt_auto_capture_boss_var") else False
+        )
+        v_morale = tk.StringVar(
+            value=self.bt_capture_morale_var.get() if hasattr(self, "bt_capture_morale_var") else "60"
+        )
 
-        v_capture = tk.BooleanVar(value=self.bt_auto_capture_boss_var.get() if hasattr(self, "bt_auto_capture_boss_var") else False)
-        v_morale = tk.StringVar(value=self.bt_capture_morale_var.get() if hasattr(self, "bt_capture_morale_var") else "60")
-
-        # Tiêu đề
-        top_frame = tk.Frame(win, bg=BG)
-        top_frame.pack(fill="x", padx=16, pady=(12, 6))
-        tk.Label(
-            top_frame,
+        f_notif = ttk.LabelFrame(
+            win,
             text="🔔 Cấu Hình Thông Báo & Bắt Sống BOSS",
-            bg=BG,
-            fg=FG,
-            font=("Segoe UI", 12, "bold"),
-        ).pack(anchor="w")
+            style="Card.TLabelframe",
+        )
+        f_notif.pack(fill="x", padx=16, pady=(12, 8))
+
         tk.Label(
-            top_frame,
-            text="Cảnh báo tức thời khi phát hiện BOSS & Tự động bắt sống bằng Coin",
-            bg=BG,
+            f_notif,
+            text="Kênh nhận thông báo đa kênh (BOSS, quân tấn công, hết quân giới):",
+            bg=CARD,
             fg=MUTED,
-            font=("Segoe UI", 8),
-        ).pack(anchor="w")
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=8, pady=(6, 4))
 
-        # Khung 1: Các kênh thông báo
-        f_channels = ttk.LabelFrame(win, text="Kênh Thông Báo Cảnh Báo", style="Card.TLabelframe")
-        f_channels.pack(fill="x", padx=16, pady=6)
-
-        c1 = tk.Frame(f_channels, bg=CARD)
-        c1.pack(fill="x", padx=8, pady=4)
+        c1 = tk.Frame(f_notif, bg=CARD)
+        c1.pack(fill="x", padx=8, pady=2)
         ttk.Checkbutton(c1, text="🖥️ Thông báo Windows Native Desktop Toast", variable=v_toast, style="TCheckbutton").pack(anchor="w")
 
-        c2 = tk.Frame(f_channels, bg=CARD)
-        c2.pack(fill="x", padx=8, pady=4)
+        c2 = tk.Frame(f_notif, bg=CARD)
+        c2.pack(fill="x", padx=8, pady=2)
         ttk.Checkbutton(c2, text="🔊 Chuông cảnh báo hệ thống (System Beep/Sound)", variable=v_sound, style="TCheckbutton").pack(anchor="w")
 
-        c3 = tk.Frame(f_channels, bg=CARD)
-        c3.pack(fill="x", padx=8, pady=4)
+        c3 = tk.Frame(f_notif, bg=CARD)
+        c3.pack(fill="x", padx=8, pady=2)
         ttk.Checkbutton(c3, text="✈️ Gửi tin nhắn qua Telegram Bot", variable=v_tele, style="TCheckbutton").pack(anchor="w")
 
-        c4 = tk.Frame(f_channels, bg=CARD)
-        c4.pack(fill="x", padx=24, pady=2)
+        c3v = tk.Frame(f_notif, bg=CARD)
+        c3v.pack(fill="x", padx=20, pady=1)
         ttk.Checkbutton(
-            c4,
-            text="🌟 Báo Danh tướng viếng thăm qua Telegram",
+            c3v,
+            text="Báo Danh tướng viếng thăm qua Telegram",
             variable=v_tele_visit,
             style="TCheckbutton",
         ).pack(anchor="w")
 
-        f_tele = tk.Frame(f_channels, bg=CARD)
-        f_tele.pack(fill="x", padx=8, pady=(2, 8))
+        f_tele = tk.Frame(f_notif, bg=CARD)
+        f_tele.pack(fill="x", padx=20, pady=(4, 8))
 
         r_tok = tk.Frame(f_tele, bg=CARD)
         r_tok.pack(fill="x", pady=2)
-        tk.Label(r_tok, text="Bot Token:", bg=CARD, fg=FG, font=("Segoe UI", 9), width=12, anchor="w").pack(side="left")
+        tk.Label(r_tok, text="Bot Token:", bg=CARD, fg=FG, width=10, anchor="w", font=("Segoe UI", 9)).pack(side="left")
         e_token = ttk.Entry(r_tok, textvariable=v_token, width=38, show="*")
         e_token.pack(side="left", fill="x", expand=True)
 
         r_cid = tk.Frame(f_tele, bg=CARD)
         r_cid.pack(fill="x", pady=2)
-        tk.Label(r_cid, text="Chat ID:", bg=CARD, fg=FG, font=("Segoe UI", 9), width=12, anchor="w").pack(side="left")
+        tk.Label(r_cid, text="Chat ID:", bg=CARD, fg=FG, width=10, anchor="w", font=("Segoe UI", 9)).pack(side="left")
         e_cid = ttk.Entry(r_cid, textvariable=v_chat_id, width=38)
         e_cid.pack(side="left", fill="x", expand=True)
 
-        # Khung 2: Tự Động Bắt Sống BOSS
-        f_boss = ttk.LabelFrame(win, text="Tự Động Bắt Sống BOSS Bằng Coin", style="Card.TLabelframe")
-        f_boss.pack(fill="x", padx=16, pady=6)
+        f_atk = ttk.LabelFrame(win, text="🚨 Cảnh Báo Quân Tấn Công", style="Card.TLabelframe")
+        f_atk.pack(fill="x", padx=16, pady=(4, 8))
+
+        a1 = tk.Frame(f_atk, bg=CARD)
+        a1.pack(fill="x", padx=8, pady=2)
+        ttk.Checkbutton(
+            a1,
+            text="Cảnh báo khi có quân tấn công Thành / Doanh trại",
+            variable=v_atk_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
+        a2 = tk.Frame(f_atk, bg=CARD)
+        a2.pack(fill="x", padx=20, pady=2)
+        ttk.Checkbutton(
+            a2,
+            text="Chỉ báo người chơi PvP (bỏ qua NPC/Man)",
+            variable=v_atk_pvp,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
+        a3 = tk.Frame(f_atk, bg=CARD)
+        a3.pack(fill="x", padx=20, pady=(2, 6))
+        tk.Label(a3, text="Chu kỳ kiểm tra (phút):", bg=CARD, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(0, 6))
+        ttk.Entry(a3, textvariable=v_atk_int, width=6).pack(side="left", padx=(0, 6))
+        tk.Label(a3, text="(Mặc định 5 phút, tối thiểu 1)", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
+
+        f_equip = ttk.LabelFrame(win, text="🛡️ Cảnh Báo Biên Chế", style="Card.TLabelframe")
+        f_equip.pack(fill="x", padx=16, pady=(4, 8))
+
+        eq1 = tk.Frame(f_equip, bg=CARD)
+        eq1.pack(fill="x", padx=8, pady=4)
+        ttk.Checkbutton(
+            eq1,
+            text="Cảnh báo khi hết quân giới lúc biên chế",
+            variable=v_equip_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
+        f_boss = ttk.LabelFrame(win, text="👑 Cảnh Báo & Tự Động Bắt Sống BOSS", style="Card.TLabelframe")
+        f_boss.pack(fill="x", padx=16, pady=(4, 8))
+
+        b0 = tk.Frame(f_boss, bg=CARD)
+        b0.pack(fill="x", padx=8, pady=(4, 2))
+        ttk.Checkbutton(
+            b0,
+            text="🐉 Cảnh báo khi phát hiện BOSS trên chiến trường",
+            variable=v_boss_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
 
         b1 = tk.Frame(f_boss, bg=CARD)
-        b1.pack(fill="x", padx=8, pady=4)
+        b1.pack(fill="x", padx=8, pady=(2, 4))
         ttk.Checkbutton(
             b1,
             text="Tự động bắt sống BOSS bằng Coin khi chỉ còn BOSS",
@@ -179,16 +235,14 @@ class BattleMixin:
         ttk.Entry(b2, textvariable=v_morale, width=6).pack(side="left", padx=(0, 4))
         tk.Label(b2, text="điểm (Mặc định 60)", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
 
-        # Nhãn hiển thị trạng thái test
         status_lbl = tk.Label(win, text="", bg=BG, fg="#4da3ff", font=("Segoe UI", 9))
         status_lbl.pack(fill="x", padx=16, pady=(2, 2))
 
-        # Khung nút thao tác
         btn_frame = tk.Frame(win, bg=BG)
         btn_frame.pack(fill="x", padx=16, pady=(8, 12))
 
         def on_test():
-            dispatch_boss_alert_fn = resolve_dashboard_symbol("dispatch_boss_alert", _default_dispatch_boss_alert)
+            dispatch_fn = resolve_dashboard_symbol("dispatch_boss_alert", _default_dispatch_boss_alert)
             status_lbl.config(text="Đang gửi thử nghiệm thông báo...", fg="#ff9f43")
             test_cfg = NotificationConfig(
                 notify_desktop_toast=v_toast.get(),
@@ -201,7 +255,7 @@ class BattleMixin:
             if not server_id and hasattr(self, "gateway") and hasattr(self.gateway, "server_id"):
                 server_id = getattr(self.gateway, "server_id", 0)
 
-            dispatch_boss_alert_fn(
+            dispatch_fn(
                 boss_name="[Thử Nghiệm] Tào Tháo",
                 position=11,
                 site="Chiến trường",
@@ -218,6 +272,13 @@ class BattleMixin:
             self.notification_config.telegram_alert_general_visit = bool(v_tele_visit.get())
             self.notification_config.telegram_bot_token = v_token.get().strip()
             self.notification_config.telegram_chat_id = v_chat_id.get().strip()
+            self.notification_config.attack_alert_enabled = bool(v_atk_en.get())
+            self.notification_config.attack_alert_pvp_only = bool(v_atk_pvp.get())
+            self.notification_config.attack_check_interval_minutes = NotificationConfig._parse_attack_interval(
+                v_atk_int.get()
+            )
+            self.notification_config.equipment_shortage_alert_enabled = bool(v_equip_en.get())
+            self.notification_config.boss_alert_enabled = bool(v_boss_en.get())
 
             if hasattr(self, "bt_auto_capture_boss_var"):
                 self.bt_auto_capture_boss_var.set(bool(v_capture.get()))
@@ -225,24 +286,24 @@ class BattleMixin:
             if hasattr(self, "bt_capture_morale_var"):
                 self.bt_capture_morale_var.set(m_val if m_val.isdigit() else "60")
 
+            self._auto_save_dirty = True
+            self._flush_auto_save()
+            self._attack_next_check_at = 0.0
+            if hasattr(self, "_attack_wakeup_event") and self._attack_wakeup_event:
+                self._attack_wakeup_event.set()
+
             if hasattr(self, "_append_bt_log"):
                 self._append_bt_log("🔔 Đã lưu cài đặt Thông báo và Tự động bắt sống BOSS bằng Coin.")
-            if hasattr(self, "_schedule_auto_save"):
-                self._schedule_auto_save()
             win.destroy()
 
         ttk.Button(btn_frame, text="🧪 Thử Nghiệm Thông Báo", style="Action.TButton", command=on_test).pack(side="left")
         ttk.Button(btn_frame, text="💾 Lưu Cấu Hình", style="Success.TButton", command=on_save).pack(side="right")
         ttk.Button(btn_frame, text="Đóng", command=win.destroy).pack(side="right", padx=(0, 6))
 
-    # =========================================================================
-    # TAB 6: CHIẾN TRƯỜNG & MƯU LƯỢC
-    # =========================================================================
     def _build_battle_tab(self, parent):
         top_ctrl = tk.Frame(parent, bg=BG)
         top_ctrl.pack(fill="x", pady=6)
 
-        # Hàng 1: Mã Chiến Trường, Nút Nạp, Nút Bắt đầu/Dừng Theo dõi tự động, Hiệp đấu, Đếm ngược
         row1 = tk.Frame(top_ctrl, bg=BG)
         row1.pack(fill="x", pady=(0, 4))
 
@@ -261,7 +322,6 @@ class BattleMixin:
         self.bt_countdown_var = tk.StringVar(value="Đếm ngược: -s")
         tk.Label(row1, textvariable=self.bt_countdown_var, bg=BG, fg="#ff9f43", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 10))
 
-        # Khung cấu hình tác chiến
         cfg_frame = ttk.LabelFrame(top_ctrl, text="Thiết lập Tác chiến & Mưu lược", style="Card.TLabelframe")
         cfg_frame.pack(fill="x", pady=4, padx=2)
 
@@ -332,14 +392,12 @@ class BattleMixin:
             command=self._open_notification_settings_dialog,
         ).pack(side="left", padx=(0, 6))
 
-        # Thân giao diện: 2 Bảng (Trái: Phe Ta, Phải: Phe Địch)
         body = tk.Frame(parent, bg=BG)
         body.pack(fill="both", expand=True, pady=4)
         body.columnconfigure((0, 1), weight=1, uniform="bt")
         body.rowconfigure(0, weight=3)
         body.rowconfigure(1, weight=2)
 
-        # Trái: Bảng Quân Ta
         f_left = ttk.LabelFrame(body, text="🛡️ Phe Ta (Quân đội & Tướng lĩnh)", style="Card.TLabelframe")
         f_left.grid(row=0, column=0, sticky="nsew", padx=(0, 4), pady=(0, 4))
 
@@ -372,7 +430,6 @@ class BattleMixin:
         self.bt_our_tree.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
         our_scroll.pack(side="right", fill="y", padx=(0, 4), pady=4)
 
-        # Phải: Bảng Quân Địch
         f_right = ttk.LabelFrame(body, text="🎯 Phe Địch", style="Card.TLabelframe")
         f_right.grid(row=0, column=1, sticky="nsew", padx=(4, 0), pady=(0, 4))
 
@@ -404,11 +461,9 @@ class BattleMixin:
         self.bt_enemy_tree.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
         en_scroll.pack(side="right", fill="y", padx=(0, 4), pady=4)
 
-        # Khung nhật ký chiến trường & Hàng nút thao tác nhanh
         f_bottom = ttk.LabelFrame(body, text="Nhật ký chiến trường & Thao tác thủ công", style="Card.TLabelframe")
         f_bottom.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(4, 0))
 
-        # Hàng thao tác thủ công nhanh
         manual_bar = tk.Frame(f_bottom, bg=CARD)
         manual_bar.pack(fill="x", padx=6, pady=(4, 2))
 
@@ -435,7 +490,6 @@ class BattleMixin:
         ttk.Button(manual_bar, text="🛡️ Phòng ngự toàn quân", style="Action.TButton", command=self._bt_manual_defend_all).pack(side="left", padx=(0, 8))
         ttk.Button(manual_bar, text="🗑️ Xóa log", style="Action.TButton", command=self._bt_clear_log).pack(side="right", padx=4)
 
-        # Log Text box
         log_frame = tk.Frame(f_bottom, bg=BG)
         log_frame.pack(fill="both", expand=True, padx=6, pady=(2, 6))
 
@@ -481,7 +535,6 @@ class BattleMixin:
         self.bt_bout_var.set(f"Hiệp: {state.bout}")
         self.bt_countdown_var.set(f"Đếm ngược: {state.bout_left}s")
 
-        # Cập nhật bảng quân ta
         self.bt_our_tree.delete(*self.bt_our_tree.get_children())
         for t in state.our_troops:
             fname = FORMATION_NAMES.get(t.formation_id, f"Trận {t.formation_id}")
@@ -493,7 +546,6 @@ class BattleMixin:
                 values=(t.position, f"{t.soldiers}/{t.initial_soldiers}", t.morale, fname, status_str, act_name, target_str)
             )
 
-        # Cập nhật bảng quân địch
         self.bt_enemy_tree.delete(*self.bt_enemy_tree.get_children())
         for e in state.enemy_troops:
             fname = FORMATION_NAMES.get(e.formation_id, f"Trận {e.formation_id}")
@@ -577,10 +629,10 @@ class BattleMixin:
             self.after(0, lambda: self.bt_start_btn.configure(text="▶️ Theo Dõi & Tác Chiến", style="Success.TButton"))
 
     def _bt_manual_change_formation(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         sel = self.bt_our_tree.selection()
         if not sel:
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn một tướng ta từ bảng danh sách bên trái để đổi trận hình!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn một tướng ta từ bảng danh sách bên trái để đổi trận hình!")
             return
         pos_id = int(sel[0])
         fid_str = self.bt_manual_formation_combo.get()
@@ -603,10 +655,10 @@ class BattleMixin:
             self._append_bt_log(f"❌ Đổi trận hình thất bại cho tướng [{target_troop.general_name}]")
 
     def _bt_manual_cast_stratagem(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         sel = self.bt_our_tree.selection()
         if not sel:
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn một tướng ta từ bảng danh sách bên trái để thi triển mưu kế!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn một tướng ta từ bảng danh sách bên trái để thi triển mưu kế!")
             return
         pos_id = int(sel[0])
         s_str = self.bt_manual_stratagem_combo.get()

@@ -1,19 +1,19 @@
-"""Phân hệ Sự kiện Niên Thú trên giao diện Dashboard."""
+"""Tab Sự Kiện Niên Thú trên giao diện Dashboard."""
 
 import time
 import tkinter as tk
-from tkinter import messagebox as _default_messagebox, ttk
+from tkinter import messagebox, ttk
 
 from ..scan import Scanner
 from ..tasks.base import TaskContext
 from ..tasks.nien_thu import NienThuTask
 from ..tasks.thao_phat import TargetArmy
 from ..world_chat import NienThuAnnouncement, STATE_VI_NAMES
-from .shared import ACCENT, BG, CARD, FG, resolve_dashboard_symbol
+from .shared import ACCENT, BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
 
 
 class NienThuMixin:
-    """Quản lý giao diện, cấu hình hồ sơ và tác vụ Sự kiện Niên Thú."""
+    """Xây dựng giao diện, hồ sơ và điều khiển sự kiện Niên Thú."""
 
     def _build_nien_thu_tab(self, parent):
         top_ctrl = tk.Frame(parent, bg=BG)
@@ -70,17 +70,17 @@ class NienThuMixin:
         row3.pack(fill="x", pady=(2, 0))
 
         self.nt_speedup_march_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Tốc hành quân đi (速行军)", variable=self.nt_speedup_march_var).pack(
+        ttk.Checkbutton(row3, text="Tốc Hành Quân đi", variable=self.nt_speedup_march_var).pack(
             side="left", padx=(0, 12)
         )
 
         self.nt_speedup_return_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Tốc hành quân về (速行军)", variable=self.nt_speedup_return_var).pack(
+        ttk.Checkbutton(row3, text="Tốc Hành Quân về", variable=self.nt_speedup_return_var).pack(
             side="left", padx=(0, 12)
         )
 
         self.nt_stop_jade_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text="Dừng khi có 玉兔呈祥", variable=self.nt_stop_jade_var).pack(
+        ttk.Checkbutton(row3, text="Dừng khi có Ngọc Thỏ Trình Tường", variable=self.nt_stop_jade_var).pack(
             side="left", padx=(0, 12)
         )
 
@@ -172,11 +172,7 @@ class NienThuMixin:
         for g in self.roster.generals_of(base.id):
             if g.role != "vo":
                 continue
-            army = self.roster.army_of(g.id)
-            inf = army.infantry if army else 0
-            cav = army.cavalry if army else 0
-            arc = army.archers if army else 0
-            total = army.total if army else 0
+            inf, cav, arc, total = format_army_cells(self.roster, g.id, base.id)
             sym = "☑" if (apply_pending and g.id in pending_gens) else "☐"
             self.nt_gen_tree.insert(
                 "",
@@ -276,7 +272,7 @@ class NienThuMixin:
                     self.nt_gen_tree.item(iid, values=vals)
 
     def _toggle_nien_thu(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         if self.engine.is_running("nien_thu"):
             self.engine.stop("nien_thu")
             self.nt_start_btn.configure(text="▶️ Bắt đầu Niên Thú", style="Success.TButton")
@@ -287,7 +283,7 @@ class NienThuMixin:
         bases = self.roster.bases if (self.roster and self.roster.bases) else []
         sel_idx = self.nt_city_combo.current() if hasattr(self, "nt_city_combo") else -1
         if sel_idx < 0 or sel_idx >= len(bases):
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn Thành/Trại xuất quân!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn Thành/Trại xuất quân!")
             return
         city_id = bases[sel_idx].id
         sel_gens = [
@@ -296,7 +292,7 @@ class NienThuMixin:
             if self.nt_gen_tree.item(iid, "values")[0] == "☑"
         ]
         if not sel_gens:
-            msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 võ tướng!")
+            mb.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 võ tướng!")
             return
 
         def _parse_int(var: tk.StringVar, default: int) -> int:

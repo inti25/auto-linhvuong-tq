@@ -11,7 +11,7 @@ Nếu thực hiện cân bằng bằng cách rút quân thừa về kho qua `OPT
 ## Quyết định
 
 1. **Giao thức điều động trực tiếp (`OPT.ashx?id=39`)**:
-   - Thêm `ArmyProvisioner.transfer_troops_between_generals()` gọi `POST /GateWay/OPT.ashx?id=39` với các tham số đã xác minh trên cả Thành (`tid > 0`, `barracks.js`) và Doanh trại (`tid < 0`, `barracks1.js`): `lFromGeneralID`, `lToGeneralID`, `infantry`, `cavalry`, `bowman`, `mangonel` (`"0"`), `tid`, `_`. Trên máy chủ Server 58, `adapter.js` ánh xạ trực tiếp (`_p_marketPassthrough`) endpoint `/GateWay/OPT.ashx?id=39` với cùng định dạng tham số cho cả Thành và Doanh trại.
+   - Thêm `ArmyProvisioner.transfer_troops_between_generals()` gọi `POST /GateWay/OPT.ashx?id=39` với các tham số đã xác minh trên cả Thành (`tid > 0`, `barracks.js`) và Doanh trại (`tid < 0`, `barracks1.js`): `lFromGeneralID`, `lToGeneralID`, `infantry`, `cavalry`, `bowman`, `mangonel` (`"0"`), `tid`, `_`.
    - Tuyệt đối không dùng `OPT.ashx?id=6` với `lAmount < 0` để rút quân về kho khi thực hiện **San Đều Quân**.
    - Bắt buộc kiểm tra mã Captcha (`ret == 110` hoặc `ret == 73`) và ném `CaptchaRequired` tương tự các tác vụ khác.
 
@@ -37,10 +37,10 @@ Nếu thực hiện cân bằng bằng cách rút quân thừa về kho qua `OPT
      `Trị thương (OPT.ashx?id=31)` → **San Đều Quân (`OPT.ashx?id=39`)** → `Biên Chế Quân Tự Động (OPT.ashx?id=6 / id=41)` → `Luyện Sĩ Khí (OPT.ashx?id=47)`.
    - Kết quả quân số cập nhật trong bộ nhớ (`current_armies`) từ `balance_troops()` phải được truyền thẳng sang `adjust_troops()`, tính toán nhu cầu tân binh, hồi quân Thành mẹ và kiểm tra **Ngưỡng An Toàn** để tránh dùng dữ liệu roster cũ gây chiêu mộ/biên chế dư thừa.
    - Khi có ít nhất một lượt chuyển quân xảy ra (`troops_balanced == True`), `MoraleTrainer` bắt buộc làm mới sĩ khí từ máy chủ (`refresh_from_server=True`).
-   - Cổng `needs_army_prep` trong `BinhMan.run_once()` và `GoiDan.run_once()` bao gồm cả `even_troops`, đảm bảo San Đều Quân vẫn hoạt động ngay cả khi **Định Mức Biên Chế** đặt `0 / 0 / 0` hoặc tắt tự động bổ sung lính.
+   - Cổng `needs_army_prep` trong `BinhMan.run_once()` và `GoiMan.run_once()` bao gồm cả `even_troops`, đảm bảo San Đều Quân vẫn hoạt động ngay cả khi **Định Mức Biên Chế** đặt `0 / 0 / 0` hoặc tắt tự động bổ sung lính.
 
 5. **Lưu trữ & đồng bộ Desktop / Web Dashboard (ADR-0042)**:
-   - Thêm tùy chọn `even_troops: bool = False` (mặc định tắt) vào `GoiDanProfile`, `BaseBinhManConfig` (cấu hình riêng từng Căn Cứ), và `BinhManProfile`.
+   - Thêm tùy chọn `even_troops: bool = False` (mặc định tắt) vào `GoiManProfile`, `BaseBinhManConfig` (cấu hình riêng từng Căn Cứ), và `BinhManProfile`.
    - Áp dụng đồng nhất trong cả vòng lặp tự động (`run_once()` / `recover_*`) lẫn nút thao tác thủ công `⚔️ Biên chế ngay` và `⚔️ Biên chế TẤT CẢ căn cứ` trên Desktop Tkinter và Web Dashboard.
 
 ## Hệ quả

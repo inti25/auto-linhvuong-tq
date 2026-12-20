@@ -1,4 +1,4 @@
-"""Quản lý phiên Tài Khoản Gọi Hộ (Helper Caller Account) cho chế độ Gọi Man (ADR-0049)."""
+"""Quản lý phiên Tài Khoản Gọi Hộ (Helper Caller Account) cho chế độ Gọi Man (ADR-0047)."""
 
 from typing import Any, Callable, Optional
 

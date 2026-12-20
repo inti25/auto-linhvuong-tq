@@ -72,7 +72,7 @@ def test_parse_armament_extracts_slots_and_formation():
     assert snap.mangonel == 0
     assert snap.battle_array == 3
     assert snap.ratio_pk == 20
-    assert snap.label(SCOPE_INFANTRY) == "n353"
+    assert snap.label(SCOPE_INFANTRY) == "Thiên mệnh thần giáp"
     assert parse_armament({"ret": 20}) is None
 
 

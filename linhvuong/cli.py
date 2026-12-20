@@ -1,7 +1,7 @@
 """CLI: linhvuong <task> --config config.json
 
 Hỗ trợ đầy đủ các phân hệ tự động hóa:
-- Chiến đấu & Thao phạt: thao-phat, binh-man, goi-dan
+- Chiến đấu & Thao phạt: thao-phat, binh-man, goi-man
 - Xây dựng & Đại học: build (xay-dung), research (dai-hoc)
 - Hậu cần & Điều phối: logistics (hau-can)
 
@@ -28,7 +28,7 @@ from .scan import Scanner
 from .tasks.base import CaptchaRequired, TaskContext
 from .tasks.binh_man import BinhMan
 from .tasks.building import BuildingPlan, BuildingTask
-from .tasks.goi_dan import GoiDan
+from .tasks.goi_man import GoiMan
 from .tasks.logistics import ArmyTransferOrder, LogisticsTask
 from .tasks.research import ResearchTask, TechPlan
 from .tasks.thao_phat import ThaoPhat
@@ -70,38 +70,17 @@ def load_build_task(
         if target_cid_str and target_cid_str in b_prof.cities:
             cdata = b_prof.cities[target_cid_str]
             for p in cdata.plans:
-                plans.append(
-                    BuildingPlan(
-                        pid=int(p["pid"]),
-                        gid=int(p["gid"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
-                    )
-                )
+                plans.append(BuildingPlan.from_dict(p))
         elif b_prof.cities:
             for cid_str, cdata in b_prof.cities.items():
                 if cdata.enabled and cdata.plans:
                     city_id = int(cid_str)
                     for p in cdata.plans:
-                        plans.append(
-                            BuildingPlan(
-                                pid=int(p["pid"]),
-                                gid=int(p["gid"]),
-                                target_level=int(p["target_level"]),
-                                name=p.get("name", ""),
-                            )
-                        )
+                        plans.append(BuildingPlan.from_dict(p))
                     break
         elif b_prof.plans:
             for p in b_prof.plans:
-                plans.append(
-                    BuildingPlan(
-                        pid=int(p["pid"]),
-                        gid=int(p["gid"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
-                    )
-                )
+                plans.append(BuildingPlan.from_dict(p))
 
     if not plans:
         if not plan_path:
@@ -118,26 +97,12 @@ def load_build_task(
             if target_cid_str and target_cid_str in cities:
                 cdata = cities[target_cid_str]
                 for p in cdata.get("plans", []):
-                    plans.append(
-                        BuildingPlan(
-                            pid=int(p["pid"]),
-                            gid=int(p["gid"]),
-                            target_level=int(p["target_level"]),
-                            name=p.get("name", ""),
-                        )
-                    )
+                    plans.append(BuildingPlan.from_dict(p))
             elif cities:
                 first_cid, cdata = next(iter(cities.items()))
                 city_id = int(first_cid)
                 for p in cdata.get("plans", []):
-                    plans.append(
-                        BuildingPlan(
-                            pid=int(p["pid"]),
-                            gid=int(p["gid"]),
-                            target_level=int(p["target_level"]),
-                            name=p.get("name", ""),
-                        )
-                    )
+                    plans.append(BuildingPlan.from_dict(p))
 
     return BuildingTask(
         gateway=gateway,
@@ -256,8 +221,8 @@ def build_task(
     )
     skip = cfg.get("skip_capital_radius", 0)
 
-    if name in ("goi-dan", "goi-man"):
-        return GoiDan(
+    if name in ("goi-man", "goi-dan"):
+        return GoiMan(
             ctx,
             skip_capital_radius=skip,
             mode=cfg.get("mode"),
@@ -266,6 +231,7 @@ def build_task(
             city_id=cfg.get("city_id", 0),
             auto_recover=cfg.get("auto_recover", False),
             refill_amount=cfg.get("refill_amount", 500),
+            scan_full_map=bool(cfg.get("scan_full_map", False)),
             **common,
         )
 
@@ -277,6 +243,8 @@ def build_task(
             mode=cfg.get("mode"),
             city_id=cfg.get("city_id"),
             return_threshold=cfg.get("return_threshold", 0),
+            stamina_threshold=cfg.get("stamina_threshold"),
+            army_threshold=cfg.get("army_threshold"),
             skip_capital_radius=skip,
             parent_city_id=cfg.get("parent_city_id") or cfg.get("base_city_id"),
             camp_id=cfg.get("camp_id"),
@@ -304,8 +272,8 @@ def main(argv=None) -> int:
     ap.add_argument(
         "task",
         choices=[
-            "goi-dan",
             "goi-man",
+            "goi-dan",
             "binh-man",
             "thao-phat",
             "build",

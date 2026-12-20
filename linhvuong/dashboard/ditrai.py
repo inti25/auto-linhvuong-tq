@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from tkinter import messagebox as _default_messagebox
+from tkinter import messagebox
 
 from ..locks import TargetLocks
 from ..roster import City
@@ -41,29 +41,29 @@ class DiTraiMixin:
             self.dt_origin_lbl.configure(text=f"Vị trí: ({camp.pos_x}, {camp.pos_y})")
 
     def _start_ditrai(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        mb = resolve_dashboard_symbol("messagebox", messagebox)
         if self._ditrai_runner and self._ditrai_runner.is_alive():
-            msgbox.showinfo("Thông báo", "Tiến trình Di Trại đang chạy!")
+            mb.showinfo("Thông báo", "Tiến trình Di Trại đang chạy!")
             return
 
         camps = self.roster.camps if self.roster.camps else self.roster.bases
         sel_idx = self.dt_camp_combo.current()
         if sel_idx < 0 or sel_idx >= len(camps):
-            msgbox.showwarning("Cảnh báo", "Vui lòng chọn Doanh trại cần di chuyển!")
+            mb.showwarning("Cảnh báo", "Vui lòng chọn Doanh trại cần di chuyển!")
             return
         camp = camps[sel_idx]
 
         dest_x_str = self.dt_dest_x_var.get().strip()
         dest_y_str = self.dt_dest_y_var.get().strip()
         if not dest_x_str or not dest_y_str:
-            msgbox.showwarning("Cảnh báo", "Vui lòng nhập đầy đủ tọa độ đích X và Y!")
+            mb.showwarning("Cảnh báo", "Vui lòng nhập đầy đủ tọa độ đích X và Y!")
             return
 
         try:
             dest_x = int(dest_x_str)
             dest_y = int(dest_y_str)
         except ValueError:
-            msgbox.showerror("Lỗi", "Tọa độ đích X và Y phải là số nguyên hợp lệ!")
+            mb.showerror("Lỗi", "Tọa độ đích X và Y phải là số nguyên hợp lệ!")
             return
 
         self._ditrai_stop_event.clear()
@@ -148,7 +148,7 @@ class DiTraiMixin:
         if hasattr(self, "dt_camp_combo") and camps_items:
             cur_idx = self.dt_camp_combo.current()
             self.dt_camp_combo["values"] = camps_items
-            if cur_idx >= 0 and cur_idx < len(camps_items):
+            if 0 <= cur_idx < len(camps_items):
                 self.dt_camp_combo.current(cur_idx)
                 self._on_dt_camp_selected()
         if hasattr(self, "bm_city_combo"):
@@ -157,6 +157,6 @@ class DiTraiMixin:
             if items:
                 bm_idx = self.bm_city_combo.current()
                 self.bm_city_combo["values"] = items
-                if bm_idx >= 0 and bm_idx < len(items):
+                if 0 <= bm_idx < len(items):
                     self.bm_city_combo.current(bm_idx)
                     self._on_bm_city_selected()

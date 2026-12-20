@@ -5,7 +5,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import messagebox as _default_messagebox, ttk
-from typing import Optional
+from typing import Callable, Optional
 
 from ..gui import set_app_icon
 from ..tasks.base import CaptchaRequired
@@ -68,18 +68,6 @@ class TrainingDialogMixin:
         self._training_next_check_at = 0.0
         self._refresh_training_countdown_widgets()
         self._refresh_training_dialog_all()
-
-    def _on_training_roster_updated(self) -> None:
-        self._refresh_training_dialog_all()
-
-    def _cancel_training_countdown_timer(self) -> None:
-        old_id = getattr(self, "_training_countdown_after_id", None)
-        if old_id is not None:
-            try:
-                self.after_cancel(old_id)
-            except Exception:
-                pass
-            self._training_countdown_after_id = None
 
     def _on_aux_training_toggled(self) -> None:
         self._training_next_check_at = 0.0
@@ -176,7 +164,13 @@ class TrainingDialogMixin:
                 pass
 
     def _schedule_training_countdown_tick(self) -> None:
-        self._cancel_training_countdown_timer()
+        old_id = getattr(self, "_training_countdown_after_id", None)
+        if old_id is not None:
+            try:
+                self.after_cancel(old_id)
+            except Exception:
+                pass
+            self._training_countdown_after_id = None
         if getattr(self, "_destroyed", False):
             return
         self._refresh_training_countdown_widgets()
@@ -193,7 +187,7 @@ class TrainingDialogMixin:
             except (RuntimeError, tk.TclError):
                 pass
 
-    def _fetch_training_status_async(self, run_if_enabled: bool = False) -> None:
+    def _fetch_training_status_async(self) -> None:
         if not self.gateway:
             return
         cid = resolve_training_city_id(getattr(self, "roster", None), getattr(self, "_current_bld_city_id", None))
@@ -227,8 +221,6 @@ class TrainingDialogMixin:
                     self.trn_status_var.set(msg)
                 self._schedule_training_countdown_tick()
                 self._refresh_training_dialog_all()
-                if run_if_enabled and getattr(self, "aux_training_var", None) and self.aux_training_var.get():
-                    self._check_and_run_training(async_check=True)
 
             try:
                 self.after(0, _apply_ui)
@@ -365,6 +357,7 @@ class TrainingDialogMixin:
 
         win.protocol("WM_DELETE_WINDOW", _on_close)
 
+        # Thanh trên cùng
         top_bar = tk.Frame(win, bg=BG)
         top_bar.pack(fill="x", padx=12, pady=(10, 6))
 
@@ -383,6 +376,7 @@ class TrainingDialogMixin:
         ttk.Button(top_bar, text="🎓 Đào tạo ngay", style="Success.TButton", command=self._on_trn_run_now).pack(side="right", padx=(4, 0))
         ttk.Button(top_bar, text="🔄 Tải trạng thái", style="Action.TButton", command=self._fetch_training_status_async).pack(side="right", padx=4)
 
+        # Thanh chọn phân hệ: Điểm Tướng Đài (Võ) / Tụ Hiền Lâu (Văn)
         hall_bar = tk.Frame(win, bg=BG)
         hall_bar.pack(fill="x", padx=12, pady=(0, 6))
         self.trn_hall_var = tk.StringVar(value="vo")
@@ -411,6 +405,7 @@ class TrainingDialogMixin:
             font=("Segoe UI", 10, "bold"),
         ).pack(side="left")
 
+        # 5 ô đào tạo
         slots_frame = ttk.LabelFrame(win, text="Trạng thái 5 ô đào tạo (Hồi 24h)", style="Card.TLabelframe")
         slots_frame.pack(fill="x", padx=12, pady=(0, 6))
         slots_row = tk.Frame(slots_frame, bg=CARD)
@@ -425,6 +420,7 @@ class TrainingDialogMixin:
             self._trn_slot_vars[pos] = var
             tk.Label(cell, textvariable=var, bg=BG, fg=FG, font=("Segoe UI", 9), justify="center").pack(pady=(2, 0))
 
+        # Danh sách thứ tự ưu tiên đã chọn
         prio_frame = ttk.LabelFrame(win, text="Thứ tự ưu tiên đã chọn (Ô trống lấy từ trên xuống; tự chuyển tiếp nếu max cấp/bận)", style="Card.TLabelframe")
         prio_frame.pack(fill="x", padx=12, pady=(0, 6))
         prio_inner = tk.Frame(prio_frame, bg=CARD)
@@ -441,6 +437,7 @@ class TrainingDialogMixin:
         ttk.Button(prio_btns, text="↓ Xuống", width=8, style="Action.TButton", command=lambda: self._trn_move_priority(1)).pack(pady=1)
         ttk.Button(prio_btns, text="✕ Xóa", width=8, style="Danger.TButton", command=self._trn_remove_priority).pack(pady=1)
 
+        # Bộ lọc & bảng chọn tướng
         filter_bar = tk.Frame(win, bg=BG)
         filter_bar.pack(fill="x", padx=12, pady=(0, 4))
         tk.Label(filter_bar, text="Thành / Trại:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
@@ -643,7 +640,7 @@ class TrainingDialogMixin:
 
         for g, bname in rows:
             chk = "☑" if g.id in sel_set else "☐"
-            role_txt = "Thái thú" if g.is_mayor else ROLE_TEXT.get(g.role, g.role)
+            role_txt = "Thái thú" if g.is_mayor else ("Quân sư" if g.is_advisor else ROLE_TEXT.get(g.role, g.role))
             st_txt = "🎓 Đang đào tạo" if g.id in active_ids else g.status_text
             self.trn_tree.insert(
                 "", "end", iid=str(g.id), text=g.name, values=(chk, bname, g.level, role_txt, st_txt)

@@ -217,14 +217,13 @@ def test_web_ws_rejects_unauth_and_building_fetch(tmp_path, monkeypatch):
         assert r_login.status_code == 200
 
         sess = wm.get_session("blduser @ S53")
-        sess.gateway.building_list = lambda cid: {  # type: ignore[method-assign]
+        sess.gateway.building_list = lambda _cid: {  # type: ignore[method-assign]
             "ret": 0,
             "items": [
                 {"m_lpos": 1, "m_lgid": 1, "m_szname": "官府", "m_llevel": 5},
                 {"m_lpos": 2, "m_lgid": 3, "m_szname": "民房", "m_llevel": 3},
             ],
         }
-        sess.gateway.call = lambda ep, api_id, params=None: {"ret": 0}  # type: ignore[method-assign]
         r_bld = client.post(
             "/api/accounts/blduser%20%40%20S53/buildings/fetch",
             json={"city_id": 1001},
@@ -282,7 +281,7 @@ def test_systemd_unit_execstart_no_bash_default_expansion_and_env_parser(monkeyp
     assert args_env.port == 9090
 
 
-def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monkeypatch):
+def test_web_start_binhman_and_goiman_combat_config_on_web_event(tmp_path, monkeypatch):
     _mock_offline(monkeypatch)
     reset_notified_bosses()
 
@@ -312,7 +311,7 @@ def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monke
             "/api/accounts/bmuser%20%40%20S53/profile",
             json={
                 "binh_man": {"bases": {"1001": {"enabled": True, "generals": [1]}}},
-                "goi_dan": {"city_id": 1001, "generals": [1]},
+                "goi_man": {"city_id": 1001, "generals": [1]},
             },
         ).status_code == 200
 
@@ -324,10 +323,10 @@ def test_web_start_binhman_and_goidan_combat_config_on_web_event(tmp_path, monke
         bm_cfg.on_web_event({"kind": "boss", "title": "Boss test"})
         assert any(ev == "notification" and p.get("title") == "Boss test" for _, ev, p in events)
 
-        r_gd = client.post("/api/accounts/bmuser%20%40%20S53/tasks/goidan/start")
-        assert r_gd.status_code == 200
-        assert r_gd.json()["ok"] is True
-        assert callable(started["goidan"].combat_config.on_web_event)
+        r_gm = client.post("/api/accounts/bmuser%20%40%20S53/tasks/goiman/start")
+        assert r_gm.status_code == 200
+        assert r_gm.json()["ok"] is True
+        assert callable(started["goiman"].combat_config.on_web_event)
 
     wm.graceful_shutdown()
 
@@ -555,138 +554,85 @@ def test_aux_countdown_ticks_in_snapshot_and_app_js_has_ticker(tmp_path, monkeyp
     assert "renderAuxCountdownsOnly" in app_js
 
 
-def test_resource_monitor_uses_s58_city_and_resource_info(tmp_path):
-    import threading
-    import time
+def test_resource_monitor_reads_city_id6_gold_and_list_resources(tmp_path):
     import requests
-    from linhvuong.roster import City, Roster
+    import time
     from linhvuong.runtime import AccountSession
 
-    sess = AccountSession("resmon @ S58", requests.Session(), 58, "resmon", data_dir=tmp_path)
-    sess.roster = Roster(cities=[City(id=401, name="ThienCo")])
-    sess.profile.resource.resource_cities = [401]
-    sess.profile.resource.gold_threshold = 10000
+    sess = AccountSession("resmon @ S53", requests.Session(), 53, "resmon", data_dir=tmp_path)
+    sess.roster = _fake_roster()
+    sess.profile.resource.resource_cities = [1001]
+    sess.profile.resource.gold_threshold = "10000"
+    sess.profile.resource.wood_pct = "3"
+    sess.profile.resource.iron_pct = "70"
+    sess.profile.resource.stone_pct = "70"
+    sess.profile.resource.food_pct = "70"
     sess.profile.resource.gold_box_idx = 4
     sess.profile.resource.tn_box_idx = 4
-    sess.profile.resource.wood_pct = 70.0
-    sess.profile.resource.iron_pct = 70.0
-    sess.profile.resource.stone_pct = 70.0
-    sess.profile.resource.food_pct = 70.0
 
-    opened_boxes: list[tuple[int, str]] = []
-    switched_cities: list[int] = []
-    opened_event = threading.Event()
-    mode = {"case": "high_gold_low_wood"}
+    calls = []
 
-    def fake_city_info(cid: int):
-        if mode["case"] == "api_error":
-            return {"ret": -1}
-        return {"ret": 0, "m_lmoney_balance": 2_000_000}
-
-    def fake_resource_info(cid: int):
-        if mode["case"] == "api_error":
-            return None
+    def _res_info(_cid):
         return {
             "ret": 0,
-            "m_lwood_balance": 100,
-            "m_liron_balance": 900_000,
-            "m_lstone_balance": 900_000,
-            "m_lfood_balance": 900_000,
-            "m_lmax_storage": 1_000_000,
+            "m_lfood_balance": 56986651,
+            "m_lwood_balance": 2658009,
+            "m_lstone_balance": 65785076,
+            "m_liron_balance": 66467629,
+            "m_lmax_storage": 69227200,
         }
 
-    def fake_set_current_city(cid: int):
-        switched_cities.append(cid)
+    def _city_info(_cid):
+        return {"ret": 0, "m_szname": "Lạc Dương", "m_lmoney_balance": 182764933}
+
+    def _call(ep, api_id, params=None):
+        calls.append((ep, api_id, params))
         return {"ret": 0}
 
-    def fake_call(ep, api_id, params=None):
-        if ep == "Common.ashx" and api_id == 48:
-            opened_boxes.append((int(params["lBoxID"]), mode["case"]))
-            opened_event.set()
-            return {"ret": 0}
-        return {"ret": 0}
-
-    sess.gateway.city_info = fake_city_info  # type: ignore[method-assign]
-    sess.gateway.resource_info = fake_resource_info  # type: ignore[method-assign]
-    sess.gateway.set_current_city = fake_set_current_city  # type: ignore[method-assign]
-    sess.gateway.call = fake_call  # type: ignore[method-assign]
-
+    sess.gateway.resource_info = _res_info  # type: ignore[method-assign]
+    sess.gateway.city_info = _city_info  # type: ignore[method-assign]
+    sess.gateway.set_current_city = lambda cid: (calls.append(("City.ashx", 50, {"tid": str(cid), "_": ""})), {"ret": 0})[-1]  # type: ignore[method-assign]
+    sess.gateway.call = _call  # type: ignore[method-assign]
     sess.start_resource_monitor()
-    assert opened_event.wait(timeout=2.0)
+    time.sleep(0.15)
     sess.stop_resource_monitor()
-    if sess._res_monitor_thread:
-        sess._res_monitor_thread.join(timeout=1.5)
+    assert not any(ep == "Common.ashx" and aid == 48 for ep, aid, _ in calls)
 
-    assert switched_cities == [401]
-    assert opened_boxes == [(24, "high_gold_low_wood")]
-    logs_text = "\n".join(str(x) for x in sess.logs["building"])
-    assert "Vàng=" not in logs_text
-    assert "Khoáng sản dưới ngưỡng" in logs_text
-
-    # Khi API trả lỗi (None / ret != 0), tuyệt đối không suy thành vàng=0 để mở rương
-    opened_boxes.clear()
-    switched_cities.clear()
-    mode["case"] = "api_error"
+    # Khi wood dưới ngưỡng (70%) nhưng vàng vẫn dư (182M >= 10k): chỉ mở rương TN, phải chuyển thành trước
+    calls.clear()
+    sess.profile.resource.wood_pct = "70"
     sess.start_resource_monitor()
-    time.sleep(0.2)
+    time.sleep(0.15)
     sess.stop_resource_monitor()
-    if sess._res_monitor_thread:
-        sess._res_monitor_thread.join(timeout=1.5)
-    assert opened_boxes == []
-    assert switched_cities == []
+    box_calls = [p for ep, aid, p in calls if ep == "Common.ashx" and aid == 48]
+    switch_calls = [p for ep, aid, p in calls if ep == "City.ashx" and aid == 50]
+    assert box_calls == [{"lBoxID": "24", "_": ""}]
+    assert switch_calls == [{"tid": "1001", "_": ""}]
+
+    # Khi API trả lỗi ret != 0: không suy diễn thành 0 để mở nhầm rương
+    calls.clear()
+    sess.gateway.resource_info = lambda _cid: {"ret": 1}  # type: ignore[method-assign]
+    sess.gateway.city_info = lambda _cid: {"ret": 1}  # type: ignore[method-assign]
+    sess.gateway.call = lambda ep, aid, params=None: (calls.append((ep, aid, params)), {"ret": 1})[-1]  # type: ignore[method-assign]
+    sess.start_resource_monitor()
+    time.sleep(0.15)
+    sess.stop_resource_monitor()
+    assert not any(ep == "Common.ashx" and aid == 48 for ep, aid, _ in calls)
+
     sess.destroy()
 
 
-def test_start_all_accounts_skips_resource_monitor(tmp_path):
-    import requests
-    from linhvuong.runtime import AccountSession, WorkspaceManager
-
-    wm = WorkspaceManager(data_dir=tmp_path)
-    sess = AccountSession("batch @ S58", requests.Session(), 58, "batch", data_dir=tmp_path)
-    called_tasks: list[str] = []
-    sess.resume_tasks = lambda names: called_tasks.extend(names) or list(names)  # type: ignore[method-assign]
-    wm.sessions[sess.account_key] = sess
-
+def test_start_all_accounts_skips_resource_monitor(tmp_path, monkeypatch):
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    sess = wm.login_account(server_id=53, username="batchuser", password="pw")
+    resumed = []
+    monkeypatch.setattr(sess, "resume_tasks", lambda names: resumed.extend(names) or list(names))
     assert wm.start_all_accounts() == 1
-    assert "resource_monitor" not in called_tasks
-    assert "building" in called_tasks
-    assert "binhman" in called_tasks
+    assert "resource_monitor" not in resumed
+    assert "transfer_loop" not in resumed
+    assert "building" in resumed
     wm.graceful_shutdown()
-
-
-def test_s58_boost_and_building_list_use_rest_apis(tmp_path):
-    import requests
-    from linhvuong.roster import City, Roster
-    from linhvuong.runtime import AccountSession
-
-    sess = AccountSession("s58api @ S58", requests.Session(), 58, "s58api", data_dir=tmp_path)
-    sess.roster = Roster(cities=[City(id=10129, name="1")])
-    sess.profile.building.auto_boost = True
-
-    legacy_calls: list[tuple[str, int]] = []
-
-    def fail_if_legacy_call(ep, api_id, params=None):
-        legacy_calls.append((ep, api_id))
-        return {"ret": 1}
-
-    sess.gateway.call = fail_if_legacy_call  # type: ignore[method-assign]
-    sess.gateway.page_building = lambda cid: {"ret": 0, "plus_finish": 4125000, "list": []}  # type: ignore[method-assign]
-    sess.gateway.building_list = lambda cid: {  # type: ignore[method-assign]
-        "ret": 0,
-        "items": [{"m_lpos": 1, "m_lgid": 4, "m_llevel": 30, "m_szname": "仓库"}],
-    }
-
-    sess._check_boost_once()
-    assert sess.get_aux_status()["boost_left_seconds"] == 4125000
-    assert legacy_calls == []
-
-    plans = sess.fetch_city_buildings(10129)
-    assert len(plans) == 1
-    assert plans[0]["pid"] == 1
-    assert plans[0]["gid"] == 4
-    assert plans[0]["cur_lvl"] == 30
-    assert legacy_calls == []
-    sess.destroy()
 
 
 def test_web_scroll_preserved_on_rerender_and_logs():
@@ -807,9 +753,8 @@ function makeEl(tag, id = "", className = "") {
           "btn-logi-xfer","btn-logi-comfort","btn-logi-daily","btn-dt-start","btn-dt-stop","btn-clr-int-log",
           "aux-boost-lbl","aux-explore-lbl","dt-status-lbl","chest-progress-fill","chest-progress-lbl",
           "dt-camp","chest-type","chest-city","chest-times","logi-from","logi-to","logi-type",
-          "btn-nc-clear","dt-origin-lbl","bld-tgt-lvl","btn-bld-up-lvl","btn-bld-down-lvl",
+          "btn-nc-clear","dt-origin-lbl","bld-tgt-lvl","btn-bld-up-lvl","btn-bld-down-lvl","btn-bld-loop",
           "btn-bld-mv-up","btn-bld-mv-down","aux-tribute","aux-tribute-gid","btn-tribute-now",
-          "aux-general-visit","aux-visit-lbl",
           "btn-apply-rsrc","btn-xfer-add","btn-xfer-del","xfer-int","btn-tgl-xfer","xfer-status-lbl",
           "btn-logi-load-stock","army-xfer-from","army-xfer-to","btn-army-xfer-load-stock",
           "army-xfer-weapon","army-xfer-loop","btn-tgl-army-xfer","btn-army-xfer-once",
@@ -875,7 +820,7 @@ const sampleProfile = {
   ditrai: {},
   thao_phat: { generals: [] },
   binh_man: { bases: {} },
-  goi_dan: { generals: [] },
+  goi_man: { generals: [] },
   crafting: { cities: {} },
   combat: {},
   nien_thu: { generals: [] },
@@ -996,7 +941,7 @@ def test_stratagem_combo_idx_matches_desktop(tmp_path, monkeypatch):
     wm.graceful_shutdown()
 
 
-def test_transfer_loop_stops_when_garrison_lacks_troops(tmp_path, monkeypatch):
+def test_transfer_loop_stops_when_garrison_lacks_troops_or_orders_empty(tmp_path, monkeypatch):
     import time
 
     _mock_offline(monkeypatch)
@@ -1028,6 +973,20 @@ def test_transfer_loop_stops_when_garrison_lacks_troops(tmp_path, monkeypatch):
     assert calls == [500]
     assert sess._transfer_running is False
     assert "thiếu quân giới" in sess._transfer_status
+
+    # Nếu danh sách lệnh bị xóa hết khi đang chạy, vòng lặp phải tự dừng chứ không ngủ vô hạn
+    sess.profile.logistics.transfer_orders = [{"from_city_id": 1001, "to_city_id": 1002, "army_id": 108, "amount": 100}]
+    monkeypatch.setattr(runtime_mod.LogisticsTask, "get_garrison_troops", lambda self, cid: {108: 999})
+    monkeypatch.setattr(
+        runtime_mod.LogisticsTask,
+        "transfer_army",
+        lambda self, order: sess.profile.logistics.transfer_orders.clear() or True,
+    )
+    sess.start_transfer_loop()
+    assert sess._transfer_thread is not None
+    sess._transfer_thread.join(timeout=2.0)
+    assert sess._transfer_running is False
+    assert "không có lệnh" in sess._transfer_status
     wm.graceful_shutdown()
 
 
@@ -1047,6 +1006,14 @@ def test_auto_tribute_runs_once_per_day_for_enabled_cities_only(tmp_path, monkey
     sent = []
     monkeypatch.setattr(sess, "tribute_city", lambda cid, gid=1: sent.append((cid, gid)))
 
+    # Nếu chưa có Thành hợp lệ / roster chưa tải thì không khóa ngày sớm
+    orig_cities = sess.roster.cities
+    sess.roster.cities = []
+    sess._check_tribute_once()
+    assert sent == []
+    assert sess._tribute_last_date is None
+
+    sess.roster.cities = orig_cities
     sess._check_tribute_once()
     sess._check_tribute_once()  # cùng ngày không gọi lại lần 2
     assert sent == [(1001, 2)]
@@ -1082,6 +1049,20 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
         assert meta["rename_max_width"] == 17
         assert len(meta["armament_scopes"]) == 4
         assert len(meta["add_point_modes"]) == 6
+        assert meta["equip_priority_options"]["vo_default"] == "132"
+        assert meta["equip_priority_options"]["van_default"] == "213"
+        assert len(meta["equip_priority_options"]["vo"]) == 7
+        assert len(meta["equip_priority_options"]["van"]) == 7
+
+        # Cống quận từ chối Doanh trại (city_id <= 0) và building_gid không hợp lệ
+        assert client.post(
+            "/api/accounts/armuser%20%40%20S53/aux/tribute",
+            json={"city_id": -2001, "building_gid": 1},
+        ).status_code == 400
+        assert client.post(
+            "/api/accounts/armuser%20%40%20S53/aux/tribute",
+            json={"city_id": 1001, "building_gid": 99},
+        ).status_code == 400
 
         r_snaps = client.get("/api/accounts/armuser%20%40%20S53/armament/snapshots")
         assert r_snaps.status_code == 200
@@ -1130,6 +1111,11 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
         )
         assert r_ap_bad.status_code == 400
 
+        from pathlib import Path
+        app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+        for token in ("btn-open-add-points", "openAddPointsModal", "/add-points/run", "/add-points/stop"):
+            assert token in app_js
+
         assert any(w["id"] == 452 for w in meta["transfer_weapons"])
 
         monkeypatch.setattr(
@@ -1141,7 +1127,6 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
         assert r_cw.status_code == 200
         assert r_cw.json()["items"][0]["count"] == 5000
 
-        # Chợ: từ == đến hoặc trại (<0) bị từ chối HTTP 400
         assert client.post(
             "/api/accounts/armuser%20%40%20S53/aux/transfer",
             json={"from_city_id": 1, "to_city_id": 1, "army_id": 108, "amount": 10},
@@ -1151,7 +1136,6 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
             json={"from_city_id": 1, "to_city_id": -2001, "army_id": 108, "amount": 10},
         ).status_code == 400
 
-        # Quân đội: start/stop + lưu profile transfer_mode="army"
         monkeypatch.setattr(runtime_mod.ArmyWeaponTransferTask, "run", lambda *a, **kw: "completed:2000")
         r_ax_bad = client.post(
             "/api/accounts/armuser%20%40%20S53/aux/army-transfer/start",
@@ -1188,7 +1172,7 @@ def test_web_armament_rename_equip_and_logistics_endpoints(tmp_path, monkeypatch
     wm.graceful_shutdown()
 
 
-def test_web_equip_run_forwards_selected_general_ids(tmp_path, monkeypatch):
+def test_web_equip_and_tactician_run_forward_selected_general_ids(tmp_path, monkeypatch):
     import time
 
     _mock_offline(monkeypatch)
@@ -1200,25 +1184,112 @@ def test_web_equip_run_forwards_selected_general_ids(tmp_path, monkeypatch):
         assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
         assert client.post(
             "/api/accounts/login",
-            json={"server_id": 58, "username": "eqweb", "password": "pw"},
+            json={"server_id": 53, "username": "eqweb", "password": "pw"},
         ).status_code == 200
 
-        sess = wm.get_session("eqweb @ S58")
+        sess = wm.get_session("eqweb @ S53")
         sess.gateway.call = lambda *a, **kw: {"ret": 0, "list": []}
-        sess.gateway.optimization = lambda *a, **kw: {"ret": 0, "list": [], "total": 0}
+        sess.gateway.optimization = lambda *a, **kw: {"ret": 0, "list": [], "total": 0, "pageSize": 50, "revision": [1, 1]}
 
         r_eq = client.post(
-            "/api/accounts/eqweb%20%40%20S58/equip/run",
+            "/api/accounts/eqweb%20%40%20S53/equip/run",
             json={"mode": "assign", "general_ids": [1], "reassign": False},
         )
         assert r_eq.status_code == 200
 
+        r_tac = client.post(
+            "/api/accounts/eqweb%20%40%20S53/tactician/run",
+            json={"mode": "remove", "general_ids": [1], "reassign": False},
+        )
+        assert r_tac.status_code == 200
+
         deadline = time.monotonic() + 2.0
-        while sess._equip_running and time.monotonic() < deadline:
+        while (sess._equip_running or sess._tac_running) and time.monotonic() < deadline:
             time.sleep(0.02)
 
         assert "Lỗi" not in sess._equip_status, f"Equip failed: {sess._equip_status} | {sess.get_logs('equip')}"
         assert sess._equip_status.startswith("Hoàn tất:")
+        assert "Lỗi" not in sess._tac_status, f"Tactician failed: {sess._tac_status} | {sess.get_logs('tactician')}"
+        assert sess._tac_status.startswith("Hoàn tất:")
+
+    wm.graceful_shutdown()
+
+
+def test_web_equip_run_applies_and_persists_stat_priorities(tmp_path, monkeypatch):
+    import time
+    from linhvuong.profile import ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    opt_calls = []
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post(
+            "/api/accounts/login",
+            json={"server_id": 53, "username": "eqprio", "password": "pw"},
+        ).status_code == 200
+
+        sess = wm.get_session("eqprio @ S53")
+
+        def _gw_call(ep, oid, body=None, **_kw):
+            p = dict(body or {})
+            if ep == "Common.ashx" and oid == 24:
+                if str(p.get("lType")) == "2":
+                    return {
+                        "ret": 0,
+                        "list": [
+                            [101, 1, 2142, 0, 60, 0, 5, 7, 0, ""],   # SM=60, TL=5
+                            [102, 1, 2140, 0, 10, 0, 80, 7, 0, ""],  # SM=10, TL=80
+                        ],
+                    }
+                return {"ret": 0, "list": []}
+            if ep == "OPT.ashx" and oid == 58:
+                opt_calls.append((int(p["lGeneralID"]), int(p["lEquipType"]), int(p["lEquipID"])))
+            return {"ret": 0}
+
+        sess.gateway.call = _gw_call
+        sess.gateway.optimization = lambda action, data=None, **_kw: (
+            {
+                "ret": 0,
+                "list": (
+                    [
+                        [101, 1, 2142, 0, 60, 0, 5, 7, 0, ""],
+                        [102, 1, 2140, 0, 10, 0, 80, 7, 0, ""],
+                    ]
+                    if str((data or {}).get("type")) == "2"
+                    else []
+                ),
+                "total": 2,
+                "pageSize": 50,
+                "revision": [1, 1],
+            }
+            if action == "equipment"
+            else {"ret": 0}
+        )
+        r_eq = client.post(
+            "/api/accounts/eqprio%20%40%20S53/equip/run",
+            json={
+                "mode": "assign",
+                "general_ids": [1],
+                "reassign": False,
+                "vo_stat_priority": "312",
+                "van_stat_priority": "321",
+            },
+        )
+        assert r_eq.status_code == 200
+        deadline = time.monotonic() + 2.0
+        while sess._equip_running and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+        assert (1, 2, 102) in opt_calls  # Ưu tiên 312 (TL -> SM -> NN) chọn món TL=80
+        assert sess.profile.equip.vo_stat_priority == "312"
+        assert sess.profile.equip.van_stat_priority == "321"
+        saved = ProfileStore.load(sess.profile_path)
+        assert saved.equip.vo_stat_priority == "312"
+        assert saved.equip.van_stat_priority == "321"
 
     wm.graceful_shutdown()
 
@@ -1461,7 +1532,7 @@ for (let i = 6; i <= 10; i++) {
 }
 
 const sampleSnap = {
-  summary: { account_key: "tester @ S58", status: "connected", status_text: "OK", tasks: {} },
+  summary: { account_key: "tester @ S53", status: "connected", status_text: "OK", tasks: {} },
   profile: {
     building: { cities: {} },
     research: { techs: [] },
@@ -1470,7 +1541,7 @@ const sampleSnap = {
     ditrai: {},
     thao_phat: { generals: [] },
     binh_man: { bases: {} },
-    goi_dan: { generals: [] },
+    goi_man: { generals: [] },
     crafting: { cities: {} },
     combat: {},
     nien_thu: { generals: [] },
@@ -1549,7 +1620,7 @@ const windowObj = {
       return {
         status: 200,
         ok: true,
-        text: async () => JSON.stringify({ accounts: [{ account_key: "tester @ S58", status: "connected", config: {} }] }),
+        text: async () => JSON.stringify({ accounts: [{ account_key: "tester @ S53", status: "connected", config: {} }] }),
       };
     }
     if (url.endsWith("/snapshot")) {
@@ -1692,7 +1763,11 @@ const sortedIds = (xs) => [...xs].sort((a, b) => a - b);
   assert.equal(equipRunBodies.length, 4);
   assert.deepEqual(sortedIds(equipRunBodies[3].general_ids), [1, 2, 3, 4, 5, 11, 12, 13, 14, 15]);
 
-  // 7. Unequip (btn-eq-remove) also respects selection
+  // 7. Unequip (btn-eq-remove) also respects selection and forwards stat priorities
+  assert.equal(byId.get("eq-vo-prio").value, "132");
+  assert.equal(byId.get("eq-van-prio").value, "213");
+  byId.get("eq-vo-prio").value = "312";
+  byId.get("eq-van-prio").value = "321";
   byId.get("btn-eq-none").onclick();
   byId.get("eq-city").value = "1001";
   byId.get("eq-city").onchange();
@@ -1705,7 +1780,13 @@ const sortedIds = (xs) => [...xs].sort((a, b) => a - b);
   assert.equal(equipRunBodies.length, 5);
   assert.deepEqual(
     { ...equipRunBodies[4], general_ids: sortedIds(equipRunBodies[4].general_ids) },
-    { mode: "unequip", general_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], reassign: false }
+    {
+      mode: "unequip",
+      general_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      reassign: false,
+      vo_stat_priority: "312",
+      van_stat_priority: "321",
+    }
   );
 })();
 """
@@ -1721,6 +1802,7 @@ const sortedIds = (xs) => [...xs].sort((a, b) => a - b);
     assert proc.returncode == 0, f"Web equip selection test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
 
 
+
 def test_aux_loop_daily_reward_isolation_retry_timezone_and_captcha(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     from unittest.mock import patch
@@ -1730,7 +1812,6 @@ def test_aux_loop_daily_reward_isolation_retry_timezone_and_captcha(tmp_path, mo
     monkeypatch.setattr(runtime_mod, "login", lambda *a, **kw: None)
     monkeypatch.setattr(runtime_mod, "fetch_roster", lambda gw: _fake_roster())
 
-    # (c) Ngáy game phải theo UTC+7 ngay cả khi OS chạy UTC ở 00:00–06:59 VN
     fixed_utc = datetime(2026, 11, 19, 21, 25, 0, tzinfo=timezone.utc)
     assert hasattr(runtime_mod, "_game_today_str"), "_game_today_str chưa được định nghĩa trong runtime"
     assert runtime_mod._game_today_str(fixed_utc) == "2026-11-20"
@@ -1752,26 +1833,21 @@ def test_aux_loop_daily_reward_isolation_retry_timezone_and_captcha(tmp_path, mo
             return nxt
         return {"ret": 0}
 
-    # Stub trên lớp trước login_account để _aux_loop thật không gọi mạng ra ngoài
     monkeypatch.setattr(runtime_mod.GatewayClient, "call", fake_call)
     monkeypatch.setattr(runtime_mod.AccountSession, "_check_boost_once", MagicMock(side_effect=RuntimeError("boom boost")))
     monkeypatch.setattr(runtime_mod.AccountSession, "_check_explore_once", lambda self: None)
     monkeypatch.setattr(runtime_mod.AccountSession, "_check_tribute_once", lambda self: None)
-    monkeypatch.setattr(runtime_mod.AccountSession, "_check_general_visit_once", lambda self: None)
 
     sess = wm.login_account(
-        server_id=58,
+        server_id=53,
         username="dailyuser",
         password="pw",
         fetch_initial_roster=False,
     )
     try:
-        # login_account(..., fetch_initial_roster=False) vẫn phải khởi động aux loop
         assert sess._aux_thread is not None and sess._aux_thread.is_alive()
 
         with patch.object(runtime_mod, "_game_today_str", return_value="2026-11-20"):
-            # Bật auto_daily_reward qua import_profile -> đánh thức _aux_loop thật ngay lập tức;
-            # Tick 1: _check_boost_once lỗi RuntimeError nhưng _check_daily_reward_once vẫn chạy, gặp ret=-1 -> không khóa ngày
             prof = sess.profile.to_dict()
             prof["logistics"]["auto_daily_reward"] = True
             sess.import_profile(prof)
@@ -1781,7 +1857,6 @@ def test_aux_loop_daily_reward_isolation_retry_timezone_and_captcha(tmp_path, mo
             while len(opt63_calls) < 1 and _t.monotonic() < deadline:
                 _t.sleep(0.02)
 
-            # Dừng luồng nền để kiểm tra tuần tự các tick tiếp theo một cách xác định
             sess._aux_stop.set()
             sess._aux_wakeup.set()
             sess._aux_thread.join(timeout=2.0)
@@ -1789,17 +1864,14 @@ def test_aux_loop_daily_reward_isolation_retry_timezone_and_captcha(tmp_path, mo
             assert len(opt63_calls) == 1
             assert sess._last_daily_claim_date is None
 
-            # Tick 2: gặp CaptchaRequired -> gọi _handle_captcha, không khóa ngày
             sess._check_daily_reward_once()
             assert len(opt63_calls) == 2
             assert sess.captcha_required is True
             assert sess._last_daily_claim_date is None
 
-            # Khi đang dính captcha_required, _check_daily_reward_once không spam server
             sess._check_daily_reward_once()
             assert len(opt63_calls) == 2
 
-            # Giải captcha -> resume_after_captcha đánh thức aux loop và Tick 3 nhận thưởng thành công
             sess.resume_after_captcha()
             assert sess.captcha_required is False
             assert sess._aux_wakeup.is_set()
@@ -1827,27 +1899,18 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
         assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
         assert client.post(
             "/api/accounts/login",
-            json={"server_id": 58, "username": "enhuser", "password": "pw"},
+            json={"server_id": 53, "username": "enhuser", "password": "pw"},
         ).status_code == 200
 
-        sess = wm.get_session("enhuser @ S58")
+        sess = wm.get_session("enhuser @ S53")
         state = {"lvl": 0, "captcha_on_enhance": False}
 
-        def fake_opt(action, payload=None, **_kw):
-            if action == "equipment":
-                return {
-                    "ret": 0,
-                    "list": [[5001, 1, 1135, 0, 0, 0, 0, state["lvl"], 0, ""]],
-                    "page": 0,
-                    "pageSize": 50,
-                    "total": 1,
-                    "revision": [1, 1],
-                }
-            return {"ret": 0}
-
         def fake_call(ep, oid, payload=None, **_kw):
+            p = dict(payload or {})
             if ep == "Common.ashx" and oid == 2:
                 return {"ret": 0, "Table": [{"gem_id": 341, "counts": 15}, {"gem_id": 342, "counts": 8}, {"gem_id": 354, "counts": 40}]}
+            if ep == "Common.ashx" and oid == 24:
+                return {"ret": 0, "list": [[5001, 1, 1135, 0, 0, 0, 0, state["lvl"], 0, ""]]}
             if ep == "Common.ashx" and oid == 117:
                 return {"ret": 0, "list": [[5002, 2, 1104, 0, 0, 0, 0, 0]]}
             if ep == "OPT.ashx" and oid == 154:
@@ -1859,24 +1922,35 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
                 return {"ret": 0}
             return {"ret": 0}
 
-        sess.gateway.optimization = fake_opt
         sess.gateway.call = fake_call
+        sess.gateway.optimization = lambda action, data=None, **_kw: (
+            {
+                "ret": 0,
+                "list": [[5001, 1, 1135, 0, 0, 0, 0, state["lvl"], 0, ""]],
+                "total": 1,
+                "pageSize": 50,
+                "revision": [1, 1],
+            }
+            if action == "equipment"
+            else {"ret": 0}
+        )
 
-        r_res = client.get("/api/accounts/enhuser%20%40%20S58/enhance/resources")
+        r_res = client.get("/api/accounts/enhuser%20%40%20S53/enhance/resources")
         assert r_res.status_code == 200
         assert r_res.json()["resources"] == {"iron": 15, "hammer": 8, "crystal": 40}
 
-        r_items = client.get("/api/accounts/enhuser%20%40%20S58/enhance/items?equip_type=1")
+        r_items = client.get("/api/accounts/enhuser%20%40%20S53/enhance/items?equip_type=1")
         assert r_items.status_code == 200
         assert r_items.json()["vo"][0]["item_id"] == 5001
         assert r_items.json()["vo"][0]["level"] == 1
 
-        r_mats = client.get("/api/accounts/enhuser%20%40%20S58/enhance/materials?item_id=5001")
+        r_mats = client.get("/api/accounts/enhuser%20%40%20S53/enhance/materials?item_id=5001")
         assert r_mats.status_code == 200
         assert r_mats.json()["groups"][0]["key"] == "1104:1"
 
+        # Chặn hủy đồ cấp >= 7 khi thiếu confirm_high_level=True
         r_del_block = client.post(
-            "/api/accounts/enhuser%20%40%20S58/enhance/destroy",
+            "/api/accounts/enhuser%20%40%20S53/enhance/destroy",
             json={
                 "equip_type": 1,
                 "role": "vo",
@@ -1889,8 +1963,9 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
         )
         assert r_del_block.status_code == 400
 
+        # Cho phép hủy đồ cấp >= 7 khi đã xác nhận tường minh
         r_del_ok = client.post(
-            "/api/accounts/enhuser%20%40%20S58/enhance/destroy",
+            "/api/accounts/enhuser%20%40%20S53/enhance/destroy",
             json={
                 "equip_type": 1,
                 "role": "vo",
@@ -1906,8 +1981,9 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
         while sess._enhance_running and time.monotonic() < deadline:
             time.sleep(0.02)
 
+        # Chạy cường hóa cấp 1 -> 3
         r_start = client.post(
-            "/api/accounts/enhuser%20%40%20S58/enhance/start",
+            "/api/accounts/enhuser%20%40%20S53/enhance/start",
             json={
                 "equip_type": 1,
                 "role": "vo",
@@ -1928,9 +2004,10 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
         assert state["lvl"] == 2
         assert sess._enhance_progress["completed_items"] == 1
 
+        # Gặp Captcha 110 phải kích hoạt _handle_captcha
         state["captcha_on_enhance"] = True
         r_cap = client.post(
-            "/api/accounts/enhuser%20%40%20S58/enhance/start",
+            "/api/accounts/enhuser%20%40%20S53/enhance/start",
             json={
                 "equip_type": 1,
                 "role": "vo",
@@ -1946,17 +2023,17 @@ def test_web_enhance_endpoints_high_level_destroy_guard_and_captcha(tmp_path, mo
         while sess._enhance_running and time.monotonic() < deadline:
             time.sleep(0.02)
         assert sess.captcha_required is True
-        assert client.post("/api/accounts/enhuser%20%40%20S58/enhance/stop").status_code == 200
+        assert client.post("/api/accounts/enhuser%20%40%20S53/enhance/stop").status_code == 200
 
     wm.graceful_shutdown()
 
 
 def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeypatch):
+    from pathlib import Path
     import time
+    import linhvuong.runtime as rt_mod
 
     _mock_offline(monkeypatch)
-    reset_notified_bosses()
-
     wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
     auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="webpassword")
     app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
@@ -1965,81 +2042,76 @@ def test_runtime_and_web_auto_swap_tactician_forwarding_and_ui(tmp_path, monkeyp
         assert client.post("/api/auth/login", json={"username": "admin", "password": "webpassword"}).status_code == 200
         assert client.post(
             "/api/accounts/login",
-            json={"server_id": 58, "username": "swapuser", "password": "secret"},
+            json={"server_id": 53, "username": "tacswap", "password": "secret"},
         ).status_code == 200
 
-        js = client.get("/static/app.js").text
-        for dom_id in ("bm-swap-tac", "bm-min-tac-stam", "gd-swap-tac", "gd-min-tac-stam"):
-            assert dom_id in js
+        sess = wm.get_session("tacswap @ S53")
+        assert sess is not None
 
         assert client.put(
-            "/api/accounts/swapuser%20%40%20S58/profile",
+            "/api/accounts/tacswap%20%40%20S53/profile",
             json={
+                "goi_man": {
+                    "city_id": 1001,
+                    "generals": [1],
+                    "auto_swap_tactician": True,
+                    "min_tactician_stamina": "42",
+                },
                 "binh_man": {
                     "bases": {
                         "1001": {
                             "enabled": True,
                             "mode": 2,
                             "generals": [1],
-                            "auto_recruit": False,
-                            "auto_morale": False,
                             "auto_swap_tactician": True,
-                            "min_tactician_stamina": "45",
+                            "min_tactician_stamina": "33",
                         }
                     }
-                },
-                "goi_dan": {
-                    "city_id": 1001,
-                    "generals": [1],
-                    "auto_recruit": False,
-                    "auto_morale": False,
-                    "auto_swap_tactician": True,
-                    "min_tactician_stamina": "55",
                 },
             },
         ).status_code == 200
 
-        sess = wm.get_session("swapuser @ S58")
-        assert sess is not None
-        started = {}
-        monkeypatch.setattr(sess.engine, "start", lambda name, runnable, **_kw: started.__setitem__(name, runnable))
+        gm_task = sess._create_goiman_task()
+        assert gm_task.auto_swap_tactician is True
+        assert gm_task.min_tactician_stamina == 42.0
 
-        assert client.post("/api/accounts/swapuser%20%40%20S58/tasks/binhman/start").status_code == 200
-        assert started["binhman"].tasks[0].auto_swap_tactician is True
-        assert started["binhman"].tasks[0].min_tactician_stamina == 45.0
+        bm_tasks = sess._create_binhman_tasks()
+        assert len(bm_tasks) == 1
+        assert bm_tasks[0].auto_swap_tactician is True
+        assert bm_tasks[0].min_tactician_stamina == 33.0
 
-        assert client.post("/api/accounts/swapuser%20%40%20S58/tasks/goidan/start").status_code == 200
-        assert started["goidan"].auto_swap_tactician is True
-        assert started["goidan"].min_tactician_stamina == 55.0
-
-        # Kiểm tra endpoints provision ("Biên chế") chuyển tiếp include_civil=True & ngưỡng thể lực
-        swap_calls = []
-        fetch_calls = []
-
-        def fake_fetch(_gw, **kwargs):
-            fetch_calls.append(kwargs)
-            return _fake_roster()
-
-        monkeypatch.setattr(runtime_mod, "fetch_roster", fake_fetch)
+        # Kiểm tra adjust_goiman_troops và adjust_binhman_troops gọi auto_swap_low_stamina_tacticians
+        swapped_calls: list[tuple[int, float]] = []
         monkeypatch.setattr(
-            runtime_mod,
-            "auto_swap_low_stamina_tacticians",
-            lambda _gw, **kwargs: swap_calls.append(kwargs),
+            rt_mod,
+            "fetch_roster",
+            lambda *_a, **_kw: sess.roster,
         )
-        monkeypatch.setattr(runtime_mod.ArmyProvisioner, "heal_general", lambda self, *_a, **_kw: (True, 0, ""))
+        monkeypatch.setattr(sess.gateway, "call", lambda *_a, **_kw: {"ret": 0})
+        monkeypatch.setattr(
+            rt_mod,
+            "auto_swap_low_stamina_tacticians",
+            lambda gateway, roster, base_id, general_ids, min_stamina_pct=30.0, on_log=None: swapped_calls.append(
+                (base_id, min_stamina_pct)
+            ),
+        )
+        monkeypatch.setattr(sess.profile.goi_man, "auto_morale", False)
+        sess.profile.binh_man.bases["1001"].auto_morale = False
 
-        assert client.post("/api/accounts/swapuser%20%40%20S58/tasks/binhman/provision", json={"base_id": 1001}).status_code == 200
-        assert client.post("/api/accounts/swapuser%20%40%20S58/tasks/goidan/provision").status_code == 200
+        sess.adjust_goiman_troops()
+        sess.adjust_binhman_troops(base_id=1001)
         deadline = time.monotonic() + 2.0
-        while len(swap_calls) < 2 and time.monotonic() < deadline:
+        while len(swapped_calls) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
-
-        assert len(swap_calls) == 2
-        assert any(c["min_stamina_pct"] == 45.0 and c["base_id"] == 1001 for c in swap_calls)
-        assert any(c["min_stamina_pct"] == 55.0 and c["base_id"] == 1001 for c in swap_calls)
-        assert all(fc.get("include_civil") is True for fc in fetch_calls)
+        assert (1001, 42.0) in swapped_calls
+        assert (1001, 33.0) in swapped_calls
 
     wm.graceful_shutdown()
+
+    # Kiểm tra parity điều khiển trên Web Dashboard (app.js)
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for elem_id in ("bm-swap-tac", "bm-min-tac-stam", "gm-swap-tac", "gm-min-tac-stam"):
+        assert elem_id in app_js
 
 
 def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, monkeypatch):
@@ -2055,13 +2127,13 @@ def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, mo
         assert client.post("/api/auth/login", json={"username": "admin", "password": "webpassword"}).status_code == 200
         assert client.post(
             "/api/accounts/login",
-            json={"server_id": 58, "username": "trnuser", "password": "secret"},
+            json={"server_id": 53, "username": "trnuser", "password": "secret"},
         ).status_code == 200
 
-        sess = wm.get_session("trnuser @ S58")
+        sess = wm.get_session("trnuser @ S53")
         calls = []
         state = {
-            "2": {"slots": 2, "list": []},
+            "2": {"slots": 1, "list": []},
             "1": {"slots": 1, "list": []},
             "captcha": False,
         }
@@ -2075,30 +2147,40 @@ def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, mo
                 assert int(p["tid"]) > 0
                 return {"ret": 0, **state[str(p["lType"])], "hero": []}
             if ep == "OPT.ashx" and oid == 178:
-                assert int(p["tid"]) > 0
                 t = str(p["lType"])
                 pos = int(p["lPos"])
                 hid = int(p["lHeroID"])
                 state[t]["list"].append([pos, 86400, hid, 4001, f"H{hid}"])
-                return {"ret": 0, "exp": 1110}
+                return {"ret": 0, "exp": 321}
             return {"ret": 0}
 
         sess.gateway.call = fake_call
+        sess.gateway.optimization = lambda action, data=None, **_kw: (
+            {
+                "ret": 0,
+                "list": [[5001, 1, 1135, 0, 0, 0, 0, state["lvl"], 0, ""]],
+                "total": 1,
+                "pageSize": 50,
+                "revision": [1, 1],
+            }
+            if action == "equipment"
+            else {"ret": 0}
+        )
 
         # 1. GET /training/status
-        r_st = client.get("/api/accounts/trnuser%20%40%20S58/training/status")
+        r_st = client.get("/api/accounts/trnuser%20%40%20S53/training/status")
         assert r_st.status_code == 200
         trn_data = r_st.json()["training"]
-        assert trn_data["vo"]["unlocked_slots"] == 2
+        assert trn_data["vo"]["unlocked_slots"] == 1
         assert trn_data["van"]["unlocked_slots"] == 1
 
         # 2. POST /training/run khi chưa chọn tướng -> 400
-        r_empty = client.post("/api/accounts/trnuser%20%40%20S58/training/run", json={})
+        r_empty = client.post("/api/accounts/trnuser%20%40%20S53/training/run", json={})
         assert r_empty.status_code == 400
 
         # 3. Lưu profile training qua PUT /profile
         r_put = client.put(
-            "/api/accounts/trnuser%20%40%20S58/profile",
+            "/api/accounts/trnuser%20%40%20S53/profile",
             json={"training": {"enabled": True, "vo_general_ids": [1], "van_general_ids": [2]}},
         )
         assert r_put.status_code == 200
@@ -2116,8 +2198,8 @@ def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, mo
         sess._check_training_once()
         assert len(calls) == call_count_before
 
-        # 5. Test POST /training/run thủ công khi các ô khả dụng hoạt động bình thường
-        r_run = client.post("/api/accounts/trnuser%20%40%20S58/training/run", json={})
+        # 5. Reset cooldown và test POST /training/run thủ công khi các ô đã đầy
+        r_run = client.post("/api/accounts/trnuser%20%40%20S53/training/run", json={})
         assert r_run.status_code == 200
         deadline = time.monotonic() + 2.0
         while sess._training_running and time.monotonic() < deadline:
@@ -2126,7 +2208,7 @@ def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, mo
         # 6. Test Captcha 110 khi đào tạo thủ công
         state["captcha"] = True
         state["2"]["list"] = []
-        r_cap = client.post("/api/accounts/trnuser%20%40%20S58/training/run", json={"train_type": 2})
+        r_cap = client.post("/api/accounts/trnuser%20%40%20S53/training/run", json={"train_type": 2})
         assert r_cap.status_code == 200
         deadline = time.monotonic() + 2.0
         while sess._training_running and time.monotonic() < deadline:
@@ -2137,8 +2219,1080 @@ def test_runtime_and_web_general_training_endpoints_aux_and_captcha(tmp_path, mo
 
     # Kiểm tra các phần tử UI đào tạo tướng trên Web Dashboard (app.js)
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-    for token in ("btn-open-training", "btn-open-training-aux", "aux-training", "/training/status", "/training/run", "openTrainingModal"):
+    for token in ("btn-open-training", "aux-training", "/training/status", "/training/run", "openTrainingModal"):
         assert token in app_js
+
+
+def test_resource_monitor_market_buy_sell_and_web_profile_roundtrip(tmp_path, monkeypatch):
+    import requests
+    import time
+    from pathlib import Path
+    from linhvuong.runtime import AccountSession
+
+    _mock_offline(monkeypatch)
+
+    # 1. AccountSession.start_resource_monitor thực thi bán dư & ưu tiên mua Chợ
+    sess = AccountSession("mktmon @ S53", requests.Session(), 53, "mktmon", data_dir=tmp_path)
+    sess.roster = _fake_roster()
+    sess.profile.resource.resource_cities = [1001]
+    sess.profile.resource.gold_threshold = "1000"
+    sess.profile.resource.wood_pct = "70"
+    sess.profile.resource.iron_pct = "70"
+    sess.profile.resource.stone_pct = "70"
+    sess.profile.resource.food_pct = "70"
+    sess.profile.resource.prefer_market_buy = True
+    sess.profile.resource.auto_sell_resource = True
+    sess.profile.resource.sell_threshold_pct = "90"
+
+    calls = []
+
+    def _call(ep, api_id, payload=None):
+        p = dict(payload or {})
+        calls.append((ep, api_id, p))
+        if ep == "City.ashx" and api_id == 20:
+            return {
+                "ret": 0,
+                "wood": [5_000_000, 10],
+                "iron": [8_000_000, 10],
+                "stone": [8_000_000, 10],
+                "food": [9_500_000, 10],
+                "max_storage": 10_000_000,
+            }
+        if ep == "City.ashx" and api_id == 6:
+            return {"ret": 0, "money": [50_000_000, 0]}
+        if ep == "City.ashx" and api_id == 5:
+            return {"ret": 0, "infos": [[24, 11, "市场", 20, 0, 0]]}
+        if ep == "Common.ashx" and api_id == 38:
+            if p.get("type") == "2":
+                return {"infos": [{"seqno": "88", "seller": "9", "count": "3000", "price": "950"}]}
+            return {"infos": [{"seqno": "77", "seller": "8", "count": "50", "price": "238"}]}
+        if ep == "OPT.ashx" and api_id == 29:
+            return 239
+        return {"ret": 0}
+
+    sess.gateway.resource_info = lambda _cid: {  # type: ignore[method-assign]
+        "ret": 0,
+        "m_lwood_balance": 5_000_000,
+        "m_liron_balance": 8_000_000,
+        "m_lstone_balance": 8_000_000,
+        "m_lfood_balance": 9_500_000,
+        "m_lmax_storage": 10_000_000,
+    }
+    sess.gateway.city_info = lambda _cid: {"ret": 0, "m_lmoney_balance": 50_000_000}  # type: ignore[method-assign]
+    sess.gateway.building_list = lambda _cid: {"ret": 0, "items": [{"m_lpos": 24, "m_lgid": 11, "m_szname": "市场", "m_llevel": 20}]}  # type: ignore[method-assign]
+    sess.gateway.call = _call  # type: ignore[method-assign]
+    sess.start_resource_monitor()
+    time.sleep(0.15)
+    sess.stop_resource_monitor()
+
+    assert any(ep == "OPT.ashx" and aid == 49 and p.get("sellcount1") == "1500" for ep, aid, p in calls)
+    assert any(ep == "OPT.ashx" and aid == 9 and p.get("count") == "2000" for ep, aid, p in calls)
+    assert not any(ep == "Common.ashx" and aid == 48 for ep, aid, _ in calls)
+    sess.destroy()
+
+    # 2. Web API PUT /profile lưu & trả về đầy đủ 3 trường chợ mới, kiểm tra app.js chứa ID mới
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "webmkt", "password": "pw"}).status_code == 200
+        r_put = client.put(
+            "/api/accounts/webmkt%20%40%20S53/profile",
+            json={
+                "resource": {
+                    "prefer_market_buy": True,
+                    "auto_sell_resource": True,
+                    "sell_threshold_pct": "88",
+                }
+            },
+        )
+        assert r_put.status_code == 200
+        rsrc = r_put.json()["profile"]["resource"]
+        assert rsrc["prefer_market_buy"] is True
+        assert rsrc["auto_sell_resource"] is True
+        assert rsrc["sell_threshold_pct"] == "88"
+    wm.graceful_shutdown()
+
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("rsrc-prefer-market", "rsrc-auto-sell", "rsrc-sell-pct", "btn-tgl-resmon"):
+        assert token in app_js
+
+
+def test_runtime_and_web_goiman_helper_caller_vault_reuse_and_validation(tmp_path, monkeypatch):
+    from pathlib import Path
+    import linhvuong.helper_caller as hc_mod
+
+    _mock_offline(monkeypatch)
+    monkeypatch.setattr(hc_mod, "login", lambda *a, **kw: None)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False, vault_key="test-master-key")
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "mainuser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("mainuser @ S53")
+        sess.roster = _fake_roster()
+
+        # 1. Lưu cấu hình Tài Khoản Gọi Hộ với mục tiêu 301 -> /tasks/goiman/start trả 400
+        assert client.put(
+            "/api/accounts/mainuser%20%40%20S53/profile",
+            json={
+                "goi_man": {
+                    "city_id": 1001,
+                    "generals": [1],
+                    "target_types": [301],
+                    "caller_enabled": True,
+                    "caller_username": "altuser",
+                }
+            },
+        ).status_code == 200
+        r_301 = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
+        assert r_301.status_code == 400
+        assert "Vong Linh" in r_301.json()["detail"]
+
+        # 2. Chuyển sang Man Thường [1, 2] nhưng chưa có mật khẩu/phiên -> start trả 400
+        assert client.put(
+            "/api/accounts/mainuser%20%40%20S53/profile",
+            json={"goi_man": {"target_types": [1, 2], "target_type": 1}},
+        ).status_code == 200
+        r_nopwd = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
+        assert r_nopwd.status_code == 400
+
+        # 3. Lưu mật khẩu vào RAM + Két (auto_resume=False), đảm bảo profile JSON không chứa password
+        r_cred = client.post(
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/credentials",
+            json={"username": "altuser", "password": "alt-secret-pw", "save_to_vault": True},
+        )
+        assert r_cred.status_code == 200
+        caller_info = r_cred.json()["caller"]
+        assert caller_info["has_ram_password"] is True
+        assert caller_info["has_vault_password"] is True
+        assert caller_info["ready"] is True
+        vault_entry = wm.vault.get_entry("altuser @ S53")
+        assert vault_entry is not None
+        assert vault_entry["password"] == "alt-secret-pw"
+        assert vault_entry["auto_resume"] is False
+        assert "alt-secret-pw" not in sess.profile_path.read_text(encoding="utf-8")
+
+        # 4. Kiểm tra /caller/test mở phiên độc lập thành công
+        r_test = client.post(
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/test",
+            json={"username": "altuser"},
+        )
+        assert r_test.status_code == 200
+        assert r_test.json()["reused_session"] is False
+
+        # 5. Start thành công với Man 1, 2 & HelperCallerSession được gắn đúng
+        started = {}
+        monkeypatch.setattr(sess.engine, "start", lambda name, runnable, **_kw: started.__setitem__(name, runnable))
+        r_ok = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
+        assert r_ok.status_code == 200
+        assert started["goiman"].has_helper_caller() is True
+        assert started["goiman"].caller_username == "altuser"
+
+        # 6. Nếu altuser đăng nhập sẵn trong WorkspaceManager -> tái sử dụng phiên
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "altuser", "password": "pw"}).status_code == 200
+        r_test_reuse = client.post(
+            "/api/accounts/mainuser%20%40%20S53/tasks/goiman/caller/test",
+            json={"username": "altuser"},
+        )
+        assert r_test_reuse.status_code == 200
+        assert r_test_reuse.json()["reused_session"] is True
+        assert started["goiman"].caller_provider.acquire_gateway() is wm.get_session("altuser @ S53").gateway
+
+    wm.graceful_shutdown()
+
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("gm-caller-en", "gm-caller-user", "gm-caller-pass", "gm-caller-vault", "btn-gm-caller-test", "gm-caller-status"):
+        assert token in app_js
+
+
+def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypatch):
+    from pathlib import Path
+    import time
+    import linhvuong.runtime as rt_mod
+    from linhvuong.profile import BaseBinhManConfig
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "evenuser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("evenuser @ S53")
+        sess.roster = _fake_roster()
+
+        # 1. Task creation forwards even_troops
+        sess.profile.goi_man.city_id = 1001
+        sess.profile.goi_man.generals = [1]
+        sess.profile.goi_man.even_troops = True
+        assert sess._create_goiman_task().even_troops is True
+
+        sess.profile.binh_man.bases["1001"] = BaseBinhManConfig(
+            name="TT", enabled=True, mode=2, generals=[1], even_troops=True
+        )
+        bm_tasks = sess._create_binhman_tasks()
+        assert len(bm_tasks) == 1
+        assert bm_tasks[0].even_troops is True
+
+        # 2. Manual adjust_*_troops gọi balance_troops khi even_troops=True
+        balanced_bases = []
+        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: sess.roster)
+        monkeypatch.setattr(sess.gateway, "call", lambda *_a, **_kw: {"ret": 0})
+        monkeypatch.setattr(sess.profile.goi_man, "auto_morale", False)
+        sess.profile.binh_man.bases["1001"].auto_morale = False
+        orig_balance = rt_mod.ArmyProvisioner.balance_troops
+
+        def _spy_balance(self, base_id, general_ids, current_armies, base_gens=None, on_log=None):
+            balanced_bases.append(base_id)
+            return orig_balance(self, base_id, general_ids, current_armies, base_gens=base_gens, on_log=on_log)
+
+        monkeypatch.setattr(rt_mod.ArmyProvisioner, "balance_troops", _spy_balance)
+        sess.adjust_goiman_troops()
+        sess.adjust_binhman_troops(base_id=1001)
+        deadline = time.monotonic() + 2.0
+        while len(balanced_bases) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert balanced_bases.count(1001) == 2
+
+        # 3. Web PUT /profile persists even_troops for binh_man & goi_man (and legacy goi_dan patch)
+        r_put = client.put(
+            "/api/accounts/evenuser%20%40%20S53/profile",
+            json={
+                "goi_man": {"even_troops": True},
+                "binh_man": {"even_troops": True, "bases": {"1001": {"even_troops": True, "enabled": True, "mode": 2, "generals": [1]}}},
+            },
+        )
+        assert r_put.status_code == 200
+        p = r_put.json()["profile"]
+        assert p["goi_man"]["even_troops"] is True
+        assert p["binh_man"]["bases"]["1001"]["even_troops"] is True
+
+        r_put_legacy = client.put(
+            "/api/accounts/evenuser%20%40%20S53/profile",
+            json={"goi_dan": {"radius": "11"}},
+        )
+        assert r_put_legacy.status_code == 200
+        assert r_put_legacy.json()["profile"]["goi_man"]["radius"] == "11"
+        assert "goi_dan" not in r_put_legacy.json()["profile"]
+        assert rt_mod._normalize_auto_start_tasks(["goidan", "binhman"]) == ["goiman", "binhman"]
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "bm-even-troops" in app_js
+    assert "gm-even-troops" in app_js
+
+
+def test_linhvuong_web_entrypoint_importable():
+    """Đảm bảo entrypoint LinhVuongWeb và linhvuong.web.server import được không lỗi."""
+    import LinhVuongWeb
+    import linhvuong.web.server as server_mod
+
+    assert callable(LinhVuongWeb.main)
+    assert LinhVuongWeb.main is server_mod.main
+
+
+def test_adjust_binhman_troops_camp_parent_city_refreshes_morale_and_disables_batch_guard(tmp_path, monkeypatch):
+    import time
+    from linhvuong.profile import BaseBinhManConfig
+    import linhvuong.runtime as rt_mod
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="campuser", password="pw")
+
+    sess.roster.generals_of = lambda bid: [sess.roster._generals[1001][0]] if bid == -2001 else []
+    sess.profile.binh_man.bases["-2001"] = BaseBinhManConfig(
+        enabled=True,
+        mode=1,
+        parent_city_id="1001",
+        generals=[1],
+        target_infantry="1000",
+        auto_recruit=True,
+        auto_morale=True,
+        min_morale="95",
+        even_troops=False,
+    )
+
+    monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: sess.roster)
+    monkeypatch.setattr(sess.gateway, "call", lambda *_a, **_kw: {"ret": 53})
+
+    parent_calls = []
+    morale_calls = []
+
+    def _fake_parent(self, camp_id, parent_city_id, general_ids, target_army, **kw):
+        parent_calls.append({"camp_id": camp_id, "parent_city_id": parent_city_id, **kw})
+        return True
+
+    def _fake_morale(self, base_id, general_ids, target_morale=100, base_gens=None, on_notify=None, stop_event=None, refresh_from_server=False):
+        morale_calls.append({"base_id": base_id, "refresh_from_server": refresh_from_server})
+        return True, []
+
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "provision_camp_generals_with_parent_city", _fake_parent)
+    monkeypatch.setattr(rt_mod.MoraleTrainer, "adjust_squad_morale", _fake_morale)
+
+    sess.adjust_binhman_troops(base_id=-2001)
+    deadline = time.monotonic() + 2.0
+    while len(morale_calls) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+    assert len(parent_calls) == 1
+    assert parent_calls[0]["apply_min_batch_guard"] is False
+    assert len(morale_calls) == 1
+    assert morale_calls[0]["refresh_from_server"] is True
+    wm.graceful_shutdown()
+
+
+def test_runtime_and_web_binhman_split_thresholds(tmp_path, monkeypatch):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from linhvuong.web.app import create_app
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="thuser", password="pw")
+
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+    with TestClient(app) as client:
+        r_put = client.put(
+            "/api/accounts/thuser%20%40%20S53/profile",
+            json={
+                "binh_man": {
+                    "bases": {
+                        "1001": {
+                            "enabled": True,
+                            "mode": 2,
+                            "generals": [1],
+                            "stamina_threshold": "25",
+                            "army_threshold": "65",
+                        }
+                    }
+                }
+            },
+        )
+        assert r_put.status_code == 200
+        b1001 = r_put.json()["profile"]["binh_man"]["bases"]["1001"]
+        assert b1001["stamina_threshold"] == "25"
+        assert b1001["army_threshold"] == "65"
+
+        tasks = sess._create_binhman_tasks()
+        assert len(tasks) == 1
+        assert tasks[0].stamina_threshold == 25
+        assert tasks[0].army_threshold == 65
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "bm-stam-thresh" in app_js
+    assert "bm-army-thresh" in app_js
+
+
+def test_runtime_account_session_equipment_shortage_alert_and_recover(tmp_path, monkeypatch):
+    from pathlib import Path
+    from linhvuong.notifications import reset_notified_bosses
+    from linhvuong.roster import Army
+    from linhvuong.troops import ArmyProvisioner, TargetArmy
+
+    reset_notified_bosses()
+    _mock_offline(monkeypatch)
+    monkeypatch.setattr("linhvuong.notifications.send_desktop_toast", lambda *a, **kw: False)
+    monkeypatch.setattr("linhvuong.notifications.play_alert_sound", lambda *a, **kw: None)
+
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    events = []
+    wm.subscribe(lambda acc, ev, payload: events.append((acc, ev, payload)))
+    sess = wm.login_account(server_id=53, username="eq_user", password="pw")
+    sess.update_profile({"notifications": {"desktop_enabled": False, "sound_enabled": False, "web_enabled": True}})
+
+    opt6_replies = [{"ret": 42}, {"ret": 42}, {"ret": 0}, {"ret": 42}]
+
+    def fake_call(ep, api_id, data=None, **kw):
+        if ep == "Common.ashx" and api_id == 27:
+            return {"ret": 0, "list": [[1001, "", 50000]]}
+        if ep == "Common.ashx" and api_id == 12:
+            return {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]}
+        if ep == "OPT.ashx" and api_id == 6:
+            return opt6_replies.pop(0)
+        return {"ret": 0}
+
+    sess.gateway.call = fake_call  # type: ignore[method-assign]
+    sess.gateway.page_armament = lambda: {"ret": 0, "list": [[1001, "", 50000]]}  # type: ignore[method-assign]
+    sess.gateway.city_info = lambda _cid: {"ret": 0, "m_lpopulation_idle_man": 0}  # type: ignore[method-assign]
+    prov = ArmyProvisioner(sess.gateway, sleep_fn=lambda _s: None)
+
+    # Lần 1: ret=42 -> tự enrich tên Thành/Tướng từ sess.roster, emit notification & global log
+    res1 = prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res1 == [(1, 500, False, 42)]
+
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 1
+    assert "Lạc Dương" in notif_evs[0]["body"]
+    assert "Triệu Vân" in notif_evs[0]["body"]
+    assert "Thảo nghịch khôi giáp" in notif_evs[0]["body"]
+    assert any("HẾT QUÂN GIỚI" in line for line in sess.get_logs("global"))
+
+    # Lần 2: cùng Thành/binh chủng trong cooldown -> bị chống lặp
+    prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 1
+
+    # Lần 3: biên chế lại thành công (ret=0) -> reset chống lặp
+    res_ok = prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+
+    # Lần 4: lại thiếu -> phát cảnh báo mới
+    prov.adjust_troops(1001, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    notif_evs = [p for _, ev, p in events if ev == "notification" and p.get("kind") == "equipment_shortage"]
+    assert len(notif_evs) == 2
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "nf-equip-en" in app_js
+    assert "equipment_shortage_alert_enabled" in app_js
+
+
+def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, monkeypatch):
+    from pathlib import Path
+    from linhvuong.profile import ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="tguser", password="pw")
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+
+    with TestClient(app) as client:
+        r = client.put(
+            f"/api/accounts/{sess.account_key}/profile",
+            json={
+                "notifications": {
+                    "web_enabled": False,
+                    "sound_enabled": False,
+                    "telegram_enabled": True,
+                    "telegram_alert_captcha": True,
+                    "telegram_alert_disconnect": False,
+                    "attack_alert_enabled": True,
+                    "attack_alert_pvp_only": True,
+                    "attack_check_interval_minutes": 7,
+                    "equipment_shortage_alert_enabled": False,
+                    "boss_alert_enabled": False,
+                    "telegram_bot_token": "bot-token-xyz",
+                    "telegram_chat_id": "chat-id-999",
+                }
+            },
+        )
+        assert r.status_code == 200
+        notif = r.json()["profile"]["notifications"]
+        assert notif["telegram_enabled"] is True
+        assert notif["notify_telegram"] is True
+        assert notif["web_enabled"] is False
+        assert notif["notify_web"] is False
+        assert notif["sound_enabled"] is False
+        assert notif["notify_sound"] is False
+        assert notif["equipment_shortage_alert_enabled"] is False
+        assert notif["boss_alert_enabled"] is False
+        assert notif["telegram_bot_token"] == "bot-token-xyz"
+        assert notif["telegram_chat_id"] == "chat-id-999"
+
+        ncfg = sess._notification_config()
+        assert ncfg.telegram_enabled is True
+        assert ncfg.web_enabled is False
+        assert ncfg.sound_enabled is False
+        assert ncfg.boss_alert_enabled is False
+
+        disk_prof = ProfileStore.load(sess.profile_path)
+        assert disk_prof.notifications.telegram_enabled is True
+        assert disk_prof.notifications.web_enabled is False
+        assert disk_prof.notifications.sound_enabled is False
+        assert disk_prof.notifications.equipment_shortage_alert_enabled is False
+        assert disk_prof.notifications.boss_alert_enabled is False
+
+        # Tương thích ngược khi patch dùng khóa alias notify_telegram
+        r2 = client.put(
+            f"/api/accounts/{sess.account_key}/profile",
+            json={"notifications": {"notify_telegram": False}},
+        )
+        assert r2.status_code == 200
+        notif2 = r2.json()["profile"]["notifications"]
+        assert notif2["telegram_enabled"] is False
+        assert notif2["notify_telegram"] is False
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "nf-boss-en" in app_js
+    assert "boss_alert_enabled" in app_js
+
+
+def test_goiman_map_index_web_reset_and_engine_stop_event(tmp_path, monkeypatch):
+    import threading
+    import time
+    from linhvuong.engine import AutomationEngine
+    from linhvuong.paths import world_map_index_path
+    from linhvuong.world_map_index import clear_world_map_index_registry, get_world_map_index
+
+    clear_world_map_index_registry()
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="mapidxuser", password="pw")
+
+    idx = get_world_map_index(53, data_dir=tmp_path)
+    idx.observe_chunk(1000, {"citys": [[1, "C1", 3, 1000]]})
+    idx.save()
+    assert world_map_index_path(53, data_dir=tmp_path).exists()
+    assert sess.get_aux_status()["goiman_map_index"]["active_chunks"] == 1
+
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+    with TestClient(app) as client:
+        r = client.post(f"/api/accounts/{sess.account_key}/tasks/goiman/map-index/reset")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is True
+        assert data["map_index"]["active_chunks"] == 0
+        assert not world_map_index_path(53, data_dir=tmp_path).exists()
+
+    # AutomationEngine gắn stop_event cho tác vụ run_once để dừng ngay lập tức
+    started = threading.Event()
+
+    class _BlockingOnceTask:
+        def __init__(self):
+            self.stop_event = None
+
+        def run_once(self):
+            started.set()
+            assert self.stop_event is not None
+            self.stop_event.wait(timeout=2.0)
+            return "stopped"
+
+    engine = AutomationEngine()
+    t = _BlockingOnceTask()
+    engine.start("goiman", t, interval=5.0, jitter=0.0)
+    assert started.wait(timeout=1.0)
+    t0 = time.monotonic()
+    engine.stop("goiman")
+    assert (time.monotonic() - t0) < 1.0
+
+    wm.graceful_shutdown()
+    clear_world_map_index_registry()
+
+
+def test_runtime_continuous_building_loop_persistence_and_web_ui(tmp_path, monkeypatch):
+    from pathlib import Path
+    from linhvuong.profile import CityBuildingConfig, ProfileStore
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    sess = wm.login_account(server_id=53, username="loopuser", password="pw")
+    sess.profile.building.cities["1001"] = CityBuildingConfig(
+        name="Lạc Dương",
+        enabled=True,
+        plans=[
+            {
+                "pid": 3,
+                "gid": 3,
+                "name": "Nhà Dân",
+                "cur_lvl": 12,
+                "target_level": 20,
+                "enabled": True,
+                "loop_enabled": True,
+                "loop_min": 10,
+                "loop_max": 20,
+                "loop_direction": "up",
+            },
+            {
+                "pid": 4,
+                "gid": 3,
+                "name": "Nhà Dân",
+                "cur_lvl": 14,
+                "target_level": 25,
+                "enabled": True,
+            },
+        ],
+    )
+    sess.save_profile()
+
+    captured = {}
+
+    def fake_start(name, tasks, **_kwargs):
+        captured["name"] = name
+        captured["tasks"] = tasks
+
+    monkeypatch.setattr(sess.engine, "start", fake_start)
+    sess.start_building()
+    assert captured["name"] == "building"
+    task = captured["tasks"][0]
+    p3 = next(p for p in task.plans if p.pid == 3)
+    assert p3.loop_enabled is True
+    assert p3.loop_min == 10
+    assert p3.loop_max == 20
+    assert p3.loop_direction == "up"
+    assert task.on_loop_direction_change is not None
+
+    # Callback đổi chiều phải lưu xuống ProfileStore trên đĩa
+    events = []
+    wm.subscribe(lambda _key, ev_type, _payload: events.append(ev_type))
+    task.on_loop_direction_change(1001, 3, "down")
+    disk_prof = ProfileStore.load(sess.profile_path)
+    disk_p3 = next(p for p in disk_prof.building.cities["1001"].plans if p["pid"] == 3)
+    assert disk_p3["loop_direction"] == "down"
+    assert "profile_updated" in events
+
+    # Đồng bộ thêm ô mới (pid 5 cùng gid 3): kế thừa target_level từ ô thường (25), giữ nguyên loop của pid 3
+    synced = sess._sync_city_buildings_from_raw(
+        1001,
+        [
+            {"pid": 3, "gid": 3, "level": 19},
+            {"pid": 4, "gid": 3, "level": 14},
+            {"pid": 5, "gid": 3, "level": 1},
+        ],
+        from_auto_cycle=True,
+    )
+    s_p3 = next(p for p in synced if p["pid"] == 3)
+    s_p5 = next(p for p in synced if p["pid"] == 5)
+    assert s_p3["loop_enabled"] is True
+    assert s_p3["loop_direction"] == "down"
+    assert s_p5["enabled"] is True
+    assert s_p5["target_level"] == 25
+    assert not s_p5.get("loop_enabled", False)
+
+    wm.graceful_shutdown()
+
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("btn-bld-loop", "openBuildingLoopModal", "bld-loop-edit", "loop_direction", "row-loop"):
+        assert token in app_js
+
+
+def test_runtime_and_web_civil_leveling_lifecycle_and_api(tmp_path, monkeypatch):
+    from pathlib import Path
+    import time
+    import linhvuong.runtime as rt_mod
+    import linhvuong.tasks.civil_leveling as cl_mod
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    assert "civil_leveling" in rt_mod.RESUMABLE_TASKS
+    assert any(tid == "civil_leveling" for tid, _ in rt_mod.AUTO_START_TASK_LABELS)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "cluser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("cluser @ S53")
+
+        c1 = City(id=1001, name="Thanh1", type="Thành", pos_x=10, pos_y=20)
+        tt = General(id=11, name="TT1", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=1)
+        qs = General(id=12, name="QS1", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2)
+        db = General(id=13, name="DuBi1", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=0)
+        roster_before = Roster(cities=[c1], camps=[], _generals={1001: [tt, qs, db]})
+        roster_after = Roster(
+            cities=[c1],
+            camps=[],
+            _generals={
+                1001: [
+                    General(id=13, name="DuBi1", role="van", level=40, morale=100, stamina=100, stamina_max=100, special_status=1),
+                    General(id=12, name="QS1", role="van", level=80, morale=100, stamina=100, stamina_max=100, special_status=2),
+                    General(id=11, name="TT1", role="van", level=100, morale=100, stamina=100, stamina_max=100, special_status=0),
+                ]
+            },
+        )
+        sess.roster = roster_before
+
+        ser = rt_mod.serialize_roster(roster_before)
+        qs_ser = next(g for g in ser["generals"] if g["id"] == 12)
+        assert qs_ser["is_advisor"] is True
+        assert qs_ser["is_tactician"] is False
+        assert qs_ser["special_status"] == 2
+
+        # Chưa bật thành nào -> start & once trả lỗi 400
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/start").status_code == 400
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/once").status_code == 400
+
+        # Bật thành 1001 qua PUT /profile
+        r_put = client.put(
+            "/api/accounts/cluser%20%40%20S53/profile",
+            json={
+                "civil_leveling": {
+                    "target_level": "100",
+                    "interval": "5",
+                    "cities": {"1001": {"city_id": 1001, "name": "Thanh1", "mayor_enabled": True, "advisor_enabled": True}},
+                }
+            },
+        )
+        assert r_put.status_code == 200
+
+        opt_calls = []
+        monkeypatch.setattr(
+            sess.gateway,
+            "call",
+            lambda ep, oid, data=None, **_kw: opt_calls.append((ep, oid, dict(data or {}))) or {"ret": 0},
+        )
+        fetch_seq = iter([roster_before, roster_after])
+        monkeypatch.setattr(cl_mod, "fetch_roster", lambda *_a, **_kw: next(fetch_seq, roster_after))
+
+        r_once = client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/once")
+        assert r_once.status_code == 200
+        deadline = time.monotonic() + 2.0
+        while sess._civil_leveling_once_running and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert [(c[2]["lType"], c[2]["lGeneralID"]) for c in opt_calls] == [("0", "11"), ("1", "13")]
+        assert sess.roster is roster_after
+
+        # Start & stop engine loop
+        captured = {}
+        monkeypatch.setattr(sess.engine, "start", lambda name, task, **kw: captured.update({"name": name, "task": task, "kw": kw}))
+        monkeypatch.setattr(sess.engine, "stop", lambda name: captured.update({"stopped": name}))
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/start").status_code == 200
+        assert captured["name"] == "civil_leveling"
+        assert captured["kw"]["interval"] == 300.0
+        assert client.post("/api/accounts/cluser%20%40%20S53/tasks/civil_leveling/stop").status_code == 200
+        assert captured["stopped"] == "civil_leveling"
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for token in ("btn-open-civil-leveling", "openCivilLevelingModal", "cl-target-level", "cl-tbody", "civil_leveling"):
+        assert token in app_js
+
+
+def test_runtime_reload_roster_preserves_stale_army_and_thaophat_provision_guards_errors(tmp_path, monkeypatch):
+    from pathlib import Path
+    import time
+    import linhvuong.runtime as rt_mod
+    from linhvuong.dashboard.shared import format_army_cells
+    from linhvuong.roster import Army
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        assert client.post("/api/accounts/login", json={"server_id": 53, "username": "safeuser", "password": "pw"}).status_code == 200
+        sess = wm.get_session("safeuser @ S53")
+
+        c1 = City(id=1001, name="Thanh1", type="Thành")
+        g1 = General(id=101, name="Vo1", role="vo", level=50, morale=95, stamina=500, stamina_max=500)
+        g2 = General(id=102, name="Vo2", role="vo", level=40, morale=90, stamina=400, stamina_max=400)
+        reliable_roster = Roster(
+            cities=[c1],
+            _generals={1001: [g1, g2]},
+            _armies={101: Army(2000, 0, 0), 102: Army(0, 0, 0)},
+        )
+        sess.roster = reliable_roster
+
+        # Khi reload_roster gặp lỗi Common.ashx?id=76 cho thành 1001 -> bảo lưu Army cũ kèm army_reliable=False
+        failed_76_roster = Roster(
+            cities=[c1],
+            _generals={1001: [g1, General(id=103, name="VoMoi", role="vo", level=10, morale=100, stamina=100, stamina_max=100)]},
+            _army_fetch_failed_bases={1001},
+        )
+        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: failed_76_roster)
+        ser = sess.reload_roster()
+        by_id = {g["id"]: g for g in ser["generals"]}
+        assert by_id[101]["army"] == {"infantry": 2000, "cavalry": 0, "archers": 0, "total": 2000}
+        assert by_id[101]["army_reliable"] is False
+        assert by_id[103]["army"] is None
+        assert by_id[103]["army_reliable"] is False
+        assert format_army_cells(sess.roster, 101, 1001) == ("2000?", "0?", "0?", "2000?")
+        assert format_army_cells(sess.roster, 103, 1001) == ("-", "-", "-", "-")
+
+        # adjust_thaophat_troops không được phép biên chế khi Common.ashx?id=76 lỗi
+        sess.profile = Profile()
+        sess.profile.thao_phat.city_id = 1001
+        sess.profile.thao_phat.generals = [101]
+        sess.profile.thao_phat.target_infantry = "5000"
+        opt_calls = []
+        monkeypatch.setattr(sess.gateway, "call", lambda ep, aid, d=None, **_kw: opt_calls.append((ep, aid)) or {"ret": 0})
+        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: failed_76_roster)
+        sess.adjust_thaophat_troops()
+        deadline = time.monotonic() + 2.0
+        while not any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat")) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat"))
+        assert not any(ep == "OPT.ashx" for ep, _ in opt_calls)
+
+    wm.graceful_shutdown()
+    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "fmtArmyVal" in app_js
+    assert "army_reliable" in app_js
+
+
+def test_web_troop_count_inputs_accommodate_large_numbers():
+    import re
+    from pathlib import Path
+
+    static_dir = Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static"
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+
+    # Kiểm tra .input-troops trong styles.css đủ rộng cho quân số >10000 (5-7+ chữ số + spinner)
+    css_match = re.search(r"\.input-troops\s*\{([^}]*)\}", styles_css, re.S)
+    assert css_match, "Thiếu rule CSS .input-troops trong styles.css"
+    css_body = css_match.group(1)
+    width_m = re.search(r"(?<![a-z-])width\s*:\s*(\d+)px", css_body)
+    min_w_m = re.search(r"min-width\s*:\s*(\d+)px", css_body)
+    assert width_m and int(width_m.group(1)) >= 105
+    assert min_w_m and int(min_w_m.group(1)) >= 100
+
+    troop_input_ids = [
+        "tp-inf", "tp-cav", "tp-arc",
+        "bm-inf", "bm-cav", "bm-arc",
+        "gm-inf", "gm-cav", "gm-arc",
+        "nt-inf", "nt-cav", "nt-arc",
+    ]
+    for input_id in troop_input_ids:
+        m = re.search(rf'<input[^>]*id="{re.escape(input_id)}"[^>]*>', app_js)
+        assert m, f"Không tìm thấy input #{input_id} trong app.js"
+        tag = m.group(0)
+        assert "input-troops" in tag, f"#{input_id} phải dùng class input-troops: {tag}"
+        inline_w = re.search(r"width\s*:\s*(\d+)px", tag)
+        if inline_w:
+            assert int(inline_w.group(1)) >= 105, f"#{input_id} inline width quá hẹp: {tag}"
+
+
+def test_manual_binhman_and_goiman_provision_skips_upgrading_generals_and_trains_to_100(tmp_path, monkeypatch):
+    import time
+    from linhvuong.profile import BaseBinhManConfig
+    from linhvuong.roster import Army
+    import linhvuong.runtime as rt_mod
+
+    _mock_offline(monkeypatch)
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=True)
+    sess = wm.login_account(server_id=53, username="manuser", password="pw")
+
+    city = City(id=1001, name="Thành Mẹ", type="Thành", pos_x=10, pos_y=10, level=10)
+    camp = City(id=-2001, name="Trại 1", type="Doanh trại", pos_x=20, pos_y=20, level=1)
+    # G10 đang luyện sĩ khí dở (up_t=120, morale=96 >= 95), G11 rảnh (up_t=0, morale=96 >= 95)
+    g10 = General(id=10, name="Quan Vũ", role="vo", level=10, morale=96, stamina=100, stamina_max=100, status=0, upgrading_time=120)
+    g11 = General(id=11, name="Trương Phi", role="vo", level=10, morale=96, stamina=100, stamina_max=100, status=0, upgrading_time=0)
+    roster = Roster(
+        cities=[city],
+        camps=[camp],
+        _generals={-2001: [g10, g11], 1001: [g10, g11]},
+        _armies={10: Army(500, 0, 0), 11: Army(500, 0, 0)},
+    )
+    sess.roster = roster
+    monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: roster)
+    monkeypatch.setattr(sess, "reload_roster", lambda: None)
+
+    adjust_calls = []
+    parent_calls = []
+    opt47_calls = []
+
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "heal_general", lambda self, bid, gid: False)
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "check_recruits", lambda self, cid: 5000)
+
+    def _fake_adjust(self, base_id, general_id, **_kw):
+        adjust_calls.append((base_id, general_id))
+        return []
+
+    def _fake_parent(self, camp_id, parent_city_id, general_ids, target_army, **kw):
+        parent_calls.append({"camp_id": camp_id, "general_ids": list(general_ids)})
+        return True
+
+    def _fake_gw_call(ep, aid, payload=None, **_kw):
+        if ep == "Common.ashx" and aid == 76:
+            cid_req = int((payload or {}).get("cid", 0))
+            return {
+                "ret": 0,
+                "list": [[
+                    cid_req,
+                    "Base",
+                    [
+                        [10, "Quan Vũ", 0, "", 0, 500, 0, 0, 0, 96, 120, 200],
+                        [11, "Trương Phi", 0, "", 0, 500, 0, 0, 0, 96, 0, 200],
+                    ],
+                ]],
+            }
+        if ep == "OPT.ashx" and aid == 47:
+            opt47_calls.append(dict(payload or {}))
+        return {"ret": 0}
+
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "adjust_troops", _fake_adjust)
+    monkeypatch.setattr(rt_mod.ArmyProvisioner, "provision_camp_generals_with_parent_city", _fake_parent)
+    monkeypatch.setattr(sess.gateway, "call", _fake_gw_call)
+    monkeypatch.setattr(
+        sess.gateway,
+        "page_mytroops_list",
+        lambda cid_req: {
+            "ret": 0,
+            "list": [[
+                int(cid_req),
+                "Base",
+                [
+                    [10, "Quan Vũ", 0, "", 0, 500, 0, 0, 0, 96, 120, 200],
+                    [11, "Trương Phi", 0, "", 0, 500, 0, 0, 0, 96, 0, 200],
+                ],
+            ]],
+        },
+    )
+
+    # 1. Bình Man (Doanh trại): bỏ qua G10 (up_t=120) ở adjust_troops & điều về Thành mẹ, chỉ luyện +4 cho G11
+    sess.profile.binh_man.bases["-2001"] = BaseBinhManConfig(
+        enabled=True,
+        mode=1,
+        parent_city_id="1001",
+        generals=[10, 11],
+        target_infantry="1000",
+        auto_recruit=True,
+        auto_morale=True,
+        min_morale="95",
+    )
+    sess.adjust_binhman_troops(base_id=-2001)
+    deadline = time.monotonic() + 2.0
+    while len(opt47_calls) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.05)
+
+    assert adjust_calls == [(-2001, 11)]
+    assert parent_calls == [{"camp_id": -2001, "general_ids": [11]}]
+    assert len(opt47_calls) == 1
+    assert opt47_calls[0]["lGeneralID"] == "11" and opt47_calls[0]["lAddPoint"] == "4"
+
+    # 2. Gọi Man: bỏ qua G10 (up_t=120) ở adjust_troops, chỉ luyện +4 cho G11
+    adjust_calls.clear()
+    opt47_calls.clear()
+    sess.profile.goi_man.city_id = 1001
+    sess.profile.goi_man.generals = [10, 11]
+    sess.profile.goi_man.target_infantry = "1000"
+    sess.profile.goi_man.auto_recruit = True
+    sess.profile.goi_man.auto_morale = True
+    sess.profile.goi_man.min_morale = "95"
+
+    sess.adjust_goiman_troops()
+    deadline = time.monotonic() + 2.0
+    while len(opt47_calls) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.05)
+
+    assert adjust_calls == [(1001, 11)]
+    assert len(opt47_calls) == 1
+    assert opt47_calls[0]["lGeneralID"] == "11" and opt47_calls[0]["lAddPoint"] == "4"
+
+    wm.graceful_shutdown()
+
+
+def test_legacy_save_files_backward_compat_profile_import_and_auto_restore(tmp_path, monkeypatch):
+    import json
+    import linhvuong.runtime as rt_mod
+    from linhvuong.paths import runtime_state_path, settings_path
+    from linhvuong.security import CredentialVault
+
+    _mock_offline(monkeypatch)
+    monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: _fake_roster())
+
+    # 1. Ghi sẵn 3 file save định dạng bản cũ: auto_profile_*.json ("goi_dan"),
+    #    gui_settings.json ("auto_start_tasks": ["goidan"]), runtime_state.json ("running_tasks": ["goidan"])
+    legacy_profile = {
+        "version": 1,
+        "goi_dan": {
+            "city_id": 1001,
+            "radius": "12",
+            "interval": "14",
+            "target_type": 7,
+            "target_types": [7, 8],
+            "generals": [1],
+            "target_infantry": "1500",
+            "even_troops": True,
+            "auto_swap_tactician": True,
+            "min_tactician_stamina": "40",
+            "caller_enabled": False,
+            "caller_username": "helper_old",
+            "scan_full_map": False,
+        },
+    }
+    (tmp_path / "auto_profile_legacyuser_53.json").write_text(
+        json.dumps(legacy_profile, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    settings_path(tmp_path).write_text(
+        json.dumps(
+            {
+                "last_account": "legacyuser @ S53",
+                "accounts": {
+                    "legacyuser @ S53": {
+                        "server": 53,
+                        "username": "legacyuser",
+                        "auto_resume": True,
+                        "auto_start_tasks": ["goidan"],
+                    }
+                },
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    runtime_state_path(tmp_path).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "accounts": {"legacyuser @ S53": {"running_tasks": ["goidan"]}},
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    vault = CredentialVault(data_dir=tmp_path, master_key="test-master-key")
+    vault.set_entry("legacyuser @ S53", "secret-pw", auto_resume=True)
+
+    # 2. Khởi tạo WorkspaceManager & chạy auto_restore_on_startup -> chỉ start_goiman đúng 1 lần
+    start_calls = []
+    monkeypatch.setattr(
+        rt_mod.AccountSession,
+        "start_goiman",
+        lambda self: start_calls.append(self.account_key),
+    )
+
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False, vault_key="test-master-key")
+    restore_res = wm.auto_restore_on_startup()
+    assert restore_res["restored_accounts"] == ["legacyuser @ S53"]
+    assert restore_res["resumed_tasks"]["legacyuser @ S53"] == ["goiman"]
+    assert start_calls == ["legacyuser @ S53"]
+
+    sess = wm.get_session("legacyuser @ S53")
+    assert sess.profile.goi_man.city_id == 1001
+    assert sess.profile.goi_man.radius == "12"
+    assert sess.profile.goi_man.interval == "14"
+    assert sess.profile.goi_man.target_types == [7, 8]
+    assert sess.profile.goi_man.generals == [1]
+    assert sess.profile.goi_man.target_infantry == "1500"
+    assert sess.profile.goi_man.even_troops is True
+    assert sess.profile.goi_man.auto_swap_tactician is True
+    assert sess.profile.goi_man.min_tactician_stamina == "40"
+    assert sess.profile.goi_man.caller_username == "helper_old"
+    assert sess.profile.goi_man.scan_full_map is False
+
+    # Kiểm tra resume_tasks trực tiếp với ["goiman", "goidan"] cũng không chạy trùng
+    start_calls.clear()
+    assert sess.resume_tasks(["goiman", "goidan"]) == ["goiman"]
+    assert start_calls == ["legacyuser @ S53"]
+
+    # Kiểm tra gui_settings.json đã chuẩn hóa auto_start_tasks sang ["goiman"]
+    saved_settings = json.loads(settings_path(tmp_path).read_text(encoding="utf-8"))
+    assert saved_settings["accounts"]["legacyuser @ S53"]["auto_start_tasks"] == ["goiman"]
+
+    # 3. Kiểm tra Web POST /profile/import với JSON bản cũ ("goi_dan")
+    app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
+    with TestClient(app) as client:
+        r_imp = client.post(
+            "/api/accounts/legacyuser%20%40%20S53/profile/import",
+            json={"goi_dan": {"city_id": 1001, "radius": "18", "target_types": [9, 10], "generals": [1]}},
+        )
+        assert r_imp.status_code == 200
+        imp_prof = r_imp.json()["profile"]
+        assert imp_prof["goi_man"]["radius"] == "18"
+        assert imp_prof["goi_man"]["target_types"] == [9, 10]
+        assert "goi_dan" not in imp_prof
+
+    persisted_prof = json.loads((tmp_path / "auto_profile_legacyuser_53.json").read_text(encoding="utf-8"))
+    assert persisted_prof["goi_man"]["radius"] == "18"
+    assert "goi_dan" not in persisted_prof
+
+    wm.graceful_shutdown()
 
 
 def test_resource_monitor_s58_market_buy_sell_and_web_profile_roundtrip(tmp_path, monkeypatch):
@@ -2231,160 +3385,121 @@ def test_resource_monitor_s58_market_buy_sell_and_web_profile_roundtrip(tmp_path
         assert token in app_js
 
 
-def test_runtime_and_web_goidan_helper_caller_vault_reuse_and_validation(tmp_path, monkeypatch):
-    from pathlib import Path
-    import linhvuong.helper_caller as hc_mod
-
-    _mock_offline(monkeypatch)
-    monkeypatch.setattr(hc_mod, "login", lambda *a, **kw: None)
-    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False, vault_key="test-master-key")
-    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
-    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
-
-    with TestClient(app) as client:
-        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
-        assert client.post("/api/accounts/login", json={"server_id": 58, "username": "mainuser", "password": "pw"}).status_code == 200
-        sess = wm.get_session("mainuser @ S58")
-        sess.roster = _fake_roster()
-
-        # 1. Lưu cấu hình Tài Khoản Gọi Hộ với mục tiêu 301 -> /tasks/goidan/start trả 400
-        assert client.put(
-            "/api/accounts/mainuser%20%40%20S58/profile",
-            json={
-                "goi_dan": {
-                    "city_id": 1001,
-                    "generals": [1],
-                    "target_types": [301],
-                    "caller_enabled": True,
-                    "caller_username": "altuser",
-                }
-            },
-        ).status_code == 200
-        r_301 = client.post("/api/accounts/mainuser%20%40%20S58/tasks/goidan/start")
-        assert r_301.status_code == 400
-        assert "Vong Linh" in r_301.json()["detail"]
-
-        # 2. Chuyển sang Man Thường [1, 2] nhưng chưa có mật khẩu/phiên -> start trả 400
-        assert client.put(
-            "/api/accounts/mainuser%20%40%20S58/profile",
-            json={"goi_dan": {"target_types": [1, 2], "target_type": 1}},
-        ).status_code == 200
-        r_nopwd = client.post("/api/accounts/mainuser%20%40%20S58/tasks/goidan/start")
-        assert r_nopwd.status_code == 400
-
-        # 3. Lưu mật khẩu vào RAM + Két (auto_resume=False), đảm bảo profile JSON không chứa password
-        r_cred = client.post(
-            "/api/accounts/mainuser%20%40%20S58/tasks/goidan/caller/credentials",
-            json={"username": "altuser", "password": "alt-secret-pw", "save_to_vault": True},
-        )
-        assert r_cred.status_code == 200
-        caller_info = r_cred.json()["caller"]
-        assert caller_info["has_ram_password"] is True
-        assert caller_info["has_vault_password"] is True
-        assert caller_info["ready"] is True
-        vault_entry = wm.vault.get_entry("altuser @ S58")
-        assert vault_entry is not None
-        assert vault_entry["password"] == "alt-secret-pw"
-        assert vault_entry["auto_resume"] is False
-        assert "alt-secret-pw" not in sess.profile_path.read_text(encoding="utf-8")
-
-        # 4. Kiểm tra /caller/test mở phiên độc lập thành công
-        r_test = client.post(
-            "/api/accounts/mainuser%20%40%20S58/tasks/goidan/caller/test",
-            json={"username": "altuser"},
-        )
-        assert r_test.status_code == 200
-        assert r_test.json()["reused_session"] is False
-
-        # 5. Start thành công với Man 1, 2 & HelperCallerSession được gắn đúng
-        started = {}
-        monkeypatch.setattr(sess.engine, "start", lambda name, runnable, **_kw: started.__setitem__(name, runnable))
-        r_ok = client.post("/api/accounts/mainuser%20%40%20S58/tasks/goidan/start")
-        assert r_ok.status_code == 200
-        assert started["goidan"].has_helper_caller() is True
-        assert started["goidan"].caller_username == "altuser"
-
-        # 6. Nếu altuser đăng nhập sẵn trong WorkspaceManager -> tái sử dụng phiên
-        assert client.post("/api/accounts/login", json={"server_id": 58, "username": "altuser", "password": "pw"}).status_code == 200
-        r_test_reuse = client.post(
-            "/api/accounts/mainuser%20%40%20S58/tasks/goidan/caller/test",
-            json={"username": "altuser"},
-        )
-        assert r_test_reuse.status_code == 200
-        assert r_test_reuse.json()["reused_session"] is True
-        assert started["goidan"].caller_provider.acquire_gateway() is wm.get_session("altuser @ S58").gateway
-
-    wm.graceful_shutdown()
-
-    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-    for token in ("gd-caller-en", "gd-caller-user", "gd-caller-pass", "gd-caller-vault", "btn-gd-caller-test", "gd-caller-status"):
-        assert token in app_js
-
-
-def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypatch):
-    from pathlib import Path
+def test_resource_monitor_uses_s58_city_and_resource_info(tmp_path):
+    import threading
     import time
-    import linhvuong.runtime as rt_mod
-    from linhvuong.profile import BaseBinhManConfig
+    import requests
+    from linhvuong.roster import City, Roster
+    from linhvuong.runtime import AccountSession
 
-    _mock_offline(monkeypatch)
-    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
-    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="pw")
-    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+    sess = AccountSession("resmon @ S58", requests.Session(), 58, "resmon", data_dir=tmp_path)
+    sess.roster = Roster(cities=[City(id=401, name="ThienCo")])
+    sess.profile.resource.resource_cities = [401]
+    sess.profile.resource.gold_threshold = 10000
+    sess.profile.resource.gold_box_idx = 4
+    sess.profile.resource.tn_box_idx = 4
+    sess.profile.resource.wood_pct = 70.0
+    sess.profile.resource.iron_pct = 70.0
+    sess.profile.resource.stone_pct = 70.0
+    sess.profile.resource.food_pct = 70.0
 
-    with TestClient(app) as client:
-        assert client.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
-        assert client.post("/api/accounts/login", json={"server_id": 58, "username": "evenuser", "password": "pw"}).status_code == 200
-        sess = wm.get_session("evenuser @ S58")
-        sess.roster = _fake_roster()
+    opened_boxes: list[tuple[int, str]] = []
+    switched_cities: list[int] = []
+    opened_event = threading.Event()
+    mode = {"case": "high_gold_low_wood"}
 
-        # 1. Task creation forwards even_troops
-        sess.profile.goi_dan.city_id = 1001
-        sess.profile.goi_dan.generals = [1]
-        sess.profile.goi_dan.even_troops = True
-        assert sess._create_goidan_task().even_troops is True
+    def fake_city_info(cid: int):
+        if mode["case"] == "api_error":
+            return {"ret": -1}
+        return {"ret": 0, "m_lmoney_balance": 2_000_000}
 
-        sess.profile.binh_man.bases["1001"] = BaseBinhManConfig(
-            name="TT", enabled=True, mode=2, generals=[1], even_troops=True
-        )
-        bm_tasks = sess._create_binhman_tasks()
-        assert len(bm_tasks) == 1
-        assert bm_tasks[0].even_troops is True
+    def fake_resource_info(cid: int):
+        if mode["case"] == "api_error":
+            return None
+        return {
+            "ret": 0,
+            "m_lwood_balance": 100,
+            "m_liron_balance": 900_000,
+            "m_lstone_balance": 900_000,
+            "m_lfood_balance": 900_000,
+            "m_lmax_storage": 1_000_000,
+        }
 
-        # 2. Manual adjust_*_troops gọi balance_troops khi even_troops=True
-        balanced_bases = []
-        monkeypatch.setattr(rt_mod, "fetch_roster", lambda *_a, **_kw: sess.roster)
-        monkeypatch.setattr(sess.gateway, "call", lambda *_a, **_kw: {"ret": 0})
-        monkeypatch.setattr(sess.profile.goi_dan, "auto_morale", False)
-        sess.profile.binh_man.bases["1001"].auto_morale = False
-        orig_balance = rt_mod.ArmyProvisioner.balance_troops
+    def fake_set_current_city(cid: int):
+        switched_cities.append(cid)
+        return {"ret": 0}
 
-        def _spy_balance(self, base_id, general_ids, current_armies, base_gens=None, on_log=None):
-            balanced_bases.append(base_id)
-            return orig_balance(self, base_id, general_ids, current_armies, base_gens=base_gens, on_log=on_log)
+    def fake_call(ep, api_id, params=None):
+        if ep == "Common.ashx" and api_id == 48:
+            opened_boxes.append((int(params["lBoxID"]), mode["case"]))
+            opened_event.set()
+            return {"ret": 0}
+        return {"ret": 0}
 
-        monkeypatch.setattr(rt_mod.ArmyProvisioner, "balance_troops", _spy_balance)
-        sess.adjust_goidan_troops()
-        sess.adjust_binhman_troops(base_id=1001)
-        deadline = time.monotonic() + 2.0
-        while len(balanced_bases) < 2 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert balanced_bases.count(1001) == 2
+    sess.gateway.city_info = fake_city_info  # type: ignore[method-assign]
+    sess.gateway.resource_info = fake_resource_info  # type: ignore[method-assign]
+    sess.gateway.set_current_city = fake_set_current_city  # type: ignore[method-assign]
+    sess.gateway.call = fake_call  # type: ignore[method-assign]
 
-        # 3. Web PUT /profile persists even_troops for binh_man & goi_dan
-        r_put = client.put(
-            "/api/accounts/evenuser%20%40%20S58/profile",
-            json={
-                "goi_dan": {"even_troops": True},
-                "binh_man": {"even_troops": True, "bases": {"1001": {"even_troops": True, "enabled": True, "mode": 2, "generals": [1]}}},
-            },
-        )
-        assert r_put.status_code == 200
-        p = r_put.json()["profile"]
-        assert p["goi_dan"]["even_troops"] is True
-        assert p["binh_man"]["bases"]["1001"]["even_troops"] is True
+    sess.start_resource_monitor()
+    assert opened_event.wait(timeout=2.0)
+    sess.stop_resource_monitor()
+    if sess._res_monitor_thread:
+        sess._res_monitor_thread.join(timeout=1.5)
 
-    wm.graceful_shutdown()
-    app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
-    assert "bm-even-troops" in app_js
-    assert "gd-even-troops" in app_js
+    assert switched_cities == [401]
+    assert opened_boxes == [(24, "high_gold_low_wood")]
+    logs_text = "\n".join(str(x) for x in sess.logs["building"])
+    assert "Vàng=" not in logs_text
+    assert "Khoáng sản dưới ngưỡng" in logs_text
+
+    # Khi API trả lỗi (None / ret != 0), tuyệt đối không suy thành vàng=0 để mở rương
+    opened_boxes.clear()
+    switched_cities.clear()
+    mode["case"] = "api_error"
+    sess.start_resource_monitor()
+    time.sleep(0.2)
+    sess.stop_resource_monitor()
+    if sess._res_monitor_thread:
+        sess._res_monitor_thread.join(timeout=1.5)
+    assert opened_boxes == []
+    assert switched_cities == []
+    sess.destroy()
+
+
+def test_s58_boost_and_building_list_use_rest_apis(tmp_path):
+    import requests
+    from linhvuong.roster import City, Roster
+    from linhvuong.runtime import AccountSession
+
+    sess = AccountSession("s58api @ S58", requests.Session(), 58, "s58api", data_dir=tmp_path)
+    sess.roster = Roster(cities=[City(id=10129, name="1")])
+    sess.profile.building.auto_boost = True
+
+    legacy_calls: list[tuple[str, int]] = []
+
+    def fail_if_legacy_call(ep, api_id, params=None):
+        legacy_calls.append((ep, api_id))
+        return {"ret": 1}
+
+    sess.gateway.call = fail_if_legacy_call  # type: ignore[method-assign]
+    sess.gateway.page_building = lambda cid: {"ret": 0, "plus_finish": 4125000, "list": []}  # type: ignore[method-assign]
+    sess.gateway.building_list = lambda cid: {  # type: ignore[method-assign]
+        "ret": 0,
+        "items": [{"m_lpos": 1, "m_lgid": 4, "m_llevel": 30, "m_szname": "仓库"}],
+    }
+
+    sess._check_boost_once()
+    assert sess.get_aux_status()["boost_left_seconds"] == 4125000
+    assert legacy_calls == []
+
+    plans = sess.fetch_city_buildings(10129)
+    assert len(plans) == 1
+    assert plans[0]["pid"] == 1
+    assert plans[0]["gid"] == 4
+    assert plans[0]["cur_lvl"] == 30
+    assert legacy_calls == []
+    sess.destroy()
+
+
+

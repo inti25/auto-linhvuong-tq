@@ -1,4 +1,4 @@
-"""Phân hệ Quản lý Xây Dựng Công Trình Đa Thành trên Dashboard."""
+"""Phân hệ Xây Dựng Công Trình Đa Căn Cứ & Layout Tab Nội Chính trên Dashboard."""
 
 import json
 import threading
@@ -8,14 +8,21 @@ from pathlib import Path
 from tkinter import messagebox as _default_messagebox, ttk
 from typing import Optional
 
-from ..tasks.building import BUILDING_NAMES, CHEST_MAPPING, BuildingPlan, BuildingTask as _DefaultBuildingTask
-from ..tasks.logistics import TRANSFER_WEAPONS_DATA
+from ..tasks.building import (
+    BUILDING_NAMES,
+    MAX_LOOP_LEVEL,
+    MIN_LOOP_LEVEL,
+    BuildingPlan,
+    BuildingTask as _DefaultBuildingTask,
+    compute_initial_loop_direction,
+    validate_loop_bounds,
+)
 from .runners import BuildingAutoRunner as _DefaultBuildingAutoRunner
-from .shared import BG, CARD, FG, MUTED, resolve_dashboard_symbol
+from .shared import ACCENT, BG, CARD, FG, MUTED, resolve_dashboard_symbol
 
 
 class BuildingMixin:
-    """Quản lý giao diện Tab Nội Chính & Hàng Đợi Xây Dựng đa thành."""
+    """Quản lý Tab Nội Chính & Nghiên Cứu (Cột 1 & Cột 2), Hàng Đợi Xây Dựng và nhật ký Nội Chính."""
 
     def _collect_building_profile_dict(self) -> dict:
         self._save_current_bld_tree_to_cache()
@@ -41,19 +48,17 @@ class BuildingMixin:
                     base_name = b.name
             if not base_name and hasattr(self, "bld_bases_tree") and self.bld_bases_tree.exists(str(cid)):
                 base_name = self.bld_bases_tree.item(str(cid), "text")
+            is_enabled = cid in self._selected_building_cities
+            is_resource = cid in self._selected_resource_cities
             cities_cfg[str(cid)] = {
                 "name": base_name,
-                "enabled": cid in self._selected_building_cities,
-                "resource": cid in self._selected_resource_cities,
+                "enabled": is_enabled,
+                "resource": is_resource,
                 "plans": plans,
             }
 
         return {
-            "slots": (
-                int(self.bld_slots_combo.get())
-                if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get()
-                else 3
-            ),
+            "slots": int(self.bld_slots_combo.get()) if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get() else 3,
             "auto_speedup": bool(self.bld_speedup_var.get()) if hasattr(self, "bld_speedup_var") else False,
             "speedup_item": self.bld_speedup_item_combo.get() if hasattr(self, "bld_speedup_item_combo") else "Ngân Bảo",
             "speedup_hours": self.bld_speedup_hours_var.get() if hasattr(self, "bld_speedup_hours_var") else "1",
@@ -187,7 +192,7 @@ class BuildingMixin:
         body.rowconfigure(0, weight=1)
 
         # ---------------------------------------------------------------------
-        # CỘT 1 (TRÁI): Chức năng, Danh sách thành, Dịch Trại
+        # CỘT 1 (TRÁI): Chức năng, Danh sách thành, Tăng tốc
         # ---------------------------------------------------------------------
         col1 = tk.Frame(body, bg=BG)
         col1.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
@@ -198,12 +203,8 @@ class BuildingMixin:
 
         r_f1 = tk.Frame(f_func, bg=BG)
         r_f1.pack(fill="x", padx=4, pady=2)
-        ttk.Button(r_f1, text="Làm Mới", style="Action.TButton", command=self.reload).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
-        ttk.Button(r_f1, text="Xem Log", style="Action.TButton", command=self._open_log_window).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
+        ttk.Button(r_f1, text="Làm Mới", style="Action.TButton", command=self.reload).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f1, text="Xem Log", style="Action.TButton", command=self._open_log_window).pack(side="left", expand=True, fill="x", padx=2)
 
         r_f2 = tk.Frame(f_func, bg=BG)
         r_f2.pack(fill="x", padx=4, pady=2)
@@ -211,37 +212,23 @@ class BuildingMixin:
         self.bld_start_btn.pack(side="left", expand=True, fill="x", padx=2)
         self.res_start_btn = ttk.Button(r_f2, text="Nghiên Cứu", style="Danger.TButton", command=self._toggle_research)
         self.res_start_btn.pack(side="left", expand=True, fill="x", padx=2)
-        self.res_monitor_btn = ttk.Button(
-            r_f2, text="Tài Nguyên", style="Danger.TButton", command=self._toggle_resource_monitor
-        )
+        self.res_monitor_btn = ttk.Button(r_f2, text="Tài Nguyên", style="Danger.TButton", command=self._toggle_resource_monitor)
         self.res_monitor_btn.pack(side="left", expand=True, fill="x", padx=2)
 
         r_f3 = tk.Frame(f_func, bg=BG)
         r_f3.pack(fill="x", padx=4, pady=2)
-        ttk.Button(
-            r_f3, text="Chọn", style="Success.TButton", command=lambda: self._set_selected_base_state(True)
-        ).pack(side="left", expand=True, fill="x", padx=2)
-        ttk.Button(
-            r_f3, text="Bỏ Chọn", style="Danger.TButton", command=lambda: self._set_selected_base_state(False)
-        ).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f3, text="Chọn", style="Success.TButton", command=lambda: self._set_selected_base_state(True)).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f3, text="Bỏ Chọn", style="Danger.TButton", command=lambda: self._set_selected_base_state(False)).pack(side="left", expand=True, fill="x", padx=2)
 
         r_f4 = tk.Frame(f_func, bg=BG)
         r_f4.pack(fill="x", padx=4, pady=2)
-        ttk.Button(
-            r_f4, text="Chọn Tất Cả", style="Success.TButton", command=lambda: self._select_all_bld_bases(True)
-        ).pack(side="left", expand=True, fill="x", padx=2)
-        ttk.Button(
-            r_f4, text="Bỏ Tất Cả", style="Danger.TButton", command=lambda: self._select_all_bld_bases(False)
-        ).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f4, text="Chọn Tất Cả", style="Success.TButton", command=lambda: self._select_all_bld_bases(True)).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f4, text="Bỏ Tất Cả", style="Danger.TButton", command=lambda: self._select_all_bld_bases(False)).pack(side="left", expand=True, fill="x", padx=2)
 
         r_f5 = tk.Frame(f_func, bg=BG)
         r_f5.pack(fill="x", padx=4, pady=2)
-        ttk.Button(r_f5, text="★ Chọn NC", style="Warning.TButton", command=self._set_selected_base_as_nc).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
-        ttk.Button(r_f5, text="✖ Bỏ NC", style="Action.TButton", command=self._clear_all_nc_bases).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
+        ttk.Button(r_f5, text="★ Chọn NC", style="Warning.TButton", command=self._set_selected_base_as_nc).pack(side="left", expand=True, fill="x", padx=2)
+        ttk.Button(r_f5, text="✖ Bỏ NC", style="Action.TButton", command=self._clear_all_nc_bases).pack(side="left", expand=True, fill="x", padx=2)
 
         # 2. Khung Danh sách thành
         f_bases = ttk.LabelFrame(col1, text="Danh sách thành", style="Card.TLabelframe")
@@ -269,7 +256,45 @@ class BuildingMixin:
         self.bld_bases_tree.bind("<<TreeviewSelect>>", self._on_bld_base_selected)
 
         # 3. Khung Dịch Trại
-        self._build_ditrai_panel(col1)
+        f_dt = ttk.LabelFrame(col1, text="🏕️ Dịch Trại", style="Card.TLabelframe")
+        f_dt.pack(fill="x", padx=2, pady=(4, 0))
+
+        # Doanh trại
+        r_dt1 = tk.Frame(f_dt, bg=BG)
+        r_dt1.pack(fill="x", padx=4, pady=2)
+        tk.Label(r_dt1, text="Trại:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(2, 4))
+        self.dt_camp_combo = ttk.Combobox(r_dt1, state="readonly", width=14)
+        self.dt_camp_combo.pack(side="left", fill="x", expand=True, padx=2)
+        self.dt_camp_combo.bind("<<ComboboxSelected>>", self._on_dt_camp_selected)
+
+        # Vị trí hiện tại
+        r_dt2 = tk.Frame(f_dt, bg=BG)
+        r_dt2.pack(fill="x", padx=4, pady=1)
+        self.dt_origin_lbl = tk.Label(r_dt2, text="Vị trí: (---, ---)", bg=BG, fg=ACCENT, font=("Segoe UI", 9, "bold"))
+        self.dt_origin_lbl.pack(side="left", padx=2)
+
+        # Tọa độ đích X, Y
+        r_dt3 = tk.Frame(f_dt, bg=BG)
+        r_dt3.pack(fill="x", padx=4, pady=2)
+        tk.Label(r_dt3, text="Đích X:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(2, 2))
+        ttk.Entry(r_dt3, textvariable=self.dt_dest_x_var, width=5).pack(side="left", padx=2)
+
+        tk.Label(r_dt3, text="Y:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(6, 2))
+        ttk.Entry(r_dt3, textvariable=self.dt_dest_y_var, width=5).pack(side="left", padx=2)
+
+        # Điều khiển Di Trại
+        r_dt4 = tk.Frame(f_dt, bg=BG)
+        r_dt4.pack(fill="x", padx=4, pady=3)
+        self.dt_start_btn = ttk.Button(r_dt4, text="▶ Dịch Trại", style="Success.TButton", command=self._start_ditrai)
+        self.dt_start_btn.pack(side="left", fill="x", expand=True, padx=2)
+        self.dt_stop_btn = ttk.Button(r_dt4, text="⏹ Dừng", style="Danger.TButton", command=self._stop_ditrai, state="disabled")
+        self.dt_stop_btn.pack(side="left", fill="x", expand=True, padx=2)
+
+        # Trạng thái
+        r_dt5 = tk.Frame(f_dt, bg=BG)
+        r_dt5.pack(fill="x", padx=4, pady=(1, 4))
+        self.dt_status_lbl = tk.Label(r_dt5, text="Trạng thái: Sẵn sàng", bg=BG, fg="#4ade80", font=("Segoe UI", 9, "bold"), anchor="w")
+        self.dt_status_lbl.pack(side="left", fill="x", expand=True, padx=2)
 
         # ---------------------------------------------------------------------
         # CỘT 2 (GIỮA): Quản lý nhà & Nâng cấp kỹ thuật
@@ -288,18 +313,10 @@ class BuildingMixin:
         bld_bar.pack(fill="x", padx=4, pady=2)
         tk.Label(bld_bar, text="Cấp mục tiêu:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(2, 2))
         ttk.Entry(bld_bar, textvariable=self.bld_target_lvl_var, width=3).pack(side="left", padx=2)
-        ttk.Button(bld_bar, text="Nâng", style="Success.TButton", command=self._set_bld_target_lvl).pack(
-            side="left", padx=2
-        )
-        ttk.Button(bld_bar, text="Hạ", style="Danger.TButton", command=self._lower_bld_target_lvl).pack(
-            side="left", padx=2
-        )
-        ttk.Button(bld_bar, text="↑", style="Action.TButton", width=3, command=self._move_bld_up).pack(
-            side="left", padx=2
-        )
-        ttk.Button(bld_bar, text="↓", style="Action.TButton", width=3, command=self._move_bld_down).pack(
-            side="left", padx=2
-        )
+        ttk.Button(bld_bar, text="Nâng", style="Success.TButton", command=self._set_bld_target_lvl).pack(side="left", padx=2)
+        ttk.Button(bld_bar, text="Hạ", style="Danger.TButton", command=self._lower_bld_target_lvl).pack(side="left", padx=2)
+        ttk.Button(bld_bar, text="↑", style="Action.TButton", width=3, command=self._move_bld_up).pack(side="left", padx=2)
+        ttk.Button(bld_bar, text="↓", style="Action.TButton", width=3, command=self._move_bld_down).pack(side="left", padx=2)
 
         r_spd = tk.Frame(self.bld_queue_frame, bg=BG)
         r_spd.pack(fill="x", padx=4, pady=(0, 2))
@@ -335,6 +352,12 @@ class BuildingMixin:
             activebackground=BG,
             font=("Segoe UI", 9),
         ).pack(side="left", padx=2)
+        ttk.Button(
+            bld_sub,
+            text="🔁 Xây liên tục",
+            style="Action.TButton",
+            command=self._open_continuous_build_dialog,
+        ).pack(side="right", padx=2)
 
         self.bld_tree = ttk.Treeview(
             self.bld_queue_frame,
@@ -355,6 +378,7 @@ class BuildingMixin:
 
         self.bld_tree.tag_configure("upgrade", background="#173322", foreground="#86efac")
         self.bld_tree.tag_configure("downgrade", background="#3a1d1d", foreground="#fca5a5")
+        self.bld_tree.tag_configure("loop", background="#1e2a4a", foreground="#93c5fd")
         self.bld_tree.tag_configure("completed", background=CARD, foreground=MUTED)
 
         self.bld_tree.pack(fill="both", expand=True, padx=4, pady=2)
@@ -363,58 +387,6 @@ class BuildingMixin:
         self._populate_default_buildings()
 
         # 2. Nâng cấp kỹ thuật
-        self._build_tech_queue_panel(col2)
-
-        # ---------------------------------------------------------------------
-        # CỘT 3 (PHẢI): Ngưỡng tài nguyên/rương, Phụ trợ, Chuyển quân, Lưu/Load
-        # ---------------------------------------------------------------------
-        col3 = tk.Frame(body, bg=BG)
-        col3.grid(row=0, column=2, sticky="nsew", padx=(4, 0))
-        self._build_internal_aux_col3(col3)
-
-    def _build_ditrai_panel(self, parent) -> None:
-        from .shared import ACCENT
-
-        f_dt = ttk.LabelFrame(parent, text="🏕️ Dịch Trại", style="Card.TLabelframe")
-        f_dt.pack(fill="x", padx=2, pady=(4, 0))
-
-        r_dt1 = tk.Frame(f_dt, bg=BG)
-        r_dt1.pack(fill="x", padx=4, pady=2)
-        tk.Label(r_dt1, text="Trại:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(2, 4))
-        self.dt_camp_combo = ttk.Combobox(r_dt1, state="readonly", width=14)
-        self.dt_camp_combo.pack(side="left", fill="x", expand=True, padx=2)
-        self.dt_camp_combo.bind("<<ComboboxSelected>>", self._on_dt_camp_selected)
-
-        r_dt2 = tk.Frame(f_dt, bg=BG)
-        r_dt2.pack(fill="x", padx=4, pady=1)
-        self.dt_origin_lbl = tk.Label(r_dt2, text="Vị trí: (---, ---)", bg=BG, fg=ACCENT, font=("Segoe UI", 9, "bold"))
-        self.dt_origin_lbl.pack(side="left", padx=2)
-
-        r_dt3 = tk.Frame(f_dt, bg=BG)
-        r_dt3.pack(fill="x", padx=4, pady=2)
-        tk.Label(r_dt3, text="Đích X:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(2, 2))
-        ttk.Entry(r_dt3, textvariable=self.dt_dest_x_var, width=5).pack(side="left", padx=2)
-
-        tk.Label(r_dt3, text="Y:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(6, 2))
-        ttk.Entry(r_dt3, textvariable=self.dt_dest_y_var, width=5).pack(side="left", padx=2)
-
-        r_dt4 = tk.Frame(f_dt, bg=BG)
-        r_dt4.pack(fill="x", padx=4, pady=3)
-        self.dt_start_btn = ttk.Button(r_dt4, text="▶ Dịch Trại", style="Success.TButton", command=self._start_ditrai)
-        self.dt_start_btn.pack(side="left", fill="x", expand=True, padx=2)
-        self.dt_stop_btn = ttk.Button(
-            r_dt4, text="⏹ Dừng", style="Danger.TButton", command=self._stop_ditrai, state="disabled"
-        )
-        self.dt_stop_btn.pack(side="left", fill="x", expand=True, padx=2)
-
-        r_dt5 = tk.Frame(f_dt, bg=BG)
-        r_dt5.pack(fill="x", padx=4, pady=(1, 4))
-        self.dt_status_lbl = tk.Label(
-            r_dt5, text="Trạng thái: Sẵn sàng", bg=BG, fg="#4ade80", font=("Segoe UI", 9, "bold"), anchor="w"
-        )
-        self.dt_status_lbl.pack(side="left", fill="x", expand=True, padx=2)
-
-    def _build_tech_queue_panel(self, col2) -> None:
         f_tech = ttk.LabelFrame(col2, text="Nâng cấp kỹ thuật", style="Card.TLabelframe")
         f_tech.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
 
@@ -422,21 +394,15 @@ class BuildingMixin:
         tech_bar.pack(fill="x", padx=4, pady=2)
         tk.Label(tech_bar, text="Cấp mục tiêu:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=(2, 2))
         ttk.Entry(tech_bar, textvariable=self.res_target_lvl_var, width=3).pack(side="left", padx=2)
-        ttk.Button(tech_bar, text="OK", style="Action.TButton", command=self._set_res_target_lvl_all).pack(
-            side="left", padx=2
-        )
-        ttk.Button(tech_bar, text="↑", style="Action.TButton", width=3, command=self._move_res_up).pack(
-            side="left", padx=2
-        )
-        ttk.Button(tech_bar, text="↓", style="Action.TButton", width=3, command=self._move_res_down).pack(
-            side="left", padx=2
-        )
+        ttk.Button(tech_bar, text="OK", style="Action.TButton", command=self._set_res_target_lvl_all).pack(side="left", padx=2)
+        ttk.Button(tech_bar, text="↑", style="Action.TButton", width=3, command=self._move_res_up).pack(side="left", padx=2)
+        ttk.Button(tech_bar, text="↓", style="Action.TButton", width=3, command=self._move_res_down).pack(side="left", padx=2)
 
         tech_sub = tk.Frame(f_tech, bg=BG)
         tech_sub.pack(fill="x", padx=4, pady=(0, 2))
         tk.Checkbutton(
             tech_sub,
-            text="墨子 (đến dưới 24h)",
+            text="Mặc Tử (đến dưới 24h)",
             variable=self.res_art_var,
             bg=BG,
             fg=FG,
@@ -481,477 +447,10 @@ class BuildingMixin:
         self.res_tree.bind("<<TreeviewSelect>>", self._on_res_tree_selected)
         self._populate_all_techs()
 
-    def _build_internal_aux_col3(self, col3) -> None:
-        # 1. Thiết lập ngưỡng tài nguyên và rương
-        f_res_thresh = ttk.LabelFrame(col3, text="Thiết lập ngưỡng tài nguyên và rương", style="Card.TLabelframe")
-        f_res_thresh.pack(fill="x", padx=2, pady=(0, 4))
-
-        tk.Checkbutton(
-            f_res_thresh,
-            text="Mở khi thiếu lúc xây dựng",
-            variable=self.bld_open_box_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(anchor="w", padx=6, pady=(2, 2))
-
-        r_v = tk.Frame(f_res_thresh, bg=BG)
-        r_v.pack(fill="x", padx=6, pady=1)
-        tk.Label(r_v, text="Vàng:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_v, textvariable=self.res_gold_thresh_var, width=12).pack(side="left", padx=4)
-
-        r_tn1 = tk.Frame(f_res_thresh, bg=BG)
-        r_tn1.pack(fill="x", padx=6, pady=1)
-        tk.Label(r_tn1, text="Gỗ (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_tn1, textvariable=self.res_wood_pct_var, width=4).pack(side="left", padx=(2, 10))
-        tk.Label(r_tn1, text="Sắt (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_tn1, textvariable=self.res_iron_pct_var, width=4).pack(side="left", padx=2)
-
-        r_tn2 = tk.Frame(f_res_thresh, bg=BG)
-        r_tn2.pack(fill="x", padx=6, pady=1)
-        tk.Label(r_tn2, text="Đá (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_tn2, textvariable=self.res_stone_pct_var, width=4).pack(side="left", padx=(2, 10))
-        tk.Label(r_tn2, text="Thực (%):", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_tn2, textvariable=self.res_food_pct_var, width=4).pack(side="left", padx=2)
-
-        box_options = [
-            "1: 民生之囊 - Dân Sinh Bảo Nang",
-            "6: 民生之幡 - Dân Sinh Bảo Phiên",
-            "11: 民生之匣 - Dân Sinh Chi Hạp",
-            "16: 民生之椟 - Dân Sinh Chi Độc",
-            "24: 民生之鼎 - Dân Sinh Bảo Đỉnh",
-            "35: 白金资源礼盒 - Bạch Kim Tài Nguyên Lễ Hộp",
-        ]
-
-        r_box1 = tk.Frame(f_res_thresh, bg=BG)
-        r_box1.pack(fill="x", padx=6, pady=2)
-        tk.Label(r_box1, text="Rương Vàng:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.res_gold_box_combo = ttk.Combobox(r_box1, state="readonly", width=32, values=box_options)
-        self.res_gold_box_combo.set(box_options[2])
-        self.res_gold_box_combo.pack(side="left", fill="x", expand=True, padx=4)
-
-        r_box2 = tk.Frame(f_res_thresh, bg=BG)
-        r_box2.pack(fill="x", padx=6, pady=2)
-        tk.Label(r_box2, text="Rương TN:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.res_tn_box_combo = ttk.Combobox(r_box2, state="readonly", width=32, values=box_options)
-        self.res_tn_box_combo.set(box_options[4])
-        self.res_tn_box_combo.pack(side="left", fill="x", expand=True, padx=4)
-        self.bld_box_combo = self.res_tn_box_combo
-
-        tk.Checkbutton(
-            f_res_thresh,
-            text="Ưu tiên mua ở chợ (Thành có Chợ)",
-            variable=self.res_prefer_market_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(anchor="w", padx=6, pady=(2, 1))
-
-        r_sell = tk.Frame(f_res_thresh, bg=BG)
-        r_sell.pack(fill="x", padx=6, pady=(1, 2))
-        tk.Checkbutton(
-            r_sell,
-            text="Bán tài nguyên nếu quá",
-            variable=self.res_auto_sell_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left")
-        ttk.Entry(r_sell, textvariable=self.res_sell_pct_var, width=4).pack(side="left", padx=4)
-        tk.Label(r_sell, text="%", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-
-        ttk.Button(
-            f_res_thresh, text="Áp Dụng Thiết Lập", style="Success.TButton", command=self._apply_resource_settings
-        ).pack(pady=4)
-
-        # 2. Chức năng phụ trợ
-        f_aux = ttk.LabelFrame(col3, text="Chức năng phụ trợ", style="Card.TLabelframe")
-        f_aux.pack(fill="x", padx=2, pady=4)
-
-        r_aux1 = tk.Frame(f_aux, bg=BG)
-        r_aux1.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux1,
-            text="Thưởng hàng ngày",
-            variable=self.aux_daily_reward_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-        tk.Checkbutton(
-            r_aux1,
-            text="Tự an ủi",
-            variable=self.aux_comfort_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-
-        r_aux2 = tk.Frame(f_aux, bg=BG)
-        r_aux2.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux2,
-            text="DS kiến trúc",
-            variable=self.aux_boost_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-        self.aux_boost_time_lbl = tk.Label(r_aux2, text="(Còn: --)", bg=BG, fg="#4ade80", font=("Segoe UI", 8, "bold"))
-        self.aux_boost_time_lbl.pack(side="left", padx=2)
-
-        r_aux3 = tk.Frame(f_aux, bg=BG)
-        r_aux3.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux3,
-            text="Cống quận",
-            variable=self.aux_tribute_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-        self.aux_tribute_bld_combo = ttk.Combobox(
-            r_aux3, state="readonly", width=16, values=["官府 (Quan Phủ)", "城墙 (Tường Thành)"]
-        )
-        self.aux_tribute_bld_combo.set("官府 (Quan Phủ)")
-        self.aux_tribute_bld_combo.pack(side="left", padx=4)
-
-        r_aux_visit = tk.Frame(f_aux, bg=BG)
-        r_aux_visit.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux_visit,
-            text="Báo danh tướng viếng thăm",
-            variable=self.aux_general_visit_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            activeforeground=FG,
-            font=("Segoe UI", 9),
-            command=lambda: self._check_and_notify_general_visit(async_check=True)
-            if hasattr(self, "_check_and_notify_general_visit")
-            else None,
-        ).pack(side="left", padx=2)
-        self.aux_visit_lbl = tk.Label(
-            r_aux_visit,
-            text="(Chưa kiểm tra)",
-            bg=BG,
-            fg=MUTED,
-            font=("Segoe UI", 9),
-        )
-        self.aux_visit_lbl.pack(side="left", padx=(6, 0))
-
-        r_aux_train = tk.Frame(f_aux, bg=BG)
-        r_aux_train.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux_train,
-            text="Đào tạo tướng",
-            variable=self.aux_training_var,
-            command=self._on_aux_training_toggled,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-        self.aux_training_time_lbl = tk.Label(r_aux_train, text="(Tắt)", bg=BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"))
-        self.aux_training_time_lbl.pack(side="left", padx=2)
-        ttk.Button(r_aux_train, text="Chọn tướng", command=self._open_training_dialog).pack(side="right", padx=2)
-
-        r_aux4 = tk.Frame(f_aux, bg=BG)
-        r_aux4.pack(fill="x", padx=4, pady=2)
-        tk.Checkbutton(
-            r_aux4,
-            text="Thám bảo",
-            variable=self.aux_explore_var,
-            command=self._on_aux_explore_toggled,
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=2)
-        self.aux_explore_time_lbl = tk.Label(
-            r_aux4,
-            text="(Còn: --)",
-            bg=BG,
-            fg="#4ade80",
-            font=("Segoe UI", 8, "bold"),
-        )
-        self.aux_explore_time_lbl.pack(side="left", padx=2)
-
-        r_aux5 = tk.Frame(f_aux, bg=BG)
-        r_aux5.pack(fill="x", padx=4, pady=2)
-        self.aux_explore_whip_cb = tk.Checkbutton(
-            r_aux5,
-            text="Dùng Roi",
-            variable=self.aux_explore_whip_var,
-            command=lambda: self._on_explore_clear_mode_changed("whip"),
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        )
-        self.aux_explore_whip_cb.pack(side="left", padx=2)
-        self.aux_explore_coin_cb = tk.Checkbutton(
-            r_aux5,
-            text="Dùng Coin",
-            variable=self.aux_explore_coin_var,
-            command=lambda: self._on_explore_clear_mode_changed("coin"),
-            bg=BG,
-            fg=FG,
-            selectcolor=CARD,
-            activebackground=BG,
-            font=("Segoe UI", 9),
-        )
-        self.aux_explore_coin_cb.pack(side="left", padx=2)
-        self.aux_explore_turns_frame = tk.Frame(r_aux5, bg=BG)
-        tk.Label(
-            self.aux_explore_turns_frame,
-            text="Số lượt:",
-            bg=BG,
-            fg=FG,
-            font=("Segoe UI", 9),
-        ).pack(side="left", padx=(4, 2))
-        self.aux_explore_turns_entry = ttk.Entry(
-            self.aux_explore_turns_frame,
-            textvariable=self.aux_explore_turns_var,
-            width=4,
-        )
-        self.aux_explore_turns_entry.pack(side="left")
-        self._update_explore_turns_visibility()
-
-        # 2b. Mở Rương Hàng Loạt
-        f_chest = ttk.LabelFrame(col3, text="📦 Mở Rương Hàng Loạt", style="Card.TLabelframe")
-        f_chest.pack(fill="x", padx=2, pady=4)
-
-        r_c1 = tk.Frame(f_chest, bg=BG)
-        r_c1.pack(fill="x", padx=4, pady=2)
-        tk.Label(r_c1, text="Loại:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        chest_names = list(CHEST_MAPPING.keys())
-        self.chest_type_combo = ttk.Combobox(r_c1, state="readonly", width=30, values=chest_names)
-        if chest_names:
-            self.chest_type_combo.current(0)
-        self.chest_type_combo.pack(side="left", fill="x", expand=True, padx=(4, 0))
-        self.chest_type_combo.bind("<<ComboboxSelected>>", self._on_chest_type_selected)
-
-        r_c2 = tk.Frame(f_chest, bg=BG)
-        r_c2.pack(fill="x", padx=4, pady=2)
-        tk.Label(r_c2, text="Thành:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.chest_city_combo = ttk.Combobox(r_c2, state="readonly", width=13)
-        self.chest_city_combo.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        tk.Label(r_c2, text="Số lượt:", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.chest_times_var = tk.StringVar(value="1")
-        self.chest_times_entry = ttk.Entry(r_c2, textvariable=self.chest_times_var, width=5)
-        self.chest_times_entry.pack(side="left", padx=(4, 0))
-
-        r_c3 = tk.Frame(f_chest, bg=BG)
-        r_c3.pack(fill="x", padx=4, pady=2)
-        self.chest_start_btn = ttk.Button(
-            r_c3, text="📦 Mở Rương", style="Success.TButton", command=self._start_open_chest_batch
-        )
-        self.chest_start_btn.pack(side="left", padx=(0, 3))
-        self.chest_stop_btn = ttk.Button(
-            r_c3, text="⏹ Dừng", style="Danger.TButton", state="disabled", command=self._stop_open_chest_batch
-        )
-        self.chest_stop_btn.pack(side="left", padx=(0, 6))
-        self.chest_progress_lbl = tk.Label(r_c3, text="Tiến độ: 0% (0/0)", bg=BG, fg=MUTED, font=("Segoe UI", 8))
-        self.chest_progress_lbl.pack(side="right", padx=(2, 0))
-
-        self.chest_progress_bar = ttk.Progressbar(f_chest, orient="horizontal", mode="determinate", maximum=100)
-        self.chest_progress_bar.pack(fill="x", padx=4, pady=(0, 4))
-
-        # 3. Chuyển Quân Giới (Radio: Bằng Chợ / Bằng Quân đội)
-        f_logis = ttk.LabelFrame(col3, text="Chuyển Quân Giới", style="Card.TLabelframe")
-        f_logis.pack(fill="both", expand=True, padx=2, pady=4)
-
-        r_mode = tk.Frame(f_logis, bg=BG)
-        r_mode.pack(fill="x", padx=4, pady=(2, 2))
-        tk.Radiobutton(
-            r_mode,
-            text="🏪 Bằng Chợ",
-            variable=self.log_transfer_mode_var,
-            value="market",
-            command=self._on_transfer_mode_changed,
-            bg=BG,
-            fg=FG,
-            selectcolor="#2a2e45",
-            activebackground=BG,
-            activeforeground=FG,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side="left", padx=(0, 8))
-        tk.Radiobutton(
-            r_mode,
-            text="🐎 Bằng Quân đội",
-            variable=self.log_transfer_mode_var,
-            value="army",
-            command=self._on_transfer_mode_changed,
-            bg=BG,
-            fg=FG,
-            selectcolor="#2a2e45",
-            activebackground=BG,
-            activeforeground=FG,
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side="left")
-
-        weapon_vals = [f"{wid}: {wname}" for wid, (wname, _) in sorted(TRANSFER_WEAPONS_DATA.items())]
-        army_weapon_vals = [f"{wid}: {wname}" for wid, (wname, _) in sorted(TRANSFER_WEAPONS_DATA.items()) if wid < 500]
-
-        # 3a. Khung Chuyển bằng Chợ
-        self.log_market_frame = tk.Frame(f_logis, bg=BG)
-
-        r_l1 = tk.Frame(self.log_market_frame, bg=BG)
-        r_l1.pack(fill="x", padx=4, pady=1)
-        tk.Label(r_l1, text="Từ", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.log_from_city_combo = ttk.Combobox(r_l1, state="readonly", width=10)
-        self.log_from_city_combo.pack(side="left", padx=2)
-        tk.Label(r_l1, text="Đến", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.log_to_city_combo = ttk.Combobox(r_l1, state="readonly", width=10)
-        self.log_to_city_combo.pack(side="left", padx=2)
-        ttk.Button(r_l1, text="🔄", style="Action.TButton", width=2, command=self._refresh_market_weapon_stock).pack(
-            side="left", padx=1
-        )
-
-        r_l2 = tk.Frame(self.log_market_frame, bg=BG)
-        r_l2.pack(fill="x", padx=4, pady=1)
-        tk.Label(r_l2, text="QG", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.log_army_combo = ttk.Combobox(
-            r_l2, state="readonly", width=14, values=weapon_vals
-        )
-        default_mkt_idx = next((i for i, v in enumerate(weapon_vals) if v.startswith("108:")), 0)
-        if weapon_vals:
-            self.log_army_combo.current(default_mkt_idx)
-        self.log_army_combo.pack(side="left", padx=2)
-        tk.Label(r_l2, text="SL", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_l2, textvariable=self.log_amount_var, width=6).pack(side="left", padx=2)
-
-        r_l3 = tk.Frame(self.log_market_frame, bg=BG)
-        r_l3.pack(fill="x", padx=4, pady=1)
-        tk.Label(r_l3, text="Lặp lại", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        ttk.Entry(r_l3, textvariable=self.log_interval_var, width=4).pack(side="left", padx=2)
-        tk.Label(r_l3, text="giây", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=2)
-
-        r_l_btn = tk.Frame(self.log_market_frame, bg=BG)
-        r_l_btn.pack(fill="x", padx=4, pady=2)
-        ttk.Button(r_l_btn, text="Add", style="Success.TButton", command=self._add_army_transfer_order).pack(
-            side="left", expand=True, fill="x", padx=1
-        )
-        ttk.Button(r_l_btn, text="Xóa", style="Danger.TButton", command=self._delete_army_transfer_order).pack(
-            side="left", expand=True, fill="x", padx=1
-        )
-        self.log_market_loop_btn = ttk.Button(
-            r_l_btn, text="▶️ Chạy lặp", style="Success.TButton", command=self._toggle_market_transfer_loop
-        )
-        self.log_market_loop_btn.pack(side="left", expand=True, fill="x", padx=1)
-        ttk.Button(r_l_btn, text="🚚 Ngay", style="Action.TButton", command=self._do_market_transfer_now).pack(
-            side="left", expand=True, fill="x", padx=1
-        )
-
-        self.log_transfers_tree = ttk.Treeview(
-            self.log_market_frame,
-            columns=("route", "amount", "army"),
-            show="headings",
-            selectmode="browse",
-            height=3,
-        )
-        self.log_transfers_tree.heading("route", text="Từ – Đến")
-        self.log_transfers_tree.heading("amount", text="SL")
-        self.log_transfers_tree.heading("army", text="Quân giới")
-        self.log_transfers_tree.column("route", width=110)
-        self.log_transfers_tree.column("amount", width=45, anchor="center")
-        self.log_transfers_tree.column("army", width=85, anchor="center")
-        self.log_transfers_tree.pack(fill="both", expand=True, padx=4, pady=2)
-
-        tk.Label(
-            self.log_market_frame, textvariable=self.log_market_status_var, bg=BG, fg="#7dd3fc", font=("Segoe UI", 8), anchor="w"
-        ).pack(fill="x", padx=4, pady=(0, 2))
-
-        # 3b. Khung Chuyển bằng Quân đội
-        self.log_army_frame = tk.Frame(f_logis, bg=BG)
-
-        r_a1 = tk.Frame(self.log_army_frame, bg=BG)
-        r_a1.pack(fill="x", padx=4, pady=1)
-        tk.Label(r_a1, text="Kho", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.army_xfer_from_combo = ttk.Combobox(r_a1, state="readonly", width=10)
-        self.army_xfer_from_combo.pack(side="left", padx=2)
-        tk.Label(r_a1, text="Nhận", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.army_xfer_to_combo = ttk.Combobox(r_a1, state="readonly", width=10)
-        self.army_xfer_to_combo.pack(side="left", padx=2)
-        ttk.Button(r_a1, text="🔄", style="Action.TButton", width=2, command=self._refresh_army_weapon_stock).pack(
-            side="left", padx=1
-        )
-
-        r_a2 = tk.Frame(self.log_army_frame, bg=BG)
-        r_a2.pack(fill="x", padx=4, pady=1)
-        tk.Label(r_a2, text="QG", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
-        self.army_xfer_weapon_combo = ttk.Combobox(r_a2, state="readonly", width=17, values=army_weapon_vals)
-        default_army_idx = next((i for i, v in enumerate(army_weapon_vals) if v.startswith("406:")), 0)
-        if army_weapon_vals:
-            self.army_xfer_weapon_combo.current(default_army_idx)
-        self.army_xfer_weapon_combo.pack(side="left", padx=2)
-        ttk.Checkbutton(r_a2, text="Lặp", variable=self.army_xfer_loop_var).pack(side="left", padx=2)
-
-        self.army_xfer_gen_tree = ttk.Treeview(
-            self.log_army_frame,
-            columns=("chk", "city", "troops"),
-            show="tree headings",
-            selectmode="browse",
-            height=3,
-        )
-        self.army_xfer_gen_tree.heading("#0", text="Võ tướng")
-        self.army_xfer_gen_tree.heading("chk", text="✓")
-        self.army_xfer_gen_tree.heading("city", text="Thành")
-        self.army_xfer_gen_tree.heading("troops", text="Quân")
-        self.army_xfer_gen_tree.column("#0", width=95)
-        self.army_xfer_gen_tree.column("chk", width=28, anchor="center")
-        self.army_xfer_gen_tree.column("city", width=65, anchor="center")
-        self.army_xfer_gen_tree.column("troops", width=55, anchor="e")
-        self.army_xfer_gen_tree.pack(fill="both", expand=True, padx=4, pady=2)
-        self.army_xfer_gen_tree.bind("<ButtonRelease-1>", self._on_army_xfer_gen_click)
-
-        r_a_btn = tk.Frame(self.log_army_frame, bg=BG)
-        r_a_btn.pack(fill="x", padx=4, pady=2)
-        self.army_xfer_start_btn = ttk.Button(
-            r_a_btn, text="▶️ Bắt đầu", style="Success.TButton", command=self._toggle_army_transfer
-        )
-        self.army_xfer_start_btn.pack(side="left", expand=True, fill="x", padx=2)
-        ttk.Button(r_a_btn, text="🐎 1 Chuyến", style="Action.TButton", command=self._do_army_transfer_once).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
-
-        tk.Label(
-            self.log_army_frame, textvariable=self.army_xfer_status_var, bg=BG, fg="#7dd3fc", font=("Segoe UI", 8), anchor="w"
-        ).pack(fill="x", padx=4, pady=(0, 2))
-
-        self._on_transfer_mode_changed()
-
-        # 4. Hàng nút chân trang Cột 3
-        footer = tk.Frame(col3, bg=BG)
-        footer.pack(fill="x", padx=2, pady=(4, 0))
-        ttk.Button(footer, text="Re-Login", style="Action.TButton", command=self._do_relogin).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
-        ttk.Button(footer, text="💾 Lưu", style="Success.TButton", command=self._save_unified_profile_dialog).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
-        ttk.Button(footer, text="📂 Load", style="Action.TButton", command=self._load_unified_profile_dialog).pack(
-            side="left", expand=True, fill="x", padx=2
-        )
+        # ---------------------------------------------------------------------
+        # CỘT 3 (PHẢI): Ngưỡng tài nguyên/rương, Phụ trợ, Chuyển quân, Lưu/Load
+        # ---------------------------------------------------------------------
+        self._build_internal_col3(body)
 
     def _append_bld_log(self, msg: str):
         line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
@@ -1009,6 +508,7 @@ class BuildingMixin:
 
         ttk.Button(top_bar, text="🗑️ Xóa nhật ký", style="Danger.TButton", command=clear_log).pack(side="right", padx=4)
 
+        # Sao chép các dòng hiện có từ bld_log_text
         if hasattr(self, "bld_log_text") and self.bld_log_text:
             try:
                 existing = self.bld_log_text.get("1.0", "end-1c")
@@ -1026,44 +526,210 @@ class BuildingMixin:
 
         win.protocol("WM_DELETE_WINDOW", on_close)
 
-    def _lower_bld_target_lvl(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        sel = self.bld_tree.selection()
-        if not sel:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 1 công trình trong bảng!")
-            return
-        try:
-            lvl = int(self.bld_target_lvl_var.get())
-            if lvl < 0 or lvl > 45:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 45 (0: dỡ bỏ)!")
-            return
+    def _get_bld_loop_meta_map(self) -> dict[str, dict]:
+        meta = getattr(self, "_bld_tree_loop_meta", None)
+        if not isinstance(meta, dict):
+            meta = {}
+            self._bld_tree_loop_meta = meta
+        return meta
 
-        for item in sel:
-            if not self.bld_tree.exists(item):
-                continue
-            if item.startswith("group_"):
-                for child in self.bld_tree.get_children(item):
-                    c_vals = list(self.bld_tree.item(child, "values"))
-                    c_vals[0] = "☑"
-                    c_vals[4] = lvl
-                    self.bld_tree.item(child, values=c_vals)
-                    self._update_bld_tree_row_style(child)
-                self._update_group_summary(item)
+    def _is_bld_item_loop_enabled(self, iid: str) -> bool:
+        return bool(self._get_bld_loop_meta_map().get(str(iid), {}).get("loop_enabled", False))
+
+    @staticmethod
+    def _format_loop_target_display(loop_min: int, loop_max: int, direction: str) -> str:
+        arrow = "↓" if direction == "down" else "↑"
+        return f"{int(loop_min)}⇄{int(loop_max)} {arrow}"
+
+    def _apply_continuous_build_to_item(
+        self,
+        iid: str,
+        enabled: bool,
+        loop_min: int = 0,
+        loop_max: int = 0,
+    ) -> tuple[bool, str]:
+        """Bật, cập nhật hoặc tắt chế độ Xây Liên Tục cho một ô công trình cụ thể."""
+        if not hasattr(self, "bld_tree") or not self.bld_tree.exists(iid):
+            return False, "Không tìm thấy công trình đã chọn!"
+        if str(iid).startswith("group_"):
+            return False, "Không thể bật Xây Liên Tục cho cả nhóm công trình! Vui lòng mở rộng nhóm và chọn 1 ô cụ thể."
+
+        vals = list(self.bld_tree.item(iid, "values"))
+        cur_lvl = int(vals[3]) if len(vals) > 3 and str(vals[3]).isdigit() else 0
+        meta_map = self._get_bld_loop_meta_map()
+
+        if enabled:
+            ok, err = validate_loop_bounds(loop_min, loop_max)
+            if not ok:
+                return False, err
+            lo, hi = int(loop_min), int(loop_max)
+            existing = meta_map.get(str(iid), {})
+            if cur_lvl >= hi:
+                direction = "down"
+            elif cur_lvl <= lo:
+                direction = "up"
+            elif existing.get("loop_enabled") and existing.get("loop_direction") in ("up", "down"):
+                direction = existing["loop_direction"]
             else:
-                vals = list(self.bld_tree.item(item, "values"))
-                vals[0] = "☑"
-                vals[4] = lvl
-                self.bld_tree.item(item, values=vals)
-                self._update_bld_tree_row_style(item)
-                parent = self.bld_tree.parent(item)
-                if parent and parent.startswith("group_"):
-                    self._update_group_summary(parent)
+                direction = compute_initial_loop_direction(cur_lvl, lo, hi)
 
+            prev_target = (
+                int(existing.get("target_level"))
+                if isinstance(existing.get("target_level"), int)
+                else (int(vals[4]) if len(vals) > 4 and str(vals[4]).isdigit() else hi)
+            )
+            meta_map[str(iid)] = {
+                "loop_enabled": True,
+                "loop_min": lo,
+                "loop_max": hi,
+                "loop_direction": direction,
+                "target_level": prev_target,
+            }
+            vals[0] = "☑"
+            vals[4] = self._format_loop_target_display(lo, hi, direction)
+            self.bld_tree.item(iid, values=vals)
+        else:
+            old_meta = meta_map.pop(str(iid), {})
+            restored_lvl = (
+                int(vals[4])
+                if len(vals) > 4 and str(vals[4]).isdigit()
+                else int(old_meta.get("target_level") or old_meta.get("loop_max") or max(cur_lvl, 20))
+            )
+            if len(vals) > 4:
+                vals[4] = restored_lvl
+            self.bld_tree.item(iid, values=vals)
+
+        self._update_bld_tree_row_style(iid)
         self._save_current_bld_tree_to_cache()
-        if hasattr(self, "_schedule_auto_save"):
+        self._schedule_auto_save()
+        return True, ""
+
+    def _open_continuous_build_dialog(self):
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        sel = self.bld_tree.selection() if hasattr(self, "bld_tree") else ()
+        if not sel:
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 1 ô công trình cụ thể trong bảng!")
+            return
+        iid = sel[0]
+        if str(iid).startswith("group_"):
+            msgbox.showwarning(
+                "Cảnh báo",
+                "Không thể bật Xây Liên Tục cho cả nhóm công trình! Vui lòng mở rộng nhóm và chọn 1 ô công trình cụ thể.",
+            )
+            return
+
+        vals = list(self.bld_tree.item(iid, "values"))
+        item_name = self.bld_tree.item(iid, "text").strip()
+        cur_lvl = int(vals[3]) if len(vals) > 3 and str(vals[3]).isdigit() else 0
+        existing_meta = self._get_bld_loop_meta_map().get(str(iid), {})
+        is_loop = bool(existing_meta.get("loop_enabled", False))
+
+        if is_loop:
+            default_min = int(existing_meta.get("loop_min", max(MIN_LOOP_LEVEL, min(cur_lvl, MAX_LOOP_LEVEL - 1))))
+            default_max = int(existing_meta.get("loop_max", min(MAX_LOOP_LEVEL, default_min + 1)))
+        else:
+            raw_tgt = int(vals[4]) if len(vals) > 4 and str(vals[4]).isdigit() else 20
+            default_min = max(MIN_LOOP_LEVEL, min(cur_lvl if cur_lvl >= MIN_LOOP_LEVEL else 1, MAX_LOOP_LEVEL - 1))
+            default_max = max(default_min + 1, min(MAX_LOOP_LEVEL, raw_tgt))
+
+        win = tk.Toplevel(self)
+        win.title("🔁 Xây Liên Tục (Min – Max)")
+        win.configure(bg=BG)
+        win.resizable(False, False)
+        win.transient(self)
+        win.grab_set()
+
+        frm = tk.Frame(win, bg=BG, padx=14, pady=12)
+        frm.pack(fill="both", expand=True)
+
+        tk.Label(
+            frm,
+            text=f"Công trình: {item_name} (Cấp HT: {cur_lvl})",
+            bg=BG,
+            fg=ACCENT,
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w", pady=(0, 6))
+
+        tk.Label(
+            frm,
+            text=f"Phạm vi hợp lệ: {MIN_LOOP_LEVEL} ≤ Cấp Min < Cấp Max ≤ {MAX_LOOP_LEVEL}.\nĐạt Max sẽ hạ về Min, chạm Min sẽ nâng lên Max lặp vô tận.",
+            bg=BG,
+            fg=MUTED,
+            justify="left",
+            font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(0, 8))
+
+        row_inp = tk.Frame(frm, bg=BG)
+        row_inp.pack(fill="x", pady=4)
+        min_var = tk.StringVar(value=str(default_min))
+        max_var = tk.StringVar(value=str(default_max))
+
+        tk.Label(row_inp, text="Cấp Min:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
+        ent_min = ttk.Entry(row_inp, textvariable=min_var, width=6)
+        ent_min.pack(side="left", padx=(0, 14))
+        tk.Label(row_inp, text="Cấp Max:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 4))
+        ent_max = ttk.Entry(row_inp, textvariable=max_var, width=6)
+        ent_max.pack(side="left")
+
+        row_btn = tk.Frame(frm, bg=BG)
+        row_btn.pack(fill="x", pady=(10, 0))
+
+        def on_save():
+            try:
+                lo = int(min_var.get().strip())
+                hi = int(max_var.get().strip())
+            except ValueError:
+                msgbox.showerror("Lỗi", "Cấp min và max phải là số nguyên!", parent=win)
+                return
+            ok, err = self._apply_continuous_build_to_item(iid, True, lo, hi)
+            if not ok:
+                msgbox.showerror("Lỗi", err, parent=win)
+                return
+            direction = self._get_bld_loop_meta_map().get(str(iid), {}).get("loop_direction", "up")
+            arrow = "↓" if direction == "down" else "↑"
+            self._append_bld_log(f"🔁 Đã bật Xây Liên Tục cho {item_name}: {lo}⇄{hi} ({arrow}).")
+            win.destroy()
+
+        def on_disable():
+            self._apply_continuous_build_to_item(iid, False)
+            self._append_bld_log(f"⏹️ Đã tắt Xây Liên Tục cho {item_name}.")
+            win.destroy()
+
+        ttk.Button(row_btn, text="✅ Bật / Lưu", style="Success.TButton", command=on_save).pack(side="left", padx=(0, 6))
+        if is_loop:
+            ttk.Button(row_btn, text="⏹️ Tắt lặp", style="Danger.TButton", command=on_disable).pack(side="left", padx=(0, 6))
+        ttk.Button(row_btn, text="Hủy", style="Action.TButton", command=win.destroy).pack(side="right")
+        ent_min.focus_set()
+
+    def _on_bld_loop_direction_change(self, city_id: int, pid: int, new_direction: str):
+        direction = "down" if new_direction == "down" else "up"
+        changed = False
+        for p in self._city_building_plans.get(city_id, []):
+            try:
+                if int(p.get("pid", 0)) == int(pid) and p.get("loop_enabled"):
+                    if p.get("loop_direction") != direction:
+                        p["loop_direction"] = direction
+                        changed = True
+            except (ValueError, TypeError):
+                continue
+
+        iid = str(pid)
+        if city_id == self._current_bld_city_id and hasattr(self, "bld_tree") and self.bld_tree.exists(iid):
+            meta = self._get_bld_loop_meta_map().get(iid)
+            if meta and meta.get("loop_enabled"):
+                meta["loop_direction"] = direction
+                vals = list(self.bld_tree.item(iid, "values"))
+                if len(vals) > 4:
+                    vals[4] = self._format_loop_target_display(meta["loop_min"], meta["loop_max"], direction)
+                    self.bld_tree.item(iid, values=vals)
+                self._update_bld_tree_row_style(iid)
+                changed = True
+
+        if changed:
             self._schedule_auto_save()
+
+    def _lower_bld_target_lvl(self):
+        self._apply_fixed_target_lvl_to_selection()
 
     def _set_selected_base_state(self, state: bool):
         sel = self.bld_bases_tree.selection()
@@ -1082,14 +748,13 @@ class BuildingMixin:
             self._selected_building_cities.add(base_id)
         else:
             self._selected_building_cities.discard(base_id)
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
     def _set_selected_base_as_nc(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         sel = self.bld_bases_tree.selection()
         if not sel:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 1 thành trong danh sách thành để làm Thành Nghiên Cứu!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 1 thành trong danh sách thành để làm Thành Nghiên Cứu!")
             return
         item = sel[0]
         try:
@@ -1113,8 +778,7 @@ class BuildingMixin:
                     break
         base_name = self.bld_bases_tree.item(item, "text")
         self._append_bld_log(f"★ Đã chọn '{base_name}' làm Thành Nghiên Cứu trọng điểm.")
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
     def _clear_all_nc_bases(self):
         self._research_city_id = None
@@ -1124,8 +788,7 @@ class BuildingMixin:
                 vals[2] = "☐"
                 self.bld_bases_tree.item(iid, values=vals)
         self._append_bld_log("✖ Đã bỏ chọn tất cả Thành Nghiên Cứu.")
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
     def _get_bld_row_tag(self, cur_lvl: int, target_lvl: int) -> str:
         if cur_lvl < target_lvl:
@@ -1144,8 +807,10 @@ class BuildingMixin:
         p_vals = list(self.bld_tree.item(group_iid, "values"))
         all_en = True
         any_en = False
+        any_loop = False
         cur_lvls = []
         target_lvls = []
+        meta_map = self._get_bld_loop_meta_map()
         for c in children:
             c_vals = self.bld_tree.item(c, "values")
             en = c_vals[0] == "☑"
@@ -1153,9 +818,16 @@ class BuildingMixin:
                 any_en = True
             else:
                 all_en = False
+            meta = meta_map.get(str(c), {})
+            is_loop = bool(meta.get("loop_enabled", False))
+            if is_loop:
+                any_loop = True
             try:
                 cur_lvls.append(int(c_vals[3]))
-                target_lvls.append(int(c_vals[4]))
+                if is_loop:
+                    target_lvls.append(int(meta.get("loop_max", 20)))
+                else:
+                    target_lvls.append(int(c_vals[4]))
             except (ValueError, TypeError):
                 pass
 
@@ -1163,8 +835,14 @@ class BuildingMixin:
         if cur_lvls and target_lvls:
             min_cur, max_cur = min(cur_lvls), max(cur_lvls)
             p_vals[3] = str(min_cur) if min_cur == max_cur else f"{min_cur} - {max_cur}"
-            p_vals[4] = max(target_lvls)
-            tag = "completed" if all(c >= t for c, t in zip(cur_lvls, target_lvls)) else "upgrade"
+            max_tgt = max(target_lvls)
+            p_vals[4] = f"{max_tgt} 🔁" if any_loop else max_tgt
+            if any_loop:
+                tag = "loop"
+            elif all(c >= t for c, t in zip(cur_lvls, target_lvls)):
+                tag = "completed"
+            else:
+                tag = "upgrade"
             self.bld_tree.item(group_iid, values=p_vals, tags=(tag,))
         else:
             self.bld_tree.item(group_iid, values=p_vals)
@@ -1175,15 +853,18 @@ class BuildingMixin:
         if iid.startswith("group_"):
             self._update_group_summary(iid)
             return
-        vals = self.bld_tree.item(iid, "values")
-        if len(vals) >= 5:
-            try:
-                cur_lvl = int(vals[3])
-                target_lvl = int(vals[4])
-                tag = self._get_bld_row_tag(cur_lvl, target_lvl)
-                self.bld_tree.item(iid, tags=(tag,))
-            except (ValueError, TypeError):
-                pass
+        if self._is_bld_item_loop_enabled(iid):
+            self.bld_tree.item(iid, tags=("loop",))
+        else:
+            vals = self.bld_tree.item(iid, "values")
+            if len(vals) >= 5:
+                try:
+                    cur_lvl = int(vals[3])
+                    target_lvl = int(vals[4])
+                    tag = self._get_bld_row_tag(cur_lvl, target_lvl)
+                    self.bld_tree.item(iid, tags=(tag,))
+                except (ValueError, TypeError):
+                    pass
         parent = self.bld_tree.parent(iid)
         if parent and parent.startswith("group_"):
             self._update_group_summary(parent)
@@ -1222,8 +903,7 @@ class BuildingMixin:
             if idx > 0:
                 self.bld_tree.move(target, "", idx - 1)
                 self._save_current_bld_tree_to_cache()
-                if hasattr(self, "_schedule_auto_save"):
-                    self._schedule_auto_save()
+                self._schedule_auto_save()
 
     def _move_bld_down(self):
         sel = self.bld_tree.selection()
@@ -1238,8 +918,7 @@ class BuildingMixin:
             if idx < len(roots) - 1:
                 self.bld_tree.move(target, "", idx + 1)
                 self._save_current_bld_tree_to_cache()
-                if hasattr(self, "_schedule_auto_save"):
-                    self._schedule_auto_save()
+                self._schedule_auto_save()
 
     def _select_all_bld(self, state: bool):
         sym = "☑" if state else "☐"
@@ -1257,28 +936,30 @@ class BuildingMixin:
                 vals[0] = sym
                 self.bld_tree.item(root_iid, values=vals)
         self._save_current_bld_tree_to_cache()
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
-    def _set_bld_target_lvl(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+    def _apply_fixed_target_lvl_to_selection(self):
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         sel = self.bld_tree.selection()
         if not sel:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn 1 công trình trong bảng!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 1 công trình trong bảng!")
             return
         try:
             lvl = int(self.bld_target_lvl_var.get())
-            if lvl < 0 or lvl > 45:
+            if lvl < 0 or lvl > 40:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 45 (0: dỡ bỏ)!")
+            msgbox.showerror("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 40 (0: dỡ bỏ)!")
             return
 
+        meta_map = self._get_bld_loop_meta_map()
         for item in sel:
             if not self.bld_tree.exists(item):
                 continue
             if item.startswith("group_"):
                 for child in self.bld_tree.get_children(item):
+                    if self._is_bld_item_loop_enabled(child):
+                        continue  # Bảo vệ ô Xây Liên Tục khi thao tác cấp Nhóm
                     c_vals = list(self.bld_tree.item(child, "values"))
                     c_vals[0] = "☑"
                     c_vals[4] = lvl
@@ -1286,6 +967,7 @@ class BuildingMixin:
                     self._update_bld_tree_row_style(child)
                 self._update_group_summary(item)
             else:
+                meta_map.pop(str(item), None)  # Chỉnh trực tiếp ô sẽ tắt Xây Liên Tục
                 vals = list(self.bld_tree.item(item, "values"))
                 vals[0] = "☑"
                 vals[4] = lvl
@@ -1296,23 +978,27 @@ class BuildingMixin:
                     self._update_group_summary(parent)
 
         self._save_current_bld_tree_to_cache()
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
+
+    def _set_bld_target_lvl(self):
+        self._apply_fixed_target_lvl_to_selection()
 
     def _set_bld_target_lvl_all(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         try:
             lvl = int(self.bld_target_lvl_var.get())
-            if lvl < 0 or lvl > 45:
+            if lvl < 0 or lvl > 40:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 45 (0: dỡ bỏ)!")
+            msgbox.showerror("Lỗi", "Cấp mục tiêu phải là số nguyên từ 0 đến 40 (0: dỡ bỏ)!")
             return
 
         count = 0
         for root_iid in self.bld_tree.get_children(""):
             if root_iid.startswith("group_"):
                 for child in self.bld_tree.get_children(root_iid):
+                    if self._is_bld_item_loop_enabled(child):
+                        continue
                     c_vals = list(self.bld_tree.item(child, "values"))
                     c_vals[4] = lvl
                     self.bld_tree.item(child, values=c_vals)
@@ -1320,6 +1006,8 @@ class BuildingMixin:
                     count += 1
                 self._update_group_summary(root_iid)
             else:
+                if self._is_bld_item_loop_enabled(root_iid):
+                    continue
                 vals = list(self.bld_tree.item(root_iid, "values"))
                 vals[4] = lvl
                 self.bld_tree.item(root_iid, values=vals)
@@ -1328,8 +1016,7 @@ class BuildingMixin:
 
         self._save_current_bld_tree_to_cache()
         self._append_bld_log(f"🎯 Đã đặt Cấp mục tiêu = {lvl} cho tất cả {count} công trình.")
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
     def _on_bld_tree_selected(self, _event=None):
         pass
@@ -1359,9 +1046,10 @@ class BuildingMixin:
                     self.bld_tree.item(child, values=c_vals)
                     self._update_bld_tree_row_style(child)
                 self._update_group_summary(item)
-            self._save_current_bld_tree_to_cache()
-            if is_select_col and hasattr(self, "_schedule_auto_save"):
+                self._save_current_bld_tree_to_cache()
                 self._schedule_auto_save()
+            else:
+                self._save_current_bld_tree_to_cache()
             return
 
         vals = list(self.bld_tree.item(item, "values"))
@@ -1372,8 +1060,7 @@ class BuildingMixin:
             if parent and parent.startswith("group_"):
                 self._update_group_summary(parent)
             self._save_current_bld_tree_to_cache()
-            if hasattr(self, "_schedule_auto_save"):
-                self._schedule_auto_save()
+            self._schedule_auto_save()
 
     def _on_bld_bases_click(self, event):
         item = self.bld_bases_tree.identify_row(event.y)
@@ -1394,8 +1081,7 @@ class BuildingMixin:
                 vals[0] = "☑"
                 self._selected_building_cities.add(base_id)
             self.bld_bases_tree.item(item, values=vals)
-            if hasattr(self, "_schedule_auto_save"):
-                self._schedule_auto_save()
+            self._schedule_auto_save()
         elif col == "#2":
             is_res = vals[1] if len(vals) > 1 else "☐"
             if is_res == "☑":
@@ -1405,8 +1091,7 @@ class BuildingMixin:
                 vals[1] = "☑"
                 self._selected_resource_cities.add(base_id)
             self.bld_bases_tree.item(item, values=vals)
-            if hasattr(self, "_schedule_auto_save"):
-                self._schedule_auto_save()
+            self._schedule_auto_save()
         elif col == "#3":
             is_nc = vals[2] if len(vals) > 2 else "☐"
             if is_nc == "★":
@@ -1427,8 +1112,7 @@ class BuildingMixin:
                             if 0 <= idx < len(self.res_city_combo["values"]):
                                 self.res_city_combo.current(idx)
                             break
-            if hasattr(self, "_schedule_auto_save"):
-                self._schedule_auto_save()
+            self._schedule_auto_save()
 
     def _on_bld_base_selected(self, _event=None):
         sel = self.bld_bases_tree.selection()
@@ -1456,9 +1140,7 @@ class BuildingMixin:
 
     def _on_bld_city_combo_selected(self, _event=None):
         sel_idx = self.bld_city_combo.current()
-        cities = (
-            self.roster.cities if (self.roster and self.roster.cities) else (self.roster.bases if self.roster else [])
-        )
+        cities = self.roster.cities if (self.roster and self.roster.cities) else (self.roster.bases if self.roster else [])
         if 0 <= sel_idx < len(cities):
             base_id = cities[sel_idx].id
             if hasattr(self, "bld_bases_tree") and self.bld_bases_tree.exists(str(base_id)):
@@ -1479,54 +1161,64 @@ class BuildingMixin:
                     self._selected_building_cities.discard(bid)
             except ValueError:
                 pass
-        if hasattr(self, "_schedule_auto_save"):
-            self._schedule_auto_save()
+        self._schedule_auto_save()
 
     def _collect_bld_plans_from_tree(self) -> list[dict]:
         """Thu thập danh sách cấu hình phẳng từ bld_tree bảo toàn đúng thứ tự Loại công trình."""
         plans = []
+        meta_map = self._get_bld_loop_meta_map()
+
+        def _row_to_plan(item_iid: str, vals: tuple | list, fallback_name: str) -> Optional[dict]:
+            if len(vals) < 5:
+                return None
+            try:
+                pid = int(vals[1])
+                gid = int(vals[2])
+                c_lvl = int(vals[3]) if str(vals[3]).isdigit() else 0
+                meta = meta_map.get(str(item_iid), {})
+                is_loop = bool(meta.get("loop_enabled", False))
+                if is_loop:
+                    t_lvl = int(meta.get("target_level", meta.get("loop_max", 20)))
+                else:
+                    t_lvl = int(vals[4]) if str(vals[4]).isdigit() else 20
+                entry = {
+                    "pid": pid,
+                    "gid": gid,
+                    "name": fallback_name,
+                    "cur_lvl": c_lvl,
+                    "target_level": t_lvl,
+                    "enabled": vals[0] == "☑",
+                }
+                if is_loop:
+                    entry["loop_enabled"] = True
+                    entry["loop_min"] = int(meta["loop_min"])
+                    entry["loop_max"] = int(meta["loop_max"])
+                    entry["loop_direction"] = "down" if meta.get("loop_direction") == "down" else "up"
+                return entry
+            except (ValueError, TypeError, IndexError):
+                return None
+
         for root_iid in self.bld_tree.get_children(""):
             if root_iid.startswith("group_"):
+                # Nhóm đa ô đất: duyệt tuần tự các ô con
                 for child_iid in self.bld_tree.get_children(root_iid):
                     vals = self.bld_tree.item(child_iid, "values")
                     if len(vals) >= 5:
                         try:
                             gid = int(vals[2])
-                            bname = BUILDING_NAMES.get(gid, f"Công trình {gid}")
-                            c_lvl = int(vals[3]) if str(vals[3]).isdigit() else 0
-                            t_lvl = int(vals[4]) if str(vals[4]).isdigit() else 20
-                            plans.append(
-                                {
-                                    "pid": int(vals[1]),
-                                    "gid": gid,
-                                    "name": bname,
-                                    "cur_lvl": c_lvl,
-                                    "target_level": t_lvl,
-                                    "enabled": vals[0] == "☑",
-                                }
-                            )
-                        except (ValueError, TypeError, IndexError):
-                            pass
+                        except (ValueError, TypeError):
+                            continue
+                        bname = BUILDING_NAMES.get(gid, f"Công trình {gid}")
+                        entry = _row_to_plan(child_iid, vals, bname)
+                        if entry is not None:
+                            plans.append(entry)
             else:
+                # Ô đơn chiếc
                 vals = self.bld_tree.item(root_iid, "values")
                 name = self.bld_tree.item(root_iid, "text")
-                if len(vals) >= 5:
-                    try:
-                        gid = int(vals[2])
-                        c_lvl = int(vals[3]) if str(vals[3]).isdigit() else 0
-                        t_lvl = int(vals[4]) if str(vals[4]).isdigit() else 20
-                        plans.append(
-                            {
-                                "pid": int(vals[1]),
-                                "gid": gid,
-                                "name": name,
-                                "cur_lvl": c_lvl,
-                                "target_level": t_lvl,
-                                "enabled": vals[0] == "☑",
-                            }
-                        )
-                    except (ValueError, TypeError, IndexError):
-                        pass
+                entry = _row_to_plan(root_iid, vals, name)
+                if entry is not None:
+                    plans.append(entry)
         return plans
 
     def _save_current_bld_tree_to_cache(self):
@@ -1542,6 +1234,20 @@ class BuildingMixin:
                 if iid.startswith("group_") and bool(self.bld_tree.item(iid, "open")):
                     expanded_groups.add(iid)
         self.bld_tree.delete(*self.bld_tree.get_children(""))
+        meta_map = self._get_bld_loop_meta_map()
+        meta_map.clear()
+
+        def _extract_loop_info(p: dict) -> tuple[bool, int, int, str]:
+            if not p.get("loop_enabled"):
+                return False, 0, 0, "up"
+            ok, _ = validate_loop_bounds(p.get("loop_min", 0), p.get("loop_max", 0))
+            if not ok:
+                return False, 0, 0, "up"
+            lo = int(p["loop_min"])
+            hi = int(p["loop_max"])
+            direction = "down" if p.get("loop_direction") == "down" else "up"
+            return True, lo, hi, direction
+
         gid_order = []
         grouped: dict[int, list[dict]] = {}
         for p in plans:
@@ -1561,13 +1267,26 @@ class BuildingMixin:
                 en = "☑" if p.get("enabled", False) else "☐"
                 cur_lvl = int(p.get("cur_lvl", 0))
                 target_lvl = int(p.get("target_level", 20))
-                tag = self._get_bld_row_tag(cur_lvl, target_lvl)
+                is_loop, lo, hi, direction = _extract_loop_info(p)
+                if is_loop:
+                    meta_map[str(pid)] = {
+                        "loop_enabled": True,
+                        "loop_min": lo,
+                        "loop_max": hi,
+                        "loop_direction": direction,
+                        "target_level": target_lvl,
+                    }
+                    display_tgt = self._format_loop_target_display(lo, hi, direction)
+                    tag = "loop"
+                else:
+                    display_tgt = target_lvl
+                    tag = self._get_bld_row_tag(cur_lvl, target_lvl)
                 self.bld_tree.insert(
                     "",
                     "end",
                     iid=str(pid),
                     text=name,
-                    values=(en, pid, gid, cur_lvl, target_lvl),
+                    values=(en, pid, gid, cur_lvl, display_tgt),
                     tags=(tag,),
                 )
             else:
@@ -1577,13 +1296,24 @@ class BuildingMixin:
                 any_en = any(p.get("enabled", False) for p in plots)
                 sym = "☑" if all_en else ("▣" if any_en else "☐")
                 cur_lvls = [int(p.get("cur_lvl", 0)) for p in plots]
-                target_lvls = [int(p.get("target_level", 20)) for p in plots]
+                loop_infos = [_extract_loop_info(p) for p in plots]
+                any_loop = any(info[0] for info in loop_infos)
+                target_lvls = [
+                    (info[2] if info[0] else int(p.get("target_level", 20)))
+                    for p, info in zip(plots, loop_infos)
+                ]
                 min_cur, max_cur = min(cur_lvls), max(cur_lvls)
                 cur_str = str(min_cur) if min_cur == max_cur else f"{min_cur} - {max_cur}"
-                target_str = str(max(target_lvls))
-                tag = "completed" if all(c >= t for c, t in zip(cur_lvls, target_lvls)) else "upgrade"
+                max_tgt = max(target_lvls)
+                target_str = f"{max_tgt} 🔁" if any_loop else str(max_tgt)
+                if any_loop:
+                    tag = "loop"
+                elif all(c >= t for c, t in zip(cur_lvls, target_lvls)):
+                    tag = "completed"
+                else:
+                    tag = "upgrade"
                 group_iid = f"group_{gid}"
-                is_open = group_iid in expanded_groups
+                is_open = group_iid in expanded_groups  # Mặc định là False (collapse)
                 self.bld_tree.insert(
                     "",
                     "end",
@@ -1593,18 +1323,30 @@ class BuildingMixin:
                     tags=(tag,),
                     open=is_open,
                 )
-                for p in plots:
+                for p, (is_loop, lo, hi, direction) in zip(plots, loop_infos):
                     pid = int(p.get("pid", 1))
                     en = "☑" if p.get("enabled", False) else "☐"
                     cur_lvl = int(p.get("cur_lvl", 0))
                     target_lvl = int(p.get("target_level", 20))
-                    c_tag = self._get_bld_row_tag(cur_lvl, target_lvl)
+                    if is_loop:
+                        meta_map[str(pid)] = {
+                            "loop_enabled": True,
+                            "loop_min": lo,
+                            "loop_max": hi,
+                            "loop_direction": direction,
+                            "target_level": target_lvl,
+                        }
+                        c_display_tgt = self._format_loop_target_display(lo, hi, direction)
+                        c_tag = "loop"
+                    else:
+                        c_display_tgt = target_lvl
+                        c_tag = self._get_bld_row_tag(cur_lvl, target_lvl)
                     self.bld_tree.insert(
                         group_iid,
                         "end",
                         iid=str(pid),
                         text=f"  ↳ Ô {pid}",
-                        values=(en, pid, gid, cur_lvl, target_lvl),
+                        values=(en, pid, gid, cur_lvl, c_display_tgt),
                         tags=(c_tag,),
                     )
 
@@ -1642,19 +1384,17 @@ class BuildingMixin:
                 threading.Thread(target=self._fetch_city_buildings_thread, args=(new_base_id,), daemon=True).start()
 
     def _fetch_city_buildings(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         city_id = self._current_bld_city_id
         if not city_id:
             sel_idx = self.bld_city_combo.current() if hasattr(self, "bld_city_combo") else -1
-            cities = (
-                self.roster.cities if (self.roster and self.roster.cities) else (self.roster.bases if self.roster else [])
-            )
+            cities = self.roster.cities if (self.roster and self.roster.cities) else (self.roster.bases if self.roster else [])
             if 0 <= sel_idx < len(cities):
                 city_id = cities[sel_idx].id
         if not city_id and self.roster and self.roster.bases:
             city_id = self.roster.bases[0].id
         if not city_id:
-            messagebox.showwarning("Cảnh báo", "Vui lòng chọn căn cứ cần tải công trình!")
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn căn cứ cần tải công trình!")
             return
 
         base_name = str(city_id)
@@ -1669,18 +1409,7 @@ class BuildingMixin:
     def _fetch_city_buildings_thread(self, city_id: int):
         try:
             resp = self.gateway.building_list(city_id) or {}
-            raw_items = resp.get("items") or resp.get("infos") or []
-            buildings = []
-            for b in raw_items:
-                if isinstance(b, dict):
-                    buildings.append(
-                        {
-                            "pid": int(b.get("m_lpos") if b.get("m_lpos") is not None else b.get("pid", 0)),
-                            "gid": int(b.get("m_lgid") or b.get("gid", 0)),
-                            "level": int(b.get("m_llevel") if b.get("m_llevel") is not None else b.get("level", 0)),
-                            "name": str(b.get("m_szname") or b.get("name") or ""),
-                        }
-                    )
+            buildings = resp.get("items") or resp.get("infos") or resp.get("buildings") or resp.get("build", [])
             try:
                 self.after(0, self._update_city_buildings_ui, buildings, city_id)
             except Exception:
@@ -1698,6 +1427,7 @@ class BuildingMixin:
                 self._append_bld_log("ℹ️ Server không trả về dữ liệu công trình.")
             return
 
+        # 1. Chuẩn hóa dữ liệu server: pid -> {"gid": int, "level": int, "name": str}
         real_map: dict[int, dict] = {}
         if isinstance(buildings, dict):
             for pid_k, b_info in buildings.items():
@@ -1720,11 +1450,11 @@ class BuildingMixin:
         elif isinstance(buildings, (list, tuple)):
             for b in buildings:
                 if isinstance(b, dict):
-                    pid = int(b.get("pid", 0))
+                    pid = int(b.get("m_lpos") if b.get("m_lpos") is not None else b.get("pid", 0))
                     real_map[pid] = {
-                        "gid": int(b.get("gid", 0)),
-                        "level": int(b.get("level", 0)),
-                        "name": b.get("name", ""),
+                        "gid": int(b.get("m_lgid") if b.get("m_lgid") is not None else b.get("gid", 0)),
+                        "level": int(b.get("m_llevel") if b.get("m_llevel") is not None else b.get("level", 0)),
+                        "name": str(b.get("m_szname") or b.get("name") or ""),
                     }
                 elif isinstance(b, (list, tuple)) and len(b) >= 4:
                     pid = int(b[0])
@@ -1743,32 +1473,33 @@ class BuildingMixin:
             if b:
                 base_name = b.name
 
+        # 2. Lấy danh sách quy hoạch hiện tại (cache) để bảo toàn thứ tự 100%
         cached_plans = list(self._city_building_plans.get(target_city_id, []))
 
+        # 3. Bảo toàn thứ tự: Duyệt theo danh sách hiện hữu
         seen_pids = set()
         new_plans = []
         level_changes = []
 
         if not cached_plans:
+            # Chưa từng có kế hoạch: Khởi tạo mới theo danh sách server
             for pid, r_info in real_map.items():
                 gid = int(r_info.get("gid", 1))
                 name = BUILDING_NAMES.get(gid, r_info.get("name") or f"Công trình {gid}")
                 lvl = int(r_info.get("level", 0))
-                new_plans.append(
-                    {
-                        "pid": pid,
-                        "gid": gid,
-                        "name": name,
-                        "cur_lvl": lvl,
-                        "target_level": max(lvl + 1, 20),
-                        "enabled": False,
-                    }
-                )
+                new_plans.append({
+                    "pid": pid,
+                    "gid": gid,
+                    "name": name,
+                    "cur_lvl": lvl,
+                    "target_level": max(lvl + 1, 20),
+                    "enabled": False,
+                })
         else:
             for p in cached_plans:
                 pid = int(p.get("pid", 0))
                 if pid not in real_map:
-                    continue
+                    continue  # Bỏ qua các ô đất không tồn tại trên thực tế (hoặc công trình mẫu giả định)
                 seen_pids.add(pid)
                 plan_entry = dict(p)
                 r_info = real_map[pid]
@@ -1779,11 +1510,10 @@ class BuildingMixin:
                 plan_entry["cur_lvl"] = new_lvl
                 if r_info.get("gid"):
                     plan_entry["gid"] = r_info["gid"]
-                    plan_entry["name"] = BUILDING_NAMES.get(
-                        r_info["gid"], r_info.get("name") or plan_entry.get("name", "")
-                    )
+                    plan_entry["name"] = BUILDING_NAMES.get(r_info["gid"], r_info.get("name") or plan_entry.get("name", ""))
                 new_plans.append(plan_entry)
 
+            # Các ô đất mới trên server chưa có trong quy hoạch: Tự động kết nạp vào nhóm nếu nhóm chọn all (ADR-0016)
             for pid, r_info in real_map.items():
                 if pid not in seen_pids:
                     gid = int(r_info.get("gid", 1))
@@ -1792,7 +1522,14 @@ class BuildingMixin:
 
                     same_gid_plans = [p for p in cached_plans if int(p.get("gid", 0)) == gid]
                     if same_gid_plans and all(p.get("enabled", True) for p in same_gid_plans):
-                        group_target_lvl = int(same_gid_plans[0].get("target_level", max(lvl + 1, 20)))
+                        # Nhóm đang chọn all: Tự động bật chọn và kế thừa Cấp Mục Tiêu từ ô thường (không kế thừa Xây Liên Tục)
+                        non_loop_same = [p for p in same_gid_plans if not p.get("loop_enabled")]
+                        ref_plan = non_loop_same[0] if non_loop_same else None
+                        group_target_lvl = (
+                            int(ref_plan.get("target_level", max(lvl + 1, 20)))
+                            if ref_plan is not None
+                            else max(lvl + 1, 20)
+                        )
                         new_plan = {
                             "pid": pid,
                             "gid": gid,
@@ -1816,10 +1553,12 @@ class BuildingMixin:
                         }
                     new_plans.append(new_plan)
 
+        # Lưu lại cache
         has_struct_change = new_plans != cached_plans
         if target_city_id is not None:
             self._city_building_plans[target_city_id] = new_plans
 
+        # 4. Cập nhật giao diện in-place nếu căn cứ này đang hiển thị (bỏ qua render lại nếu không đổi khi auto-cycle)
         if (
             (target_city_id == self._current_bld_city_id or self._current_bld_city_id is None)
             and hasattr(self, "bld_tree")
@@ -1833,24 +1572,23 @@ class BuildingMixin:
                 except Exception:
                     pass
 
+        # 5. Ghi nhật ký phản hồi trực quan
         if level_changes:
             ch_str = ", ".join([f"{name} (cấp {ol}➔{nl})" for _, name, ol, nl in level_changes[:3]])
             if len(level_changes) > 3:
                 ch_str += f", +{len(level_changes)-3} công trình khác"
             self._append_bld_log(f"🔄 [{base_name}] Đã đồng bộ thực tế: {ch_str}")
         elif not from_auto_cycle:
-            self._append_bld_log(
-                f"🔄 Đã nạp thành công {len(new_plans)} công trình thực tế của {base_name} (bảo toàn thứ tự ưu tiên)."
-            )
+            self._append_bld_log(f"🔄 Đã nạp thành công {len(new_plans)} công trình thực tế của {base_name} (bảo toàn thứ tự ưu tiên).")
 
     def _update_city_buildings_ui(self, buildings, city_id: Optional[int] = None):
         self._sync_city_buildings_data(city_id, buildings, from_auto_cycle=False)
 
     def _load_build_plans(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         plan_path = Path("build_plans.json") if Path("build_plans.json").exists() else Path("build_plans.example.json")
         if not plan_path.exists():
-            messagebox.showerror("Lỗi", "Không tìm thấy file build_plans.json hoặc build_plans.example.json!")
+            msgbox.showerror("Lỗi", "Không tìm thấy file build_plans.json hoặc build_plans.example.json!")
             return
         data = json.loads(plan_path.read_text(encoding="utf-8"))
         cities_data = data.get("cities", {})
@@ -1861,19 +1599,19 @@ class BuildingMixin:
 
         if plans_list:
             self._render_bld_tree_from_plans(plans_list)
-        self._append_bld_log(f"📂 Đã nạp danh sách {len(plans_list)} quy hoạch công trình.")
-        if hasattr(self, "_schedule_auto_save"):
+            self._save_current_bld_tree_to_cache()
             self._schedule_auto_save()
+        self._append_bld_log(f"📂 Đã nạp danh sách {len(plans_list)} quy hoạch công trình.")
 
     def _save_build_plans(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
         self._save_current_bld_tree_to_cache()
         plans = self._city_building_plans.get(self._current_bld_city_id, [])
         if not plans:
             plans = self._collect_bld_plans_from_tree()
         Path("build_plans.json").write_text(json.dumps({"plans": plans}, ensure_ascii=False, indent=2), encoding="utf-8")
         self._append_bld_log(f"💾 Đã lưu cấu hình {len(plans)} công trình ra build_plans.json")
-        messagebox.showinfo("Thành công", "Đã lưu cấu hình ra build_plans.json!")
+        msgbox.showinfo("Thành công", "Đã lưu cấu hình ra build_plans.json!")
 
     def _parse_bld_speedup_hours(self) -> float:
         """Phân tích ngưỡng giờ tăng tốc xây dựng (hỗ trợ '24', '24h', '24,5')."""
@@ -1905,9 +1643,9 @@ class BuildingMixin:
             task.paytype = spd_paytype
 
     def _toggle_building(self):
-        messagebox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        BuildingTask = resolve_dashboard_symbol("BuildingTask", _DefaultBuildingTask)
-        BuildingAutoRunner = resolve_dashboard_symbol("BuildingAutoRunner", _DefaultBuildingAutoRunner)
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        building_task_cls = resolve_dashboard_symbol("BuildingTask", _DefaultBuildingTask)
+        building_runner_cls = resolve_dashboard_symbol("BuildingAutoRunner", _DefaultBuildingAutoRunner)
 
         if not self._bld_runner or not self._bld_runner.is_alive():
             self._save_current_bld_tree_to_cache()
@@ -1924,28 +1662,20 @@ class BuildingMixin:
                     selected_cids = [self._current_bld_city_id]
                 elif hasattr(self, "bld_city_combo"):
                     sel_idx = self.bld_city_combo.current()
-                    cities = (
-                        self.roster.cities
-                        if (self.roster and self.roster.cities)
-                        else (self.roster.bases if self.roster else [])
-                    )
+                    cities = self.roster.cities if (self.roster and self.roster.cities) else (self.roster.bases if self.roster else [])
                     if 0 <= sel_idx < len(cities):
                         selected_cids = [cities[sel_idx].id]
 
             if not selected_cids:
-                messagebox.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 căn cứ để nâng cấp công trình!")
+                msgbox.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 căn cứ để nâng cấp công trình!")
                 return
 
             try:
-                max_slots = (
-                    int(self.bld_slots_combo.get())
-                    if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get()
-                    else 3
-                )
+                max_slots = int(self.bld_slots_combo.get()) if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get() else 3
             except (ValueError, TypeError):
                 max_slots = 3
 
-            tasks: list[BuildingTask] = []
+            tasks: list[_DefaultBuildingTask] = []
             for cid in selected_cids:
                 plan_dicts = self._city_building_plans.get(cid)
                 if not plan_dicts and cid == self._current_bld_city_id:
@@ -1955,13 +1685,7 @@ class BuildingMixin:
                     continue
 
                 plans = [
-                    BuildingPlan(
-                        pid=int(p["pid"]),
-                        gid=int(p["gid"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
-                        enabled=bool(p.get("enabled", True)),
-                    )
+                    BuildingPlan.from_dict(p)
                     for p in plan_dicts
                     if p.get("enabled", True)
                 ]
@@ -1984,18 +1708,16 @@ class BuildingMixin:
                     try:
                         max_boxes = int(self.bld_box_max_var.get())
                     except ValueError:
-                        max_boxes = 10
+                        max_boxes = 5
 
                 auto_open_box = bool(self.bld_open_box_var.get()) if hasattr(self, "bld_open_box_var") else False
-                auto_fallback_box = (
-                    bool(self.bld_box_fallback_var.get()) if hasattr(self, "bld_box_fallback_var") else True
-                )
+                auto_fallback_box = bool(self.bld_box_fallback_var.get()) if hasattr(self, "bld_box_fallback_var") else True
                 city_auto_open_box = auto_open_box and (cid in self._selected_resource_cities)
 
                 spd_hours = self._parse_bld_speedup_hours()
                 spd_paytype = self._get_bld_speedup_paytype()
 
-                task = BuildingTask(
+                task = building_task_cls(
                     gateway=self.gateway,
                     city_id=cid,
                     plans=plans,
@@ -2016,13 +1738,14 @@ class BuildingMixin:
                         0, self._sync_city_buildings_data, target_cid, rdata, True
                     ),
                     on_city_missing=lambda _missing_cid: self.after(0, self.reload),
+                    on_loop_direction_change=lambda target_cid, target_pid, new_dir: self.after(
+                        0, self._on_bld_loop_direction_change, target_cid, target_pid, new_dir
+                    ),
                 )
                 tasks.append(task)
 
             if not tasks:
-                messagebox.showwarning(
-                    "Cảnh báo", "Vui lòng tích chọn ít nhất 1 công trình cần nâng cấp trong các căn cứ đã chọn!"
-                )
+                msgbox.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 công trình cần nâng cấp trong các căn cứ đã chọn!")
                 return
 
             try:
@@ -2030,11 +1753,11 @@ class BuildingMixin:
             except ValueError:
                 bld_interval = 20.0
 
-            self._bld_runner = BuildingAutoRunner(
+            self._bld_runner = building_runner_cls(
                 tasks,
                 interval=bld_interval,
                 log_cb=lambda m: self.after(0, self._append_bld_log, m),
-                status_cb=lambda _s: None,
+                status_cb=lambda s: None,
                 sync_cb=lambda target_cid, rdata: self.after(0, self._sync_city_buildings_data, target_cid, rdata, True),
             )
             self._bld_runner.start()

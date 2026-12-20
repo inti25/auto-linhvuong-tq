@@ -58,6 +58,11 @@ def runtime_state_path(data_dir: Optional[Union[str, Path]] = None) -> Path:
     return get_data_dir(data_dir) / "runtime_state.json"
 
 
+def world_map_index_path(server_id: int, data_dir: Optional[Union[str, Path]] = None) -> Path:
+    """Đường dẫn tệp Chỉ Mục Bản Đồ Máy Chủ (`map_index_s{server_id}.json`)."""
+    return get_data_dir(data_dir) / f"map_index_s{int(server_id)}.json"
+
+
 def logs_dir(data_dir: Optional[Union[str, Path]] = None) -> Path:
     """Đường dẫn thư mục nhật ký (`logs/`)."""
     return get_data_dir(data_dir) / "logs"

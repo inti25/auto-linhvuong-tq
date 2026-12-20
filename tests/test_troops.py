@@ -4,17 +4,23 @@ from unittest.mock import MagicMock
 from linhvuong.gateway import GatewayClient
 from linhvuong.roster import Army, General
 from linhvuong.tasks.base import CaptchaRequired
-from linhvuong.troops import ArmyProvisioner, TargetArmy, has_population_shortage
+from linhvuong.troops import (
+    ArmyProvisioner,
+    EquipmentShortageEvent,
+    TargetArmy,
+    has_equipment_shortage,
+    has_population_shortage,
+)
 
 
 class FakeServer:
     def __init__(self, responses=None):
         self.responses = responses or {}
         self.calls = []
+        self.cookies = {"uid": "95"}
 
-    def post(self, url, data=None, headers=None, timeout=None):
-        endpoint = url.split("/GateWay/")[1]
-        self.calls.append((endpoint, dict(data)))
+    def _dispatch(self, endpoint, data):
+        self.calls.append((endpoint, dict(data or {})))
         payload = self.responses.get(endpoint, {"ret": 0})
         if isinstance(payload, list):
             resp_data = payload.pop(0) if payload else {"ret": 0}
@@ -27,6 +33,19 @@ class FakeServer:
                 return resp_data
 
         return Resp()
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        p = dict(params or {})
+        if path == "/api/city/pagearmament":
+            return self._dispatch("Common.ashx?id=27", p)
+        if path == "/api/city/info":
+            return self._dispatch("City.ashx?id=6", {"tid": str(p.get("cityId", ""))})
+        return self._dispatch(path, p)
+
+    def post(self, url, data=None, headers=None, timeout=None):
+        endpoint = url.split("/GateWay/")[1]
+        return self._dispatch(endpoint, data)
 
 
 def make_provisioner(responses=None):
@@ -75,6 +94,7 @@ def test_provisioner_adjust_troops_tops_up_deficit_only():
 def test_provisioner_adjust_troops_auto_recruits_when_ret_53():
     # Giả lập OPT.ashx?id=6 trả về 53 (thiếu tân binh), sau đó chiêu mộ (id=41) thành công và thử lại id=6 thành công
     responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 0]]},
         "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
         "OPT.ashx?id=41": {"ret": 0},
     }
@@ -433,95 +453,76 @@ def test_balance_troops_morale_water_filling_assortative_empty_and_replan():
     assert ok_calls[0]["cavalry"] == "500"
 
 
-def test_check_idle_population_parses_rest_city_info_and_clamps_negative():
-    class RestServer(FakeServer):
-        cookies = {"uid": "1"}
+def test_check_idle_population_parses_city6_list_and_dict_and_clamps_negative():
+    prov, _ = make_provisioner({"City.ashx?id=6": {"ret": 0, "population": [123944, 123944, 21399, 94966, 7579]}})
+    assert prov.check_idle_population(15230) == 7579
 
-        def get(self, url, params=None, headers=None, timeout=None):
-            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
-            self.calls.append((ep, dict(params or {})))
-            payload = self.responses.get(ep, {"ret": 0})
-            resp_data = payload.pop(0) if isinstance(payload, list) else payload
+    prov_neg, _ = make_provisioner({"City.ashx?id=6": {"ret": 0, "population": [100, 100, 80, 30, -10]}})
+    assert prov_neg.check_idle_population(15230) == 0
 
-            class Resp:
-                status_code = 200
+    prov_dict, _ = make_provisioner({"City.ashx?id=6": {"ret": 0, "data": {"m_lpopulation_idle_man": 133680}}})
+    assert prov_dict.check_idle_population(10129) == 133680
 
-                def json(self_inner):
-                    return resp_data
-
-            return Resp()
-
-    srv1 = RestServer({"/api/city/info": {"ret": 0, "data": {"m_lpopulation_idle_man": 133680}}})
-    prov1 = ArmyProvisioner(GatewayClient(58, srv1, sleep=lambda s: None), sleep_fn=lambda s: None)
-    assert prov1.check_idle_population(10129) == 133680
-
-    srv_neg = RestServer({"/api/city/info": {"ret": 0, "data": {"m_lpopulation_idle_man": -5}}})
-    prov_neg = ArmyProvisioner(GatewayClient(58, srv_neg, sleep=lambda s: None), sleep_fn=lambda s: None)
-    assert prov_neg.check_idle_population(10129) == 0
-
-    srv_cap = RestServer({"/api/city/info": {"ret": 110}})
-    prov_cap = ArmyProvisioner(GatewayClient(58, srv_cap, sleep=lambda s: None), sleep_fn=lambda s: None)
+    prov_cap, _ = make_provisioner({"City.ashx?id=6": {"ret": 110}})
     with pytest.raises(CaptchaRequired):
-        prov_cap.check_idle_population(10129)
+        prov_cap.check_idle_population(15230)
 
 
 def test_comfort_population_cooldown_900s_on_success_and_60s_on_ret55():
     now = [0.0]
     server = FakeServer({"OPT.ashx?id=4": [{"ret": 0}, {"ret": 55}, {"ret": 0}]})
-    client = GatewayClient(58, server, sleep=lambda s: None)
+    client = GatewayClient(57, server, sleep=lambda s: None)
     prov = ArmyProvisioner(client, sleep_fn=lambda s: None, clock_fn=lambda: now[0])
 
-    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (True, 0)
+    # Lần 1 thành công (ret=0) -> khóa 900s
+    assert prov.comfort_population(15230, ltype=4, respect_cooldown=True) == (True, 0)
     assert len(server.calls) == 1
 
+    # Trước 900s -> không gửi request lên server
     now[0] = 899.0
-    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert prov.comfort_population(15230, ltype=4, respect_cooldown=True) == (False, 55)
     assert len(server.calls) == 1
 
+    # Đúng 900s -> gửi lại; giả sử trả ret=55 -> khóa 60s
     now[0] = 900.0
-    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert prov.comfort_population(15230, ltype=4, respect_cooldown=True) == (False, 55)
     assert len(server.calls) == 2
 
     now[0] = 959.0
-    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (False, 55)
+    assert prov.comfort_population(15230, ltype=4, respect_cooldown=True) == (False, 55)
     assert len(server.calls) == 2
 
     now[0] = 960.0
-    assert prov.comfort_population(10129, ltype=4, respect_cooldown=True) == (True, 0)
+    assert prov.comfort_population(15230, ltype=4, respect_cooldown=True) == (True, 0)
     assert len(server.calls) == 3
 
 
 def test_adjust_troops_partial_fill_after_comfort_cooldown_and_multi_general_sequential():
+    # 3 tướng mỗi tướng thiếu 2000 Bộ; kho có 500 tân binh; Tăng Nhân Khẩu đang hồi (ret=55); dân rảnh = 2500
     state = {"recruits": 500, "idle_pop": 2500, "assigned": {1: 0, 2: 0, 3: 0}}
 
-    class StatefulS58Server:
-        cookies = {"uid": "1"}
-
+    class StatefulServer:
         def __init__(self):
             self.calls = []
+            self.cookies = {"uid": "95"}
 
         def get(self, url, params=None, headers=None, timeout=None):
-            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
-            self.calls.append((ep, dict(params or {})))
-            if ep == "/api/city/pagearmament":
-                resp = {"ret": 0, "data": {"ret": 0, "list": [[10129, "1", state["recruits"]]]}}
-            elif ep == "/api/city/info":
-                resp = {"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}}
-            else:
-                resp = {"ret": 0}
-
-            class R:
-                status_code = 200
-
-                def json(self_inner):
-                    return resp
-
-            return R()
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
 
         def post(self, url, data=None, headers=None, timeout=None):
             ep = url.split("/GateWay/")[1]
             self.calls.append((ep, dict(data or {})))
-            if ep == "OPT.ashx?id=4":
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [10000, 10000, 2000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=4":
                 resp = {"ret": 55}
             elif ep == "OPT.ashx?id=41":
                 amt = int(data["lAmount"])
@@ -551,16 +552,17 @@ def test_adjust_troops_partial_fill_after_comfort_cooldown_and_multi_general_seq
 
             return R()
 
-    srv = StatefulS58Server()
-    prov = ArmyProvisioner(GatewayClient(58, srv, sleep=lambda s: None), sleep_fn=lambda s: None)
+    srv = StatefulServer()
+    prov = ArmyProvisioner(GatewayClient(57, srv, sleep=lambda s: None), sleep_fn=lambda s: None)
     comfort_attempted = set()
     exhausted = set()
     target = TargetArmy(infantry=2000)
 
-    r1 = prov.adjust_troops(10129, 1, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
-    r2 = prov.adjust_troops(10129, 2, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
-    r3 = prov.adjust_troops(10129, 3, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+    r1 = prov.adjust_troops(15230, 1, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+    r2 = prov.adjust_troops(15230, 2, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
+    r3 = prov.adjust_troops(15230, 3, Army(0, 0, 0), target, comfort_attempted=comfort_attempted, exhausted_cities=exhausted)
 
+    # Tướng 1 nhận đủ 2000 (500 kho + 1500 mua), Tướng 2 nhận phần còn lại 1000 và báo thiếu 1000, Tướng 3 bỏ qua vì thành đã cạn dân
     assert r1 == [(1, 2000, True, 0)]
     assert r2 == [(1, 1000, True, 0), (1, 1000, False, 34)]
     assert r3 == [(1, 2000, False, 34)]
@@ -568,43 +570,59 @@ def test_adjust_troops_partial_fill_after_comfort_cooldown_and_multi_general_seq
     assert state["idle_pop"] == 0
     assert state["recruits"] == 0
     assert sum(1 for ep, _ in srv.calls if ep == "OPT.ashx?id=4") == 1
+    # Tướng 3 không spam OPT.ashx?id=6 hay OPT.ashx?id=41
     assert not any(ep == "OPT.ashx?id=6" and d["lGeneralID"] == "3" for ep, d in srv.calls)
     assert has_population_shortage(r2) is True
     assert has_population_shortage(r1) is False
+
+
+def test_adjust_troops_partial_fill_after_comfort_success_still_insufficient():
+    responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 0]]},
+        "OPT.ashx?id=4": {"ret": 0},
+        "City.ashx?id=6": {"ret": 0, "population": [5000, 5000, 1000, 0, 1200]},
+        # Thử 3000 (ret=34) -> Tăng Nhân Khẩu -> thử lại 3000 (vẫn ret=34) -> mua 1200 (ret=0)
+        "OPT.ashx?id=41": [{"ret": 34}, {"ret": 34}, {"ret": 0}],
+        # Thử biên chế 3000 (ret=53) -> biên chế 1200 (ret=0)
+        "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
+    }
+    prov, srv = make_provisioner(responses)
+    logs = []
+    res = prov.adjust_troops(15230, 101, Army(0, 0, 0), TargetArmy(infantry=3000), on_log=logs.append)
+    assert res == [(1, 1200, True, 0), (1, 1800, False, 34)]
+    opt41 = [d["lAmount"] for ep, d in srv.calls if ep == "OPT.ashx?id=41"]
+    assert opt41 == ["3000", "3000", "1200"]
+    opt6 = [d["lAmount"] for ep, d in srv.calls if ep == "OPT.ashx?id=6"]
+    assert opt6 == ["3000", "1200"]
+    assert any("Biên chế từng phần" in m for m in logs)
 
 
 def test_adjust_troops_anti_micro_drip_guard_while_waiting_but_finishes_small_tail():
     now = [0.0]
     state = {"recruits": 0, "idle_pop": 0}
 
-    class DripS58Server:
-        cookies = {"uid": "1"}
-
+    class DripServer:
         def __init__(self):
             self.calls = []
+            self.cookies = {"uid": "95"}
 
         def get(self, url, params=None, headers=None, timeout=None):
-            ep = "/" + url.split("://", 1)[1].split("/", 1)[1]
-            self.calls.append((ep, dict(params or {})))
-            if ep == "/api/city/pagearmament":
-                resp = {"ret": 0, "data": {"ret": 0, "list": [[10129, "1", state["recruits"]]]}}
-            elif ep == "/api/city/info":
-                resp = {"ret": 0, "data": {"m_lpopulation_idle_man": state["idle_pop"]}}
-            else:
-                resp = {"ret": 0}
-
-            class R:
-                status_code = 200
-
-                def json(self_inner):
-                    return resp
-
-            return R()
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
 
         def post(self, url, data=None, headers=None, timeout=None):
             ep = url.split("/GateWay/")[1]
             self.calls.append((ep, dict(data or {})))
-            if ep == "OPT.ashx?id=4":
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [5000, 5000, 1000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=4":
                 resp = {"ret": 55}
             elif ep == "OPT.ashx?id=41":
                 amt = int(data["lAmount"])
@@ -632,30 +650,639 @@ def test_adjust_troops_anti_micro_drip_guard_while_waiting_but_finishes_small_ta
 
             return R()
 
-    srv = DripS58Server()
-    prov = ArmyProvisioner(GatewayClient(58, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+    srv = DripServer()
+    prov = ArmyProvisioner(GatewayClient(57, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
 
-    assert prov.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=1000)) == [(1, 1000, False, 34)]
+    # Lượt 1: cạn dân -> đánh dấu đang chờ dân và khóa comfort 60s
+    r1 = prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=1000))
+    assert r1 == [(1, 1000, False, 34)]
 
+    # Lượt 2 (10s sau): dân tự tăng nhỏ giọt 15 (< 50) -> bỏ qua không mua/biên chế lắt nhắt
     now[0] = 10.0
     state["idle_pop"] = 15
     srv.calls.clear()
-    assert prov.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=1000)) == [(1, 1000, False, 34)]
+    r2 = prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=1000))
+    assert r2 == [(1, 1000, False, 34)]
     assert not any(ep == "OPT.ashx?id=41" for ep, _ in srv.calls)
 
+    # Lượt 3: chỉ còn thiếu 30 để đạt 100% và dân = 30 -> vẫn mua & biên chế dứt điểm!
     now[0] = 20.0
     state["idle_pop"] = 30
     srv.calls.clear()
-    r3 = prov.adjust_troops(10129, 1, Army(970, 0, 0), TargetArmy(infantry=1000))
+    r3 = prov.adjust_troops(15230, 1, Army(970, 0, 0), TargetArmy(infantry=1000))
     assert r3 == [(1, 30, True, 0)]
     assert has_population_shortage(r3) is False
 
 
 def test_adjust_troops_non_shortage_error_not_flagged_as_population_shortage():
     prov42, _ = make_provisioner({"OPT.ashx?id=6": {"ret": 42}})
-    r42 = prov42.adjust_troops(10129, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    r42 = prov42.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
     assert r42 == [(1, 500, False, 42)]
     assert has_population_shortage(r42) is False
+
+    prov43, _ = make_provisioner({"OPT.ashx?id=6": {"ret": 43}})
+    r43 = prov43.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert r43 == [(1, 500, False, 43)]
+    assert has_population_shortage(r43) is False
+
+
+def test_adjust_troops_partial_assign_preserves_non_population_buy_error_32_33():
+    responses = {
+        "Common.ashx?id=27": {"ret": 0, "list": [[15230, "NB", 300]]},
+        "OPT.ashx?id=41": {"ret": 32},
+        "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
+    }
+    prov, _ = make_provisioner(responses)
+    exhausted = set()
+    res = prov.adjust_troops(
+        15230,
+        1,
+        Army(0, 0, 0),
+        TargetArmy(infantry=1000),
+        exhausted_cities=exhausted,
+    )
+    assert res == [(1, 300, True, 0), (1, 700, False, 32)]
+    assert has_population_shortage(res) is False
+    assert not prov._waiting_population.get(15230, False)
+    assert 15230 not in exhausted
+
+
+def test_adjust_troops_small_branch_during_waiting_does_not_clear_guard_for_next_branch():
+    now = [0.0]
+    state = {"recruits": 0, "idle_pop": 0, "assigned": {1: 0, 2: 0}}
+
+    class MultiBranchServer:
+        def __init__(self):
+            self.calls = []
+            self.cookies = {"uid": "95"}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [5000, 5000, 1000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=4":
+                resp = {"ret": 55}
+            elif ep == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state["idle_pop"]:
+                    state["idle_pop"] -= amt
+                    state["recruits"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                stype = int(data["lSoldierType"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    state["assigned"][stype] = state["assigned"].get(stype, 0) + amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv = MultiBranchServer()
+    prov = ArmyProvisioner(GatewayClient(57, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+
+    # Lượt 1: đánh dấu đang chờ dân & khóa comfort 60s
+    r1 = prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(cavalry=5000))
+    assert r1 == [(2, 5000, False, 34)]
+
+    # Lượt 2 (10s sau): idle_pop=25, Bộ thiếu 20 (<50) và Kỵ thiếu 5000
+    # Bộ mua 20 thành công, còn dư 5 dân nhàn rỗi KHÔNG được chiêu mộ nhỏ giọt cho Kỵ
+    now[0] = 10.0
+    state["idle_pop"] = 25
+    res = prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=20, cavalry=5000))
+    assert res == [(1, 20, True, 0), (2, 5000, False, 34)]
+    assert state["idle_pop"] == 5
+    assert state["assigned"] == {1: 20, 2: 0}
+
+
+def test_adjust_troops_micro_drip_guard_does_not_block_next_general_small_tail():
+    now = [0.0]
+    state = {"recruits": 0, "idle_pop": 0, "assigned": {1: 0, 2: 0}}
+
+    class SmallTailServer:
+        def __init__(self):
+            self.calls = []
+            self.cookies = {"uid": "95"}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [5000, 5000, 1000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=4":
+                resp = {"ret": 55}
+            elif ep == "OPT.ashx?id=41":
+                resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                gid = int(data["lGeneralID"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    state["assigned"][gid] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv = SmallTailServer()
+    prov = ArmyProvisioner(GatewayClient(57, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+    prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=5000))
+
+    now[0] = 10.0
+    state["recruits"] = 30
+    exhausted = set()
+    r1 = prov.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=5000), exhausted_cities=exhausted)
+    r2 = prov.adjust_troops(15230, 2, Army(0, 0, 0), TargetArmy(infantry=20), exhausted_cities=exhausted)
+    assert r1 == [(1, 5000, False, 34)]
+    assert r2 == [(1, 20, True, 0)]
+    assert state["recruits"] == 10
+    assert state["assigned"] == {1: 0, 2: 20}
+
+
+def test_provision_camp_generals_with_parent_city_respects_apply_min_batch_guard_false():
+    now = [0.0]
+    state = {"recruits": 0, "idle_pop": 20, "assigned": 0}
+
+    class CampManualServer:
+        def __init__(self):
+            self.calls = []
+            self.cookies = {"uid": "95"}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[15230, "NB", state["recruits"]]]}
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [5000, 5000, 1000, 0, state["idle_pop"]]}
+            elif ep == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state["idle_pop"]:
+                    state["idle_pop"] -= amt
+                    state["recruits"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                if amt <= state["recruits"]:
+                    state["recruits"] -= amt
+                    state["assigned"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv = CampManualServer()
+    prov = ArmyProvisioner(GatewayClient(57, srv, sleep=lambda s: None), sleep_fn=lambda s: None, clock_fn=lambda: now[0])
+    prov._waiting_population[15230] = True
+    prov._comfort_next_allowed[15230] = now[0] + 500.0
+
+    prov.provision_camp_generals_with_parent_city(
+        camp_id=-101,
+        parent_city_id=15230,
+        general_ids=[417506],
+        target_army=TargetArmy(infantry=1000),
+        current_armies={417506: Army(0, 0, 0)},
+        apply_min_batch_guard=False,
+    )
+    assert state["assigned"] == 20
+
+
+def test_adjust_troops_partial_by_equipment_on_ret42_single_and_double_slot():
+    # Case A: Ngựa 1 ô (406), kho có 27006逾辉马, diff=43373 -> OPT.ashx?id=6 lần đầu ret=42 -> biên chế từng phần 27006
+    c27_a = {
+        "ret": 0,
+        "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]],
+    }
+    c12_a = {
+        "ret": 0,
+        "cavalry_equip": [27627, 406, "逾辉马", 0, "", 306, "讨逆盔甲"],
+    }
+    prov_a, srv_a = make_provisioner(
+        {
+            "Common.ashx?id=27": c27_a,
+            "Common.ashx?id=12": c12_a,
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 0}],
+        }
+    )
+    res_a = prov_a.adjust_troops(21936, 106412, Army(0, 27627, 0), TargetArmy(cavalry=71000))
+    assert res_a == [(2, 27006, True, 0), (2, 16367, False, 42)]
+    assert has_population_shortage(res_a) is False
+    assert [d["lAmount"] for ep, d in srv_a.calls if ep == "OPT.ashx?id=6"] == ["43373", "27006"]
+
+    # Case B: Ngựa gắn cả 2 ô (406, 406, 306) như thực tế ThienCo -> 27006 vẫn ret=42 -> lùi xuống 13503 thành công
+    c12_b = {
+        "ret": 0,
+        "cavalry_equip": [27627, 406, "逾辉马", 406, "逾辉马", 306, "讨逆盔甲"],
+    }
+    prov_b, srv_b = make_provisioner(
+        {
+            "Common.ashx?id=27": c27_a,
+            "Common.ashx?id=12": c12_b,
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 42}, {"ret": 0}],
+        }
+    )
+    res_b = prov_b.adjust_troops(21936, 106412, Army(0, 27627, 0), TargetArmy(cavalry=71000))
+    assert res_b == [(2, 13503, True, 0), (2, 29870, False, 42)]
+    assert [d["lAmount"] for ep, d in srv_b.calls if ep == "OPT.ashx?id=6"] == ["43373", "27006", "13503"]
+
+    # Case C: Gặp ret=42 khi thử đủ diff, hạ xuống mức quân giới 13503 lại thiếu tân binh (ret=53) -> tự chiêu mộ từ dân nhàn rỗi và biên chế 13503
+    state_c = {"recruits": 5000, "idle_pop": 20000, "assigned": 0}
+
+    class EquipAndPopServer:
+        def __init__(self):
+            self.calls = []
+            self.cookies = {"uid": "95"}
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            path = "/" + url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+            p = dict(params or {})
+            if path == "/api/city/pagearmament":
+                return self.post("http://sg58.dipan.com/GateWay/Common.ashx?id=27", data=p)
+            if path == "/api/city/info":
+                return self.post("http://sg58.dipan.com/GateWay/City.ashx?id=6", data={"tid": str(p.get("cityId", ""))})
+            return self.post(f"http://sg58.dipan.com/GateWay{path}", data=p)
+
+        def post(self, url, data=None, headers=None, timeout=None):
+            ep = url.split("/GateWay/")[1]
+            self.calls.append((ep, dict(data or {})))
+            if ep == "Common.ashx?id=27":
+                resp = {"ret": 0, "list": [[21936, "ThienCo", state_c["recruits"], [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]}
+            elif ep == "Common.ashx?id=12":
+                resp = c12_a
+            elif ep == "City.ashx?id=6":
+                resp = {"ret": 0, "population": [100000, 100000, 1000, 0, state_c["idle_pop"]]}
+            elif ep == "OPT.ashx?id=41":
+                amt = int(data["lAmount"])
+                if amt <= state_c["idle_pop"]:
+                    state_c["idle_pop"] -= amt
+                    state_c["recruits"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 34}
+            elif ep == "OPT.ashx?id=6":
+                amt = int(data["lAmount"])
+                if amt > 27006:
+                    resp = {"ret": 42}
+                elif amt <= state_c["recruits"]:
+                    state_c["recruits"] -= amt
+                    state_c["assigned"] += amt
+                    resp = {"ret": 0}
+                else:
+                    resp = {"ret": 53}
+            else:
+                resp = {"ret": 0}
+
+            class R:
+                status_code = 200
+
+                def json(self_inner):
+                    return resp
+
+            return R()
+
+    srv_c = EquipAndPopServer()
+    prov_c = ArmyProvisioner(GatewayClient(53, srv_c, sleep=lambda s: None), sleep_fn=lambda s: None)
+    res_c = prov_c.adjust_troops(21936, 106412, Army(0, 27627, 0), TargetArmy(cavalry=71000))
+    assert res_c == [(2, 25000, True, 0), (2, 18373, False, 34)]
+    assert state_c["assigned"] == 25000
+    assert state_c["recruits"] == 0
+    assert state_c["idle_pop"] == 0
+
+
+def test_equipment_shortage_event_on_zero_stock_and_partial_equipment():
+    # 1. Kho hết sạch Du huy mã -> ret=42 ngay, không biên chế được -> phát EquipmentShortageEvent
+    events = []
+    logs = []
+    prov_zero, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [0, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": {"ret": 42},
+        }
+    )
+    res_zero = prov_zero.adjust_troops(
+        21936,
+        106412,
+        Army(0, 0, 0),
+        TargetArmy(cavalry=1000),
+        on_log=logs.append,
+        on_equipment_shortage=events.append,
+    )
+    assert res_zero == [(2, 1000, False, 42)]
+    assert has_equipment_shortage(res_zero) is True
+    assert len(events) == 1
+    ev = events[0]
+    assert isinstance(ev, EquipmentShortageEvent)
+    assert ev.city_id == 21936
+    assert ev.city_name == "ThienCo"
+    assert ev.general_id == 106412
+    assert ev.soldier_type == 2
+    assert ev.requested == 1000
+    assert ev.provisioned == 0
+    assert ev.missing_troops == 1000
+    assert len(ev.items) == 1
+    assert ev.items[0].equipment_id == 406
+    assert ev.items[0].display_name == "Du huy mã (逾辉马)"
+    assert ev.items[0].available == 0
+    assert ev.items[0].needed == 1000
+    assert any("Hết quân giới Kỵ" in m and "Du huy mã" in m for m in logs)
+
+    # 2. Biên chế từng phần 1 ô (406) -> phát event với provisioned=27006, missing_troops=16367
+    ev_a = []
+    prov_a, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 0}],
+        }
+    )
+    res_a = prov_a.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_a.append,
+    )
+    assert has_equipment_shortage(res_a) is True
+    assert len(ev_a) == 1
+    assert ev_a[0].provisioned == 27006
+    assert ev_a[0].missing_troops == 16367
+    assert len(ev_a[0].items) == 1
+    assert ev_a[0].items[0].available == 0
+    assert ev_a[0].items[0].needed == 16367
+
+    # 3. Biên chế từng phần 2 ô (406, 406) -> slots=2, available=0, needed=29870*2
+    ev_b = []
+    prov_b, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[21936, "ThienCo", 50000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 406, "逾辉马", 306, "讨逆盔甲"]},
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 42}, {"ret": 0}],
+        }
+    )
+    prov_b.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_b.append,
+    )
+    assert len(ev_b) == 1
+    assert ev_b[0].provisioned == 13503
+    assert ev_b[0].missing_troops == 29870
+    assert ev_b[0].items[0].slots == 2
+    assert ev_b[0].items[0].available == 0
+    assert ev_b[0].items[0].needed == 59740
+
+
+def test_equipment_shortage_not_emitted_for_unequipped_slot_or_population_stop_and_fires_on_other_branches():
+    # 1. Tướng thực sự chưa lắp quân giới bộ binh -> KHÔNG phát EquipmentShortageEvent
+    ev_unequipped = []
+    logs_unequipped = []
+    prov_un, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": {"ret": 0, "list": [[15230, "ThanhA", 50000, [[10000, "Ngư lân giáp"]]]]},
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 0, "", 0, "", 0, ""]},
+            "OPT.ashx?id=6": {"ret": 42},
+        }
+    )
+    res_un = prov_un.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_log=logs_unequipped.append,
+        on_equipment_shortage=ev_unequipped.append,
+    )
+    assert res_un == [(1, 500, False, 42)]
+    assert ev_unequipped == []
+    assert any("chưa lắp quân giới" in m for m in logs_unequipped)
+
+    # 2. Thiếu quân giới ban đầu, hạ xuống cap=27006 nhưng hết dân (chỉ mua được 20000) -> dừng vì thiếu dân (34), KHÔNG phát event hết quân giới
+    ev_pop = []
+    prov_pop, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[21936, "ThienCo", 5000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+                {"ret": 0, "list": [[21936, "ThienCo", 5000, [[8025897, "讨逆盔甲"]], [[27006, "逾辉马"]]]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "cavalry_equip": [27627, 406, "逾辉马", 0, "", 306, "讨逆盔甲"]},
+            "City.ashx?id=6": {"ret": 0, "population": [100000, 100000, 1000, 0, 20000]},
+            "OPT.ashx?id=4": {"ret": 55},
+            "OPT.ashx?id=41": [{"ret": 34}, {"ret": 0}],
+            "OPT.ashx?id=6": [{"ret": 42}, {"ret": 53}, {"ret": 0}],
+        }
+    )
+    res_pop = prov_pop.adjust_troops(
+        21936,
+        106412,
+        Army(0, 27627, 0),
+        TargetArmy(cavalry=71000),
+        on_equipment_shortage=ev_pop.append,
+    )
+    assert res_pop == [(2, 25000, True, 0), (2, 18373, False, 34)]
+    assert ev_pop == []
+
+    # 3. Nhánh ret=53 -> mua đủ tân binh -> ret2=42 -> phát event; và gateway hook tự hoạt động + recover
+    gw_events = []
+    gw_recovered = []
+    prov_53_42, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[15230, "ThanhB", 0, []]]},
+                {"ret": 0, "list": [[15230, "ThanhB", 500, []]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]},
+            "OPT.ashx?id=41": {"ret": 0},
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 42}, {"ret": 0}],
+        }
+    )
+    prov_53_42.gateway.on_equipment_shortage = gw_events.append
+    prov_53_42.gateway.on_equipment_recovered = lambda cid, stype: gw_recovered.append((cid, stype))
+
+    res_53_42 = prov_53_42.adjust_troops(15230, 101, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_53_42 == [(1, 500, False, 42)]
+    assert len(gw_events) == 1
+    assert gw_events[0].city_id == 15230
+    assert gw_events[0].items[0].equipment_id == 306
+
+    # Lần sau đủ quân giới (ret=0) -> gọi on_equipment_recovered
+    res_ok = prov_53_42.adjust_troops(15230, 101, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+    assert gw_recovered == [(15230, 1)]
+
+    # 4. Nhánh ret=53 -> mua một phần -> ret_part=42 -> phát event
+    ev_part42 = []
+    prov_part42, _ = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 0, "list": [[15230, "ThanhC", 0, []]]},
+                {"ret": 0, "list": [[15230, "ThanhC", 200, []]]},
+            ],
+            "Common.ashx?id=12": {"ret": 0, "infantry_equip": [0, 306, "讨逆盔甲", 0, "", 0, ""]},
+            "City.ashx?id=6": {"ret": 0, "population": [10000, 10000, 1000, 0, 200]},
+            "OPT.ashx?id=4": {"ret": 55},
+            "OPT.ashx?id=41": [{"ret": 34}, {"ret": 0}],
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 42}],
+        }
+    )
+    res_part42 = prov_part42.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_equipment_shortage=ev_part42.append,
+    )
+    assert res_part42 == [(1, 500, False, 42)]
+    assert len(ev_part42) == 1
+
+    # 5. Mock tối giản Common.ashx?id=12 = {"ret": 0} -> fallback event với items=()
+    ev_fallback = []
+    prov_fb, _ = make_provisioner({"OPT.ashx?id=6": {"ret": 42}})
+    res_fb = prov_fb.adjust_troops(
+        15230,
+        101,
+        Army(0, 0, 0),
+        TargetArmy(infantry=500),
+        on_equipment_shortage=ev_fallback.append,
+    )
+    assert res_fb == [(1, 500, False, 42)]
+    assert len(ev_fallback) == 1
+    assert ev_fallback[0].items == ()
+
+
+def test_adjust_troops_and_balance_troops_never_treat_none_army_as_zero():
+    prov, server = make_provisioner()
+    res = prov.adjust_troops(
+        base_id=15230,
+        general_id=417506,
+        current_army=None,
+        target_army=TargetArmy(infantry=500, cavalry=200),
+        auto_recruit=True,
+    )
+    assert all(succ is False and code == -1 for _, _, succ, code in res)
+    assert server.calls == []
+
+    updated, changed = prov.balance_troops(
+        base_id=15230,
+        general_ids=[1, 2],
+        current_armies={1: Army(1000, 0, 0), 2: None},
+    )
+    assert changed is False
+    assert updated[1] == Army(1000, 0, 0)
+    assert 2 not in updated
+    assert server.calls == []
+
+
+def test_check_recruits_retries_3_times_and_aborts_recruit_when_all_fail():
+    # Thử lại tối đa 3 lần: 2 lần lỗi + lần 3 thành công -> vẫn chiêu mộ bình thường
+    prov_retry_ok, srv_ok = make_provisioner(
+        {
+            "Common.ashx?id=27": [
+                {"ret": 1},
+                {"ret": 0},  # thiếu "list"
+                {"ret": 0, "list": [[15230, "NB", 100]]},
+            ],
+            "OPT.ashx?id=6": [{"ret": 53}, {"ret": 0}],
+            "OPT.ashx?id=41": {"ret": 0},
+        }
+    )
+    res_ok = prov_retry_ok.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_ok == [(1, 500, True, 0)]
+    c27_ok = [c for c in srv_ok.calls if c[0] == "Common.ashx?id=27"]
+    opt41_ok = [c for c in srv_ok.calls if c[0] == "OPT.ashx?id=41"]
+    assert len(c27_ok) == 3
+    assert opt41_ok[0][1]["lAmount"] == "400"
+
+    # Cả 3 lần đều lỗi -> tuyệt đối không giả định kho = 0 để mua 500 tân binh
+    prov_fail, srv_fail = make_provisioner(
+        {
+            "Common.ashx?id=27": [{"ret": 1}, {"ret": 1}, {"ret": 1}],
+            "OPT.ashx?id=6": {"ret": 53},
+        }
+    )
+    res_fail = prov_fail.adjust_troops(15230, 1, Army(0, 0, 0), TargetArmy(infantry=500))
+    assert res_fail == [(1, 500, False, -1)]
+    assert len([c for c in srv_fail.calls if c[0] == "Common.ashx?id=27"]) == 3
+    assert not any(c[0] == "OPT.ashx?id=41" for c in srv_fail.calls)
+
+
+def test_check_idle_population_error_does_not_mark_ret_34_or_waiting():
+    prov, srv = make_provisioner(
+        {
+            "OPT.ashx?id=41": {"ret": 34},
+            "OPT.ashx?id=4": {"ret": 55},
+            "City.ashx?id=6": [{"ret": 1}, {"ret": 0}, {"ret": 1}],
+        }
+    )
+    bought, ret = prov.buy_recruits_partial(15230, 500, auto_comfort=True)
+    assert (bought, ret) == (0, -1)
+    assert not prov._waiting_population.get(15230, False)
+    assert len([c for c in srv.calls if c[0] == "City.ashx?id=6"]) == 3
 
 
 
