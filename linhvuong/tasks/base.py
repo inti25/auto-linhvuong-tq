@@ -16,7 +16,7 @@ RET_TAKEN_BY_OTHER = 230  # xác nhận từ ZMan (ret230): Mục tiêu đã b�
 RET_CAPTCHA_REQUIRED = 73
 RET_SESSION_EXPIRED = 198599
 
-# Trạng thái võ tướng có thể đang ở chiến trường hoặc hành quân thế giới (Common.ashx?id=32, g[5])
+# Trạng thái võ tướng có thể đang ở chiến trường hoặc hành quân thế giới (/api/city/pageofficial, g[5])
 WORLD_ACTIVE_STATUSES = {16, 26}
 
 

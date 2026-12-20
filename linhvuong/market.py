@@ -1,8 +1,7 @@
 """Lõi tự động mua và bán tài nguyên qua Chợ cho Server 58+ (dùng chung cho Desktop & Web/Headless).
 
 API đã kiểm chứng trên Server 58 (`sg58.dipan.com`, `adapter.js` `_p_marketPassthrough` + REST):
-- Nhận diện Thành có Chợ qua REST `GET /api/building/list` (`m_lgid in {11 (Chợ), 64 (Tập Thị)}`, `m_llevel > 0`),
-  kèm fallback `City.ashx?id=5` cho gateway/mock đời cũ.
+- Nhận diện Thành có Chợ qua REST `GET /api/building/list` (`m_lgid in {11 (Chợ), 64 (Tập Thị)}`, `m_llevel > 0`).
 - Đọc vàng & tài nguyên qua REST `/api/city/info` và `/api/resource/info`.
 - Đọc top 10 đơn bán rẻ nhất trên sàn: `Common.ashx?id=38` (`stab=1`, `type=1..4`, `tid`).
   Lưu ý: Trả về boolean `False` khi sàn trống, và vẫn trả danh sách ngay cả khi Thành không có Chợ.
@@ -20,7 +19,7 @@ import math
 import time
 from typing import Any, Callable, Optional
 
-from .gateway import gateway_city_context
+from .gateway import call_read_fn, gateway_city_context
 from .tasks.base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .tasks.building import RET_CITY_NOT_FOUND, switch_city_verified
 
@@ -160,17 +159,16 @@ class CityMarketCache:
             return cached[0]
 
         bld_list_fn = getattr(gateway, "building_list", None)
-        if callable(bld_list_fn):
-            resp = bld_list_fn(cid)
-        else:
-            resp = gateway.call("City.ashx", 5, {"tid": str(cid), "_": ""})
-
-        if not isinstance(resp, dict) or not resp:
+        if not callable(bld_list_fn):
             return False
-
-        ret = _to_int(resp.get("ret"), RET_OK)
-        _check_chest_captcha_ret(ret)
-        if ret != RET_OK:
+        resp = call_read_fn(
+            lambda: bld_list_fn(cid),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=gateway,
+            log_label="/api/building/list",
+        )
+        if not isinstance(resp, dict) or not resp:
             return False
 
         raw_buildings = None
@@ -604,10 +602,30 @@ def sell_resource_on_market(
     }
 
 
+def _call_s58_city_read_checked(fn: Callable[[], Optional[dict]], gateway: Any) -> Optional[dict]:
+    """Đọc REST S58 theo ADR-0054: retry tối đa 3 lần khi lỗi tạm thời, dừng ngay khi ret==4 hoặc Captcha."""
+    sleeper = getattr(gateway, "_sleep", None) or time.sleep
+    for attempt in range(1, 4):
+        try:
+            resp = fn()
+        except CaptchaRequired:
+            raise
+        except Exception:
+            resp = None
+        if isinstance(resp, dict) and resp:
+            ret = _to_int(resp.get("ret"), -1)
+            _check_chest_captcha_ret(ret)
+            if ret in (RET_OK, RET_CITY_NOT_FOUND):
+                return resp
+        if attempt < 3:
+            sleeper(0.3)
+    return None
+
+
 def fetch_city_resources_s58(gateway: Any, city_id: int) -> dict[str, Any]:
     """Đọc số dư tài nguyên, sức chứa kho & Vàng của một Thành/Trại trên Server 58+."""
-    res_data = gateway.resource_info(city_id)
-    city_data = gateway.city_info(city_id)
+    res_data = _call_s58_city_read_checked(lambda: gateway.resource_info(city_id), gateway)
+    city_data = _call_s58_city_read_checked(lambda: gateway.city_info(city_id), gateway)
 
     res_ret = _to_int(res_data.get("ret"), -1) if isinstance(res_data, dict) else -1
     city_ret = _to_int(city_data.get("ret"), -1) if isinstance(city_data, dict) else -1
@@ -661,7 +679,7 @@ def fetch_city_resources_s58(gateway: Any, city_id: int) -> dict[str, Any]:
 
 
 def _fetch_city_gold_s58(gateway: Any, city_id: int) -> Optional[int]:
-    city_data = gateway.city_info(city_id)
+    city_data = _call_s58_city_read_checked(lambda: gateway.city_info(city_id), gateway)
     if (
         isinstance(city_data, dict)
         and _to_int(city_data.get("ret"), -1) == RET_OK

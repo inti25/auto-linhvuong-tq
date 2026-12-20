@@ -2142,7 +2142,7 @@ def test_binh_man_skips_provisioning_when_c76_fails_preventing_over_provision():
         out = task.run_once()
         assert out == "waiting_troops"
         assert not any(k in ("OPT.ashx?id=6", "OPT.ashx?id=39", "OPT.ashx?id=41") for k, _ in server.calls)
-        assert any("Common.ashx?id=76" in msg for msg in logs)
+        assert any("/api/city/pagemytroopslist" in msg for msg in logs)
 
 
 def test_binh_man_trains_to_100_and_marches_when_above_min_morale():

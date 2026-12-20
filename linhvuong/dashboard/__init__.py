@@ -814,9 +814,9 @@ class Dashboard(
         try:
             roster = fetch_roster(self.gateway)
             if not getattr(roster, "has_reliable_generals", lambda: True)():
-                raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+                raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (/api/city/pageofficial).")
             if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
-                raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
+                raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (/api/city/list).")
             self.after(0, self._loaded, roster)
         except Exception as e:
             self.after(0, self._load_failed, str(e))
@@ -1234,8 +1234,8 @@ class Dashboard(
             self._refresh_training_dialog_all()
         if hasattr(self, "_on_add_points_roster_updated"):
             self._on_add_points_roster_updated()
-        if hasattr(self, "_on_armament_roster_updated"):
-            self._on_armament_roster_updated()
+        if hasattr(self, "_on_arm_roster_updated"):
+            self._on_arm_roster_updated()
         if hasattr(self, "_on_rename_roster_updated"):
             self._on_rename_roster_updated()
         if hasattr(self, "_on_cl_roster_updated"):

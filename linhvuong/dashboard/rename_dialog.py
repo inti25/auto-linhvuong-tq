@@ -23,7 +23,7 @@ from .shared import ACCENT, BG, CARD, FG, MUTED, ROLE_TEXT, resolve_dashboard_sy
 _ALL_CITIES = "🌟 Tất cả các thành"
 _ROLE_ALL = "Tất cả (Võ & Văn)"
 _ROLE_VO = "Võ tướng"
-_ROLE_VAN = "Quan văn"
+_ROLE_VAN = "Văn quan"
 
 
 class RenameDialogMixin:

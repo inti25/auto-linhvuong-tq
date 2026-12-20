@@ -2,7 +2,7 @@
 
 Reverse engineered từ ZMan.exe:
 - Nhiệm vụ: Sơn Tặc, Khăn Vàng, Đổng Trác, Lữ Bố, Quan Độ, Xích Bích, Di Lăng, GM.
-- Kiểm tra số tân binh có sẵn: Common.ashx?id=27.
+- Kiểm tra số tân binh có sẵn: /api/city/pagearmament.
 - Chiêu mộ tân binh: OPT.ashx?id=41 (lAmount: số lượng tân binh cần chiêu mộ).
 - An dân / Tăng nhân khẩu: OPT.ashx?id=4 (lType: 4).
 - Biên chế quân: OPT.ashx?id=6 (lSoldierType 1: bộ, 2: kỵ, 3: cung; lAmount: số lượng +/-).
@@ -53,7 +53,7 @@ class ThaoPhatExecutor:
 
     def check_recruits(self, city_id: int) -> Optional[int]:
         """
-        Kiểm tra số lượng tân binh có sẵn trong kho của thành từ API Common.ashx?id=27.
+        Kiểm tra số lượng tân binh có sẵn trong kho của thành từ API /api/city/pagearmament.
         Trả về số tân binh (int), hoặc None nếu không lấy được.
         """
         return self.provisioner.check_recruits(city_id)
@@ -309,7 +309,7 @@ class ThaoPhatAutoRunner:
                         include_cities=False,
                     )
                     if not getattr(roster, "has_reliable_generals", lambda: True)():
-                        self.log("⚠️ Không đọc được danh sách võ tướng từ máy chủ (Common.ashx?id=32). Thử lại ở chu kỳ sau...")
+                        self.log("⚠️ Không đọc được danh sách võ tướng từ máy chủ (/api/city/pageofficial). Thử lại ở chu kỳ sau...")
                         if self.wait_cycle(self.check_interval):
                             break
                         continue
@@ -317,7 +317,7 @@ class ThaoPhatAutoRunner:
                         (self.auto_recruit and self.target_army.total > 0) or self.auto_morale
                     )
                     if needs_army_data and self.city_id and not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
-                        self.log("⚠️ Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.")
+                        self.log("⚠️ Không đọc được quân số/sĩ khí từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.")
                         if self.wait_cycle(self.check_interval):
                             break
                         continue
@@ -399,7 +399,7 @@ class ThaoPhatAutoRunner:
                     if total_needed > 0:
                         avail = self.executor.check_recruits(self.city_id)
                         if avail is None:
-                            self.log("⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế chu kỳ này.")
+                            self.log("⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ/biên chế chu kỳ này.")
                             recruit_failed = True
                         elif avail < total_needed:
                             missing = total_needed - avail
@@ -488,7 +488,7 @@ class ThaoPhatAutoRunner:
                             else {}
                         )
                         if api76_info is None:
-                            self.log("⚠️ [Sĩ khí] Không đọc được sĩ khí từ máy chủ (Common.ashx?id=76), chờ thử lại...")
+                            self.log("⚠️ [Sĩ khí] Không đọc được sĩ khí từ máy chủ (/api/city/pagemytroopslist), chờ thử lại...")
                             wait_sec = self.check_interval if self.check_interval < 1.0 else min(10.0, self.check_interval)
                             if self.wait(wait_sec):
                                 break
@@ -713,7 +713,7 @@ class ThaoPhatAutoRunner:
                 while not self.stop_event.is_set():
                     statuses = inspect_general_statuses(self.gateway, self.general_ids)
                     if statuses is None:
-                        self.log("⚠️ Không đọc được trạng thái võ tướng (Common.ashx?id=32), chờ chu kỳ sau...")
+                        self.log("⚠️ Không đọc được trạng thái võ tướng (/api/city/pageofficial), chờ chu kỳ sau...")
                         if self.wait_cycle(self.check_interval):
                             break
                         continue

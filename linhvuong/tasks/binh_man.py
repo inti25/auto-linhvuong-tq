@@ -333,7 +333,7 @@ class BinhMan:
         if self.army_threshold > 0 and self.target_army and self.target_army.total > 0:
             if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
                 if self.ctx.notify:
-                    self.ctx.notify("⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), chờ chu kỳ sau...")
+                    self.ctx.notify("⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), chờ chu kỳ sau...")
                 return "waiting_troops"
             for gid in self.generals:
                 g = gens.get(gid)
@@ -380,7 +380,7 @@ class BinhMan:
         if self.target_army and self.target_army.total > 0 and self.auto_recruit and not has_reliable_armies:
             if self.ctx.notify:
                 self.ctx.notify(
-                    "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua bổ sung quân khi hồi Thành mẹ để tránh biên chế vượt định mức."
+                    "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua bổ sung quân khi hồi Thành mẹ để tránh biên chế vượt định mức."
                 )
 
         comfort_attempted: set[int] = set()
@@ -463,7 +463,7 @@ class BinhMan:
             if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(cid):
                 if self.ctx.notify:
                     self.ctx.notify(
-                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
+                        "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
                     )
                 return
 
@@ -558,7 +558,7 @@ class BinhMan:
             statuses = inspect_general_statuses(self.ctx.gateway, self.generals)
             if statuses is None:
                 if self.ctx.notify:
-                    self.ctx.notify("⚠️ Không đọc được trạng thái võ tướng (Common.ashx?id=32), chờ chu kỳ sau...")
+                    self.ctx.notify("⚠️ Không đọc được trạng thái võ tướng (/api/city/pageofficial), chờ chu kỳ sau...")
                 return "generals_busy"
             if any(st != 0 for st in statuses.values()):
                 if any(st in WORLD_ACTIVE_STATUSES for st in statuses.values()):
@@ -613,7 +613,7 @@ class BinhMan:
                     if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(self.origin_id):
                         if self.ctx.notify:
                             self.ctx.notify(
-                                "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế chu kỳ này để tránh biên chế vượt định mức."
+                                "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua san đều/biên chế chu kỳ này để tránh biên chế vượt định mức."
                             )
                         return "waiting_troops"
                     base_gens = (

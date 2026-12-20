@@ -7,8 +7,8 @@ Giao thức máy chủ (xác minh từ EventShire.js & server 53):
   * `SL nhận = floor(Amount * p[0] / 1000)`
   * `Thời gian = 600 * ceil(Amount / p[1])` giây (tối đa 48 khối = 8 giờ = 28.800s)
 - Đọc tồn kho Thành: `Common.ashx?id=16` (`tid=city_id`).
-- Gửi lệnh nâng cấp: đặt cookie `tid`/`cid` = `city_id` + gọi `City.ashx?id=50` (`tid=city_id`)
-  dưới khóa đồng bộ luồng, rồi gọi `OPT.ashx?id=186` (`ArmyEquipGID`, `Amount`), sau đó khôi phục cookie.
+- Gửi lệnh nâng cấp: đặt cookie `tid`/`cid` = `city_id` + gọi `POST /api/city/current` (`cityTentId=city_id`)
+  dưới khóa `gateway_city_context`, rồi gọi `OPT.ashx?id=186` (`ArmyEquipGID`, `Amount`), sau đó khôi phục cookie.
 """
 
 from contextlib import contextmanager

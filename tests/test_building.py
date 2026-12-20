@@ -2076,3 +2076,71 @@ def test_continuous_loop_intra_group_normal_before_loop_and_cross_gid_order():
     assert task.run_once() == "upgrading"
     opt_pids = [d["posId"] for k, d in server.calls if k == "/api/building/update"]
     assert opt_pids == ["10", "11", "20"]
+
+
+def test_check_and_activate_boost_fails_safe_when_pagebuilding_errors():
+    """Không được kích hoạt DS kiến trúc tốn phí (OPT.ashx?id=69 type=3) khi /api/city/pagebuilding lỗi."""
+    BuildingTask._last_boost_act_time = 0.0
+    server = FakeServer(handlers={"/api/city/pagebuilding": {"ret": 500}})
+    gw = GatewayClient(58, server, sleep=lambda s: None)
+    task = BuildingTask(gw, city_id=101, plans=[], auto_boost=True, auto_comfort=False)
+
+    assert task.check_and_activate_boost() is False
+    assert [k for k, _ in server.calls if k == "/api/city/pagebuilding"] == ["/api/city/pagebuilding"] * 3
+    assert not any(k == "OPT.ashx?id=69" for k, _ in server.calls)
+
+
+def test_run_server_bulk_open_guards_city_switch_and_holds_city_context():
+    """_run_server_bulk_open phải khóa gateway_city_context và dừng ngay khi set_current_city lỗi/Captcha."""
+    import threading
+    from linhvuong.tasks.building import _run_server_bulk_open
+
+    for ret_code, expected_abort in ((8600, None), (110, "captcha")):
+        other_acquired: list[bool] = []
+        bulk_called = False
+        stop_ev = threading.Event()
+
+        class _MockGw:
+            def __init__(self):
+                self._city_context_lock = threading.RLock()
+                self._sleep = lambda _s: None
+
+            def city_context(self):
+                from contextlib import contextmanager
+
+                @contextmanager
+                def _ctx():
+                    with self._city_context_lock:
+                        yield
+
+                return _ctx()
+
+            def set_current_city(self, cid):
+                t = threading.Thread(target=lambda: other_acquired.append(self._city_context_lock.acquire(blocking=False)))
+                t.start()
+                t.join(timeout=2.0)
+                return {"ret": ret_code}
+
+            def optimization(self, action, payload=None):
+                nonlocal bulk_called
+                bulk_called = True
+                return {"ret": 0}
+
+        res = _run_server_bulk_open(
+            gateway=_MockGw(),
+            chest_name="Dân Sinh Bảo Đỉnh",
+            box_id=24,
+            times=5,
+            bulk_max=10,
+            city_id=101,
+            city_name="ThanhA",
+            stop_event=stop_ev,
+            on_log=None,
+            on_progress=None,
+        )
+        assert other_acquired == [False]
+        assert bulk_called is False
+        assert res["aborted_reason"] == expected_abort
+        assert res["last_ret"] == ret_code
+        if ret_code == 110:
+            assert stop_ev.is_set() is True

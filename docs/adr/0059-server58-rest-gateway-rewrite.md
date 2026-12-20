@@ -1,4 +1,4 @@
-﻿# ADR 0059: Rewrite for Server 58+ REST Gateway Architecture and Drop S1–S57 Dual-Protocol
+# ADR 0059: Rewrite for Server 58+ REST Gateway Architecture and Drop S1–S57 Dual-Protocol
 
 Status: accepted
 
@@ -17,7 +17,7 @@ We decided to rewrite `GatewayClient` and all client-side automation modules exc
 ## v2.1.0 `main` → `s58` Merge Boundary
 
 When merging all business logic and features from `main` (v2.1.0, ADRs `0001..0058`) into `s58`:
-- **ADR-0054 fail-safe read protection** is extended uniformly to S58 REST `/api/*` and `Optimization.ashx` reads via `GatewayClient.call_read_fn` (retries up to 3 times, respects `validator`, raises `CaptchaRequired` immediately on `ret` in `{110, 73}`, returns `None` on exhaustion).
+- **ADR-0054 fail-safe read protection** is extended uniformly to S58 REST `/api/*` and `Optimization.ashx` reads via `call_read_fn` (`linhvuong/gateway.py`) (retries up to 3 times, respects `validator`, raises `CaptchaRequired` immediately on `ret` in `{110, 73}`, returns `None` on exhaustion).
 - **Attack monitor (`linhvuong/attack_monitor.py`)**: calls `Common.ashx?id=41` first; if S58 returns `ret=1`, it latches `_summary_api_unsupported = True` and falls back to polling `Common.ashx?id=40` (`tid=<base_id>`) per base in `roster.bases`.
 - **Army upgrade (`linhvuong/tasks/army_upgrade.py`)**: runs under `with gateway_city_context(self.gateway):`, calls `gateway.set_current_city(city_id)` (`POST /api/city/current`), and also synchronizes/restores `tid`/`cid` cookies.
 - **Preserved S58 protocol details & features**: `training.py` uses `tid` (not `lCityID`), `generals.py` skips `ret=301` restricted items during stat-priority equipment loops, `market.py` treats `ret=73` on `OPT.ashx?id=9` as `RET_ORDER_BUSY` (not Captcha), `Xây Xong Ngay` (`_speedup_slot_instant` when `speedup_hours <= 0`), Desktop `ArmamentDialogMixin` & `RenameDialogMixin`, `Optimization.ashx` server-side bulk chest open & paginated equipment reads (`ret=8102` retry), and **Danh Tướng Viếng Thăm** (ADR 0060).

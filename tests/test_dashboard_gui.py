@@ -4579,6 +4579,18 @@ def test_resource_monitor_switches_city_and_skips_failed_reads():
         dash.destroy()
 
 
+def test_dashboard_loaded_calls_on_arm_roster_updated_hook():
+    """Khi nạp lại roster, Dashboard phải gọi đúng hook _on_arm_roster_updated của ArmamentDialogMixin."""
+    dash = safe_dashboard()
+    try:
+        r = dummy_roster()
+        with patch.object(dash, "_on_arm_roster_updated") as mock_arm_update:
+            dash._loaded(r)
+            mock_arm_update.assert_called_once()
+    finally:
+        dash.destroy()
+
+
 
 
 

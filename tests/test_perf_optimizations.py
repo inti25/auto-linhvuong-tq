@@ -323,7 +323,8 @@ def test_research_task_caches_univ_no_dup_switch_and_busy_skip():
     assert task.run_once() == "researching"
     assert task.run_once() == "researching"
     assert sum(1 for k, _ in server.calls if k == "City.ashx?id=5") == 1
-    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=50") == 2
+    # Mỗi chu kỳ khóa ngữ cảnh thành 2 lần riêng biệt (đọc Build.ashx?id=2 và gửi OPT.ashx?id=44) -> tổng 4 lần cho 2 chu kỳ
+    assert sum(1 for k, _ in server.calls if k == "City.ashx?id=50") == 4
 
     server_busy = _FakeSession(
         handlers={

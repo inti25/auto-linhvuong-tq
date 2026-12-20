@@ -278,7 +278,7 @@ class ThaoPhatMixin:
                     self.after(
                         0,
                         self._append_tp_log,
-                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                        "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.",
                     )
                     return
                 if auto_recruit:
@@ -301,7 +301,7 @@ class ThaoPhatMixin:
                             self.after(
                                 0,
                                 self._append_tp_log,
-                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                                "⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ/biên chế.",
                             )
                             return
                         if avail < total_needed:

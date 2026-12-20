@@ -323,7 +323,7 @@ class NienThuTask:
         )
         if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
             self._notify(
-                "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế và xuất quân Niên Thú."
+                "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế và xuất quân Niên Thú."
             )
             return False
         troops_added = False

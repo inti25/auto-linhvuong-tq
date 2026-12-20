@@ -229,12 +229,18 @@ class ResearchMixin:
 
     def _fetch_city_techs_thread(self, city_id: int):
         try:
-            from ..gateway import gateway_city_context
+            from ..gateway import call_read_fn, gateway_city_context
 
-            with gateway_city_context(self.gateway):
-                self.gateway.set_current_city(city_id)
-
-            resp_bld = self.gateway.building_list(city_id) or {}
+            resp_bld = (
+                call_read_fn(
+                    lambda: self.gateway.building_list(city_id),
+                    max_attempts=3,
+                    retry_delay=0.3,
+                    gateway=self.gateway,
+                    log_label="/api/building/list",
+                )
+                or {}
+            )
             b_list = resp_bld.get("items") or resp_bld.get("infos") or resp_bld.get("buildings") or []
             univ_pid = None
             univ_gid = 6
@@ -293,7 +299,16 @@ class ResearchMixin:
                     )
                     return
 
-            resp_tech = self.gateway.call("Build.ashx", 2, {"pid": str(univ_pid), "gid": str(univ_gid), "tab": "1", "tid": str(city_id), "_": ""}) or {}
+            with gateway_city_context(self.gateway):
+                self.gateway.set_current_city(city_id)
+                resp_tech = (
+                    self.gateway.call(
+                        "Build.ashx",
+                        2,
+                        {"pid": str(univ_pid), "gid": str(univ_gid), "tab": "1", "tid": str(city_id), "_": ""},
+                    )
+                    or {}
+                )
             ret = resp_tech.get("ret", 0)
             if ret != 0:
                 self.after(0, lambda: self._append_logis_log(f"⚠️ Server trả về mã lỗi {ret} khi đọc kỹ thuật."))

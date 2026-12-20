@@ -486,7 +486,7 @@ def test_morale_trainer_fails_safely_when_api76_errors_after_3_retries():
     )
     assert ok is False
     assert final_m == 75
-    assert "Common.ashx?id=76" in msg
+    assert "/api/city/pagemytroopslist" in msg
     assert len([c for c in server.calls if "Common.ashx?id=76" in c[0]]) == 3
     assert not any("OPT.ashx?id=47" in c[0] for c in server.calls)
 
@@ -506,7 +506,7 @@ def test_morale_trainer_fails_safely_when_api76_errors_after_3_retries():
         base_gens={417506: UnreliableGen()},
     )
     assert ready is False
-    assert any("Common.ashx?id=76" in r for r in reasons)
+    assert any("/api/city/pagemytroopslist" in r for r in reasons)
     assert len([c for c in server.calls if "Common.ashx?id=76" in c[0]]) == 3
     assert not any("OPT.ashx?id=47" in c[0] for c in server.calls)
 

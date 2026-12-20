@@ -1282,3 +1282,40 @@ def test_configure_equipment_van_stat_priority_and_mayor_tiebreaker():
         (10, 4, 401),  # Thái thú vét ngựa còn dư 401
     ]
 
+
+def test_fetch_all_equipment_rows_retries_transient_and_raises_captcha_73():
+    from linhvuong.generals import _fetch_all_equipment_rows
+    from linhvuong.tasks.base import CaptchaRequired
+
+    # 1. Thử lại tối đa 3 lần khi trả về None tạm thời rồi thành công
+    seq: list[dict | None] = [
+        None,
+        {"ret": 500},
+        {"ret": 0, "list": [[1, 1, 1135, 0, 0, 0, 0, 0, 0, ""]], "page": 0, "pageSize": 50, "total": 1, "revision": [1, 1]},
+    ]
+
+    class _RetryOptGw:
+        _sleep = staticmethod(lambda _s: None)
+
+        def optimization(self, action, payload=None):
+            return seq.pop(0)
+
+    rows = _fetch_all_equipment_rows(_RetryOptGw(), 1, raise_on_captcha=True)  # type: ignore[arg-type]
+    assert rows is not None and len(rows) == 1
+    assert seq == []
+
+    # 2. ret=73 (hoặc 110) phải ném CaptchaRequired ngay lập tức không retry
+    for cap_ret in (73, 110):
+        attempts = []
+
+        class _CapOptGw:
+            _sleep = staticmethod(lambda _s: None)
+
+            def optimization(self, action, payload=None):
+                attempts.append(1)
+                return {"ret": cap_ret}
+
+        with pytest.raises(CaptchaRequired):
+            _fetch_all_equipment_rows(_CapOptGw(), 1, raise_on_captcha=True)  # type: ignore[arg-type]
+        assert len(attempts) == 1
+

@@ -60,7 +60,7 @@ from .enhance import (
     run_destroy_batch,
     run_enhance_batch,
 )
-from .gateway import GatewayClient, gateway_city_context
+from .gateway import GatewayClient, call_read_fn, gateway_city_context
 from .generals import (
     ADD_POINT_MODE_PAIR_1_3,
     ADD_POINT_MODES,
@@ -889,8 +889,14 @@ class AccountSession:
 
     def _check_boost_once(self) -> None:
         cid = self._default_city_id() or 0
-        resp = self.gateway.page_building(cid) or {}
-        if not isinstance(resp, dict) or _safe_int(resp.get("ret", -1), -1) != 0:
+        resp = call_read_fn(
+            lambda: self.gateway.page_building(cid),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=self.gateway,
+            log_label="/api/city/pagebuilding",
+        )
+        if not isinstance(resp, dict):
             return
         rem = parse_boost_remaining_time(resp, cid)
         self._set_boost_left(rem)
@@ -902,8 +908,14 @@ class AccountSession:
                 act = self.gateway.call("OPT.ashx", 69, {"type": "3", "param1": "0", "param2": "0", "paytype": "2", "_": ""}) or {}
                 if act.get("ret", 0) == 0:
                     self.append_log("building", "✅ Kích hoạt thành công DS kiến trúc!")
-                    resp2 = self.gateway.page_building(cid) or {}
-                    if isinstance(resp2, dict) and _safe_int(resp2.get("ret", -1), -1) == 0:
+                    resp2 = call_read_fn(
+                        lambda: self.gateway.page_building(cid),
+                        max_attempts=3,
+                        retry_delay=0.3,
+                        gateway=self.gateway,
+                        log_label="/api/city/pagebuilding",
+                    )
+                    if isinstance(resp2, dict):
                         self._set_boost_left(parse_boost_remaining_time(resp2, cid))
         self._emit("aux_updated", self.get_aux_status())
 
@@ -1268,11 +1280,11 @@ class AccountSession:
         old_roster = self.roster
         roster = fetch_roster(self.gateway)
         if not getattr(roster, "has_reliable_generals", lambda: True)():
-            raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (Common.ashx?id=32).")
+            raise RuntimeError("Không đọc được danh sách tướng từ máy chủ (/api/city/pageofficial).")
         if getattr(roster, "_cities_fetch_failed", False) and not roster.bases:
-            raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (Common.ashx?id=29).")
+            raise RuntimeError("Không đọc được danh sách Thành từ máy chủ (/api/city/list).")
 
-        # Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi Common.ashx?id=76 (chỉ dùng hiển thị)
+        # Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi /api/city/pagemytroopslist (chỉ dùng hiển thị)
         preserve_stale_armies(old_roster, roster)
 
         self.roster = roster
@@ -1303,7 +1315,16 @@ class AccountSession:
         return data
 
     def fetch_city_buildings(self, city_id: int) -> list[dict]:
-        resp = self.gateway.building_list(city_id) or {}
+        resp = (
+            call_read_fn(
+                lambda: self.gateway.building_list(city_id),
+                max_attempts=3,
+                retry_delay=0.3,
+                gateway=self.gateway,
+                log_label="/api/building/list",
+            )
+            or {}
+        )
         buildings = resp.get("items") or resp.get("infos") or resp.get("buildings") or resp.get("build", [])
         plans = self._sync_city_buildings_from_raw(city_id, buildings, from_auto_cycle=False)
         return plans
@@ -1456,9 +1477,16 @@ class AccountSession:
             raise ValueError("Không tìm thấy thành trì để tải kỹ thuật.")
 
         def _find_univ(target_cid: int):
-            with gateway_city_context(self.gateway):
-                self.gateway.set_current_city(target_cid)
-            resp_bld = self.gateway.building_list(target_cid) or {}
+            resp_bld = (
+                call_read_fn(
+                    lambda: self.gateway.building_list(target_cid),
+                    max_attempts=3,
+                    retry_delay=0.3,
+                    gateway=self.gateway,
+                    log_label="/api/building/list",
+                )
+                or {}
+            )
             b_list = resp_bld.get("items") or resp_bld.get("infos") or resp_bld.get("buildings") or []
             for b in b_list:
                 if isinstance(b, (list, tuple)) and len(b) >= 2 and int(b[1]) in (6, 59):
@@ -1482,9 +1510,14 @@ class AccountSession:
         if univ_pid is None:
             raise ValueError("Không tìm thấy Viện Đại Học / Thái Học Điện ở bất kỳ thành nào!")
 
-        resp_tech = self.gateway.call(
-            "Build.ashx", 2, {"pid": str(univ_pid), "gid": str(univ_gid), "tab": "1", "tid": str(cid), "_": ""}
-        ) or {}
+        with gateway_city_context(self.gateway):
+            self.gateway.set_current_city(cid)
+            resp_tech = (
+                self.gateway.call(
+                    "Build.ashx", 2, {"pid": str(univ_pid), "gid": str(univ_gid), "tab": "1", "tid": str(cid), "_": ""}
+                )
+                or {}
+            )
         if resp_tech.get("ret", 0) != 0:
             raise RuntimeError(f"Server trả mã lỗi {resp_tech.get('ret')} khi đọc kỹ thuật.")
 
@@ -2556,7 +2589,7 @@ class AccountSession:
                 if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
                     self.append_log(
                         "thaophat",
-                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                        "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.",
                     )
                     return
                 comfort_attempted: set[int] = set()
@@ -2579,7 +2612,7 @@ class AccountSession:
                         if avail is None:
                             self.append_log(
                                 "thaophat",
-                                "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                                "⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ/biên chế.",
                             )
                             return
                         if avail < needed:
@@ -2929,7 +2962,7 @@ class AccountSession:
                     if not getattr(fresh, "has_reliable_armies", lambda _b: True)(cid):
                         self.append_log(
                             "goiman",
-                            "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                            "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.",
                         )
                         return
                     city_gens = {g.id: g for g in fresh.generals_of(cid) if g.role == "vo"}
@@ -2975,7 +3008,7 @@ class AccountSession:
                             if avail is None:
                                 self.append_log(
                                     "goiman",
-                                    "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.",
+                                    "⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ/biên chế.",
                                 )
                                 return
                             if avail < needed:
@@ -3172,7 +3205,7 @@ class AccountSession:
                         if not getattr(fresh, "has_reliable_armies", lambda _b: True)(b.id):
                             self.append_log(
                                 "binhman",
-                                f"⚠️ [{b.name}] Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.",
+                                f"⚠️ [{b.name}] Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.",
                             )
                             continue
                         gens = {g.id: g for g in fresh.generals_of(b.id) if g.role == "vo"}
@@ -3232,7 +3265,7 @@ class AccountSession:
                                     if not getattr(post_roster, "has_reliable_armies", lambda _b: True)(b.id):
                                         self.append_log(
                                             "binhman",
-                                            f"⚠️ [{b.name}] Không đọc lại được quân số từ máy chủ (Common.ashx?id=76), bỏ qua điều về Thành mẹ.",
+                                            f"⚠️ [{b.name}] Không đọc lại được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua điều về Thành mẹ.",
                                         )
                                         can_move_parent = False
                                     else:

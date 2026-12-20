@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from .gateway import GatewayClient
+from .gateway import GatewayClient, call_read_fn
 
 logger = logging.getLogger("linhvuong.battle")
 
@@ -1001,14 +1001,17 @@ class BattleEngine:
         if not generals:
             return []
         wanted = {int(g) for g in generals if g}
-        try:
-            page_official = getattr(self.gateway, "page_official", None)
-            if callable(page_official):
-                resp32 = page_official(2)
-            else:
-                resp32 = self._post_gateway("Common.ashx", 32, {"type": "2", "_": ""}, referer_path="/")
-        except Exception:
+        page_official = getattr(self.gateway, "page_official", None)
+        if not callable(page_official):
             return []
+        resp32 = call_read_fn(
+            lambda: page_official(2),
+            validator=lambda r: isinstance(r.get("list"), list),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=self.gateway,
+            log_label="/api/city/pageofficial",
+        )
         if not isinstance(resp32, dict) or "list" not in resp32:
             return []
         bases: list[int] = []

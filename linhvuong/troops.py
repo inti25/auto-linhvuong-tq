@@ -800,7 +800,7 @@ class ArmyProvisioner:
                 if avail is None:
                     if on_log:
                         on_log(
-                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), dừng chiêu mộ để tránh mua thừa."
+                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), dừng chiêu mộ để tránh mua thừa."
                         )
                     hit_other_error = True
                     break
@@ -1285,7 +1285,7 @@ class ArmyProvisioner:
                 if avail is None:
                     if on_log:
                         on_log(
-                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ để tránh mua thừa."
+                            "   [Chiêu mộ] ⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ để tránh mua thừa."
                         )
                     results.append((soldier_type, diff, False, -1))
                     continue

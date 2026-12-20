@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field, replace
 import math
 import threading
+import time
 from typing import Any, Callable, Optional
 
 from .gateway import GatewayClient
@@ -1004,26 +1005,43 @@ def _fetch_all_equipment_rows(
     rev1, rev2 = 0, 0
     restarted_on_rev = False
 
+    sleeper = getattr(gateway, "_sleep", None) or time.sleep
     while True:
-        data = gateway.optimization(
-            "equipment",
-            {
-                "kind": "1",
-                "type": str(equip_type),
-                "target": "0",
-                "page": str(page),
-                "pageSize": "50",
-                "revision1": str(rev1),
-                "revision2": str(rev2),
-            },
-        )
+        data = None
+        ret = -1
+        for attempt in range(1, 4):
+            try:
+                data = gateway.optimization(
+                    "equipment",
+                    {
+                        "kind": "1",
+                        "type": str(equip_type),
+                        "target": "0",
+                        "page": str(page),
+                        "pageSize": "50",
+                        "revision1": str(rev1),
+                        "revision2": str(rev2),
+                    },
+                )
+            except Exception as exc:
+                if exc.__class__.__name__ == "CaptchaRequired":
+                    raise
+                data = None
+            if isinstance(data, dict):
+                ret = int(data.get("ret", -1))
+                if ret in (110, 73) and raise_on_captcha:
+                    from .tasks.base import CaptchaRequired
+
+                    raise CaptchaRequired(f"Tải kho trang bị gặp Captcha (mã {ret}).")
+                if ret in (0, 8102):
+                    break
+            else:
+                ret = -1
+            if attempt < 3:
+                sleeper(0.3)
+
         if not isinstance(data, dict):
             return None
-        ret = int(data.get("ret", -1))
-        if ret == 110 and raise_on_captcha:
-            from .tasks.base import CaptchaRequired
-
-            raise CaptchaRequired("Tải kho trang bị gặp Captcha (mã 110).")
         if ret == 8102 and not restarted_on_rev:
             restarted_on_rev = True
             all_rows.clear()

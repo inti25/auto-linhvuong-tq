@@ -1,4 +1,4 @@
-﻿# ADR 0060: Thông Báo Danh Tướng Viếng Thăm Tại Tửu Quán & Quán Trọ (Server 58)
+# ADR 0060: Thông Báo Danh Tướng Viếng Thăm Tại Tửu Quán & Quán Trọ (Server 58)
 
 - **Status**: accepted
 

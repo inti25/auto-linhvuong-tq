@@ -177,9 +177,9 @@ def test_city_market_cache_s58_building_list_and_legacy_fallback():
     assert cache.has_market(gw, 103) is False
     assert cache.has_market(gw, 104) is False
 
-    # Lỗi tạm thời ret=1 không được cache False
-    assert cache.has_market(gw, 105) is False
+    # Lỗi tạm thời ret=1 ở lượt 1 được call_read_fn thử lại và thành công ngay trong lần gọi đầu
     assert cache.has_market(gw, 105) is True
+    assert b_calls.count(105) == 2
 
     cache.mark_no_market(101)
     assert cache.has_market(gw, 101) is False
@@ -187,13 +187,12 @@ def test_city_market_cache_s58_building_list_and_legacy_fallback():
     with pytest.raises(CaptchaRequired):
         cache.has_market(gw, 106)
 
-    # Fallback City.ashx?id=5 khi gateway đời cũ không có building_list
+    # Không gọi fallback City.ashx?id=5 khi gateway thiếu building_list (ADR-0059)
     class _LegacyGw:
         def call(self, ep, api_id, params=None):
-            assert ep == "City.ashx" and api_id == 5
-            return {"ret": 0, "infos": [[26, 64, "集市", 1, 0, 0]]}
+            raise AssertionError(f"Unexpected legacy call: {ep}?id={api_id}")
 
-    assert CityMarketCache().has_market(_LegacyGw(), 15609) is True
+    assert CityMarketCache().has_market(_LegacyGw(), 15609) is False
 
 
 def test_buy_resource_from_market_multi_order_cap_and_ret73_skip():

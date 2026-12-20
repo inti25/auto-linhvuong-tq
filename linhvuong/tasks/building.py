@@ -1,11 +1,11 @@
 """Nhiệm vụ Quản lý & Nâng cấp Công trình Thành trì.
 
 Reverse engineered chính xác từ ZBuild.exe:
-- Quản lý Hàng Đợi Xây Dựng:
-  1. Kiểm tra trạng thái nâng cấp thành phố: Common.ashx?id=77 (cid: city_id).
-  2. Kiểm tra tài nguyên khoáng sản (Gỗ, Đá, Sắt, Lúa): City.ashx?id=20 (tid: city_id).
-  3. Lấy danh sách công trình thực tế trong thành: City.ashx?id=5 (tid: city_id).
-  4. Nâng cấp công trình theo mức ưu tiên cấu hình: OPT.ashx?id=65 (pid, gid, type=1, tid).
+- Quản lý Hàng Đợi Xây Dựng (Server 58+):
+  1. Kiểm tra trạng thái nâng cấp thành phố: GET /api/city/pagebuilding (cityTentId: city_id).
+  2. Kiểm tra tài nguyên khoáng sản (Gỗ, Đá, Sắt, Lúa): GET /api/resource/info (cityTentId: city_id).
+  3. Lấy danh sách công trình thực tế trong thành: GET /api/building/list (cityTentId: city_id).
+  4. Nâng cấp công trình theo mức ưu tiên cấu hình: POST /api/building/update (posId, gid, type=1, cityTentId).
   5. Tự động tăng tốc hoàn thành: OPT.ashx?id=69 (type=1, param1=slot, param2=city_id, paytype).
   6. Kích hoạt hiệu ứng tăng tốc 20% khi hết hạn: OPT.ashx?id=69 (type=3, param1=0, param2=0, paytype=2).
   7. Tự động An Dân khôi phục sĩ khí/lòng dân: OPT.ashx?id=4 (lType=1, tid).
@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from ..gateway import GatewayClient, gateway_city_context
+from ..gateway import GatewayClient, call_read_fn, gateway_city_context
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 
 logger = logging.getLogger("linhvuong.tasks.building")
@@ -278,9 +278,6 @@ def _run_server_bulk_open(
 ) -> dict[str, Any]:
     """Mở rương theo lô qua Optimization.ashx?action=bulk-start + bulk-status (Server 58+)."""
     target_cid = int(city_id or 0)
-    if target_cid > 0:
-        gateway.set_current_city(target_cid)
-
     success_count = 0
     failed_count = 0
     aborted_reason: Optional[str] = None
@@ -297,7 +294,22 @@ def _run_server_bulk_open(
             "limit": str(chunk),
             "cityId": str(target_cid),
         }
-        data = gateway.optimization("bulk-start", payload)
+        with gateway_city_context(gateway):
+            if target_cid > 0:
+                ok_sw, sw_ret, sw_msg = switch_city_verified(gateway, target_cid)
+                if sw_ret in (110, RET_CAPTCHA_REQUIRED):
+                    aborted_reason = "captcha"
+                    last_ret = sw_ret
+                    if stop_event is not None:
+                        stop_event.set()
+                    break
+                if not ok_sw:
+                    if on_log:
+                        on_log(f"⚠️ {sw_msg}")
+                    failed_count += 1
+                    last_ret = sw_ret
+                    break
+            data = gateway.optimization("bulk-start", payload)
         if not isinstance(data, dict):
             failed_count += 1
             last_ret = -1
@@ -759,25 +771,24 @@ class BuildingTask:
         if not force and cached is not None and (now - cached_time < 3.0):
             return cached
 
-        resp = self.gateway.page_building(self.city_id)
+        resp = call_read_fn(
+            lambda: self.gateway.page_building(self.city_id),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=self.gateway,
+            log_label="/api/city/pagebuilding",
+        )
         self._c77_from_shared_cache = False
         if not isinstance(resp, dict) or not resp:
             self._c77_cache = None
             return {}
 
-        ret = resp.get("ret", RET_OK)
-        if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
-            raise CaptchaRequired()
-
-        if ret == RET_OK:
-            self._c77_cache = resp
-            self._c77_cache_time = now
-        else:
-            self._c77_cache = None
+        self._c77_cache = resp
+        self._c77_cache_time = now
         return resp
 
     def set_c77_cache(self, resp: dict, fetched_at: Optional[float] = None) -> None:
-        """Tiêm kết quả Common.ashx?id=77 dùng chung giữa các thành trong cùng chu kỳ."""
+        """Tiêm kết quả /api/city/pagebuilding dùng chung giữa các thành trong cùng chu kỳ."""
         self._c77_cache = resp
         self._c77_cache_time = fetched_at if fetched_at is not None else time.time()
         self._c77_cache_external = True
@@ -798,6 +809,8 @@ class BuildingTask:
             return True
 
         resp = self._fetch_c77()
+        if not isinstance(resp, dict) or not resp or resp.get("ret", RET_OK) != RET_OK:
+            return False
         remaining = parse_boost_remaining_time(resp, self.city_id)
         if remaining > 0:
             self._boost_until = time.monotonic() + min(float(remaining), 1800.0)
@@ -830,10 +843,15 @@ class BuildingTask:
 
     def check_and_comfort_city(self) -> bool:
         """Kiểm tra sĩ khí / dân nộ qua /api/city/info, tự động Tế Trời An Dân nếu cần."""
-        data = self.gateway.city_info(self.city_id) or {}
-        ret = data.get("ret", RET_OK)
-        if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
-            raise CaptchaRequired()
+        data = call_read_fn(
+            lambda: self.gateway.city_info(self.city_id),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=self.gateway,
+            log_label="/api/city/info",
+        )
+        if data is None:
+            return False
 
         morale = int(data.get("m_lmorale_current", data.get("morale", 100)))
         anger = int(data.get("m_lmorale_complaint", data.get("anger", 0)))
@@ -922,29 +940,48 @@ class BuildingTask:
 
     def _fetch_real_buildings_checked(self) -> tuple[dict[int, dict], Optional[int], bool]:
         """Đọc danh sách công trình thực tế kèm mã ret và cờ thành công để tránh suy diễn cấp 0 khi API lỗi."""
-        resp = self.gateway.building_list(self.city_id)
-        if not isinstance(resp, dict) or not resp:
-            return {}, None, False
-        try:
-            ret = int(resp.get("ret", RET_OK))
-        except (ValueError, TypeError):
-            ret = -1
-        if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
-            raise CaptchaRequired()
-        if ret != RET_OK:
-            return {}, ret, False
-        buildings_map = self._parse_buildings_map(resp)
-        if not buildings_map:
-            return {}, RET_OK, False
-        return buildings_map, RET_OK, True
+        sleeper = getattr(self.gateway, "_sleep", None) or time.sleep
+        last_ret: Optional[int] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.gateway.building_list(self.city_id)
+            except CaptchaRequired:
+                raise
+            except Exception as exc:
+                logger.warning(f"[city={self.city_id}] Lỗi đọc /api/building/list (lần {attempt}/3): {exc}")
+                resp = None
+            if not isinstance(resp, dict) or not resp:
+                last_ret = None
+            else:
+                try:
+                    ret = int(resp.get("ret", RET_OK))
+                except (ValueError, TypeError):
+                    ret = -1
+                if ret in (110, RET_CAPTCHA_REQUIRED):
+                    raise CaptchaRequired()
+                if ret == RET_CITY_NOT_FOUND:
+                    return {}, ret, False
+                if ret == RET_OK:
+                    buildings_map = self._parse_buildings_map(resp)
+                    if buildings_map:
+                        return buildings_map, RET_OK, True
+                    last_ret = RET_OK
+                else:
+                    last_ret = ret
+            if attempt < 3:
+                sleeper(0.3)
+        return {}, last_ret, False
 
     def get_real_buildings(self) -> dict[int, dict]:
         """Lấy danh sách công trình hiện có từ /api/building/list: {pid: {"gid": gid, "level": level, "name": name}}."""
-        resp = self.gateway.building_list(self.city_id) or {}
-        ret = resp.get("ret", RET_OK)
-        if ret == 110 or ret == RET_CAPTCHA_REQUIRED:
-            raise CaptchaRequired()
-        if ret != RET_OK:
+        resp = call_read_fn(
+            lambda: self.gateway.building_list(self.city_id),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=self.gateway,
+            log_label="/api/building/list",
+        )
+        if not isinstance(resp, dict):
             return {}
         return self._parse_buildings_map(resp)
 
@@ -1239,7 +1276,13 @@ class BuildingTask:
                 self._log(f"🎁 Đã mở thành công 1 {box_label} (toàn bộ công trình thiếu tài nguyên).")
 
                 # Kiểm tra sức chứa tối đa của kho tài nguyên qua /api/resource/info để tránh tràn kho
-                res_data = self.gateway.resource_info(self.city_id) or {}
+                res_data = call_read_fn(
+                    lambda: self.gateway.resource_info(self.city_id),
+                    max_attempts=3,
+                    retry_delay=0.3,
+                    gateway=self.gateway,
+                    log_label="/api/resource/info",
+                ) or {}
                 if res_data:
                     max_storage = int(res_data.get("m_lmax_storage", res_data.get("max_storage", 0)))
                     if max_storage > 0:

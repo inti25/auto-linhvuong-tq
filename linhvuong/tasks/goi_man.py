@@ -25,6 +25,7 @@ from typing import Any, Callable, Optional
 
 from ..battle import BattleEngine, BattleReport, BattleState, CombatConfig
 from ..coords import coords_from_mid, mid_from_coords
+from ..gateway import call_read_fn, gateway_city_context
 from ..generals import auto_swap_low_stamina_tacticians
 from ..helper_caller import HelperCallerLoginError
 from ..locks import LockReason
@@ -402,11 +403,15 @@ class GoiMan:
         if not is_helper or not callable(getattr(caller_gw, "city_list", None)):
             self._helper_origins = origins
             return origins
-        try:
-            resp = caller_gw.city_list() or {}
-        except Exception:
-            self._helper_origins = origins
-            return origins
+        resp = call_read_fn(
+            lambda: caller_gw.city_list(),
+            max_attempts=3,
+            retry_delay=0.3,
+            gateway=caller_gw,
+            log_label="/api/city/list",
+        )
+        if not isinstance(resp, dict):
+            return []
         data_block = resp.get("data") if isinstance(resp.get("data"), dict) else resp
         items = data_block.get("items", []) if isinstance(data_block, dict) else []
         for item in items:
@@ -571,7 +576,13 @@ class GoiMan:
 
     def _call_vong_linh(self, idx: int, curr_type: int, total_types: int) -> tuple[Optional[Target], Optional[str]]:
         """Gọi Vong Linh bằng Bùa Vong Linh (type=33)."""
-        resp_call = self.ctx.gateway.call("OPT.ashx", 69, self._get_vong_linh_payload()) or {}
+        with gateway_city_context(self.ctx.gateway):
+            if self.city_id:
+                resp_move = self.ctx.gateway.set_current_city(self.city_id) or {}
+                ret_move = resp_move.get("ret", RET_OK)
+                if ret_move == 110 or ret_move == RET_CAPTCHA_REQUIRED:
+                    raise CaptchaRequired()
+            resp_call = self.ctx.gateway.call("OPT.ashx", 69, self._get_vong_linh_payload()) or {}
         ret_call = resp_call.get("ret", RET_OK)
         if ret_call == 110 or ret_call == RET_CAPTCHA_REQUIRED:
             raise CaptchaRequired()
@@ -647,7 +658,15 @@ class GoiMan:
                 chosen_mid: Optional[int] = None
                 for dest_mid in ordered_mids:
                     call_payload = self._get_pull_man_payload(source_target.target_id, dest_mid)
-                    resp_call = caller_gw.call("OPT.ashx", 69, call_payload) or {}
+                    if not is_helper and self.city_id:
+                        with gateway_city_context(self.ctx.gateway):
+                            resp_move = self.ctx.gateway.set_current_city(self.city_id) or {}
+                            ret_move = resp_move.get("ret", RET_OK)
+                            if ret_move == 110 or ret_move == RET_CAPTCHA_REQUIRED:
+                                raise CaptchaRequired()
+                            resp_call = caller_gw.call("OPT.ashx", 69, call_payload) or {}
+                    else:
+                        resp_call = caller_gw.call("OPT.ashx", 69, call_payload) or {}
                     ret_call = resp_call.get("ret", RET_OK)
                     if ret_call == 110 or ret_call == RET_CAPTCHA_REQUIRED:
                         if is_helper:
@@ -730,13 +749,6 @@ class GoiMan:
     def call_target(self) -> tuple[Optional[Target], Optional[str]]:
         """Kích hoạt API gọi Man theo đúng chế độ đã cấu hình, xoay vòng và fallback qua target_types."""
         self.validate_caller_config()
-        # Chuyển focus thành qua /api/city/current (chỉ trên gateway tài khoản chính)
-        if self.city_id:
-            resp_move = self.ctx.gateway.set_current_city(self.city_id) or {}
-            ret_move = resp_move.get("ret", RET_OK)
-            if ret_move == 110 or ret_move == RET_CAPTCHA_REQUIRED:
-                raise CaptchaRequired()
-
         total_types = len(self.target_types)
         start_idx = self._current_type_idx
         last_err: Optional[str] = None
@@ -746,6 +758,12 @@ class GoiMan:
             if self._is_vong_linh(curr_type):
                 target, err = self._call_vong_linh(idx, curr_type, total_types)
             else:
+                if self.city_id and self.has_helper_caller():
+                    with gateway_city_context(self.ctx.gateway):
+                        resp_move = self.ctx.gateway.set_current_city(self.city_id) or {}
+                        ret_move = resp_move.get("ret", RET_OK)
+                        if ret_move == 110 or ret_move == RET_CAPTCHA_REQUIRED:
+                            raise CaptchaRequired()
                 target, err = self._pull_man_to_city(idx, curr_type, total_types)
 
             if err is None and target is not None:
@@ -779,7 +797,7 @@ class GoiMan:
             if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
                 if self.ctx.notify:
                     self.ctx.notify(
-                        "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
+                        "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua san đều/biên chế để tránh biên chế vượt định mức."
                     )
                 return
 
@@ -883,7 +901,7 @@ class GoiMan:
         if self.target_army and self.target_army.total > 0:
             if not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
                 if self.ctx.notify:
-                    self.ctx.notify("⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), chờ chu kỳ sau...")
+                    self.ctx.notify("⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), chờ chu kỳ sau...")
                 return "waiting_troops"
             for gid in self.generals:
                 g = gens.get(gid)
@@ -910,7 +928,7 @@ class GoiMan:
             statuses = inspect_general_statuses(self.ctx.gateway, self.generals)
             if statuses is None:
                 if self.ctx.notify:
-                    self.ctx.notify("⚠️ Không đọc được trạng thái võ tướng (Common.ashx?id=32), chờ chu kỳ sau...")
+                    self.ctx.notify("⚠️ Không đọc được trạng thái võ tướng (/api/city/pageofficial), chờ chu kỳ sau...")
                 return "generals_busy"
             if any(st != 0 for st in statuses.values()):
                 if any(st in WORLD_ACTIVE_STATUSES for st in statuses.values()):
@@ -966,7 +984,7 @@ class GoiMan:
                     if roster is None or not getattr(roster, "has_reliable_armies", lambda _b: True)(self.city_id):
                         if self.ctx.notify:
                             self.ctx.notify(
-                                "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua san đều/biên chế chu kỳ này để tránh biên chế vượt định mức."
+                                "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua san đều/biên chế chu kỳ này để tránh biên chế vượt định mức."
                             )
                         return "waiting_troops"
                     city_gens = (

@@ -3011,7 +3011,7 @@ def test_runtime_reload_roster_preserves_stale_army_and_thaophat_provision_guard
         deadline = time.monotonic() + 2.0
         while not any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat")) and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert any("Common.ashx?id=76" in msg for msg in sess.get_logs("thaophat"))
+        assert any("/api/city/pagemytroopslist" in msg for msg in sess.get_logs("thaophat"))
         assert not any(ep == "OPT.ashx" for ep, _ in opt_calls)
 
     wm.graceful_shutdown()

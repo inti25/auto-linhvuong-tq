@@ -428,7 +428,7 @@ def fetch_roster(
 
 
 def preserve_stale_armies(old_roster: Optional[Roster], new_roster: Roster) -> None:
-    """Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi Common.ashx?id=76 (chỉ dùng hiển thị UI/Web)."""
+    """Bảo lưu quân số hợp lệ trước đó cho các căn cứ lỗi /api/city/pagemytroopslist (chỉ dùng hiển thị UI/Web)."""
     if old_roster is None:
         return
     failed_bases = getattr(new_roster, "_army_fetch_failed_bases", None)

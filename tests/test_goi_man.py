@@ -2696,6 +2696,46 @@ def test_goi_man_legacy_dan_mode_normalizes_to_man():
     assert t.mode == "man"
 
 
+def test_goi_man_helper_origins_does_not_cache_empty_on_transient_error():
+    """Lỗi tạm thời khi gọi caller_gw.city_list() không được cache cứng [] làm tắt seeding cả phiên."""
+    ctx, _ = ctx_for(FakeServer())
+    t = GoiMan(
+        ctx,
+        generals=[10],
+        origin=(10, 10),
+        radius=5,
+        mode="man",
+        target_type=1,
+        city_id=123,
+        caller_username="alt",
+        sleep_fn=lambda _s: None,
+    )
+
+    state = {"ok": False, "calls": 0}
+
+    class _HelperGw:
+        _sleep = staticmethod(lambda _s: None)
+
+        def city_list(self):
+            state["calls"] += 1
+            if not state["ok"]:
+                return {"ret": 500}
+            return {"ret": 0, "data": {"items": [{"m_lid": 999, "m_lx_pos": 50, "m_ly_pos": 60}]}}
+
+    helper_gw = _HelperGw()
+    t._resolve_caller_gateway = lambda: (helper_gw, True, "alt")
+
+    # Lần 1: lỗi cả 3 lượt retry -> trả [], KHÔNG cache cứng self._helper_origins
+    assert t._get_helper_city_origins() == []
+    assert t._helper_origins is None
+    assert state["calls"] == 3
+
+    # Lần 2: hồi phục -> đọc được tọa độ thành tài khoản gọi hộ và cache lại
+    state["ok"] = True
+    assert t._get_helper_city_origins() == [(50, 60)]
+    assert t._helper_origins == [(50, 60)]
+
+
 
 
 

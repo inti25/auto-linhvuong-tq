@@ -71,7 +71,7 @@ class MoraleTrainer:
         return info if info is not None else {}
 
     def fetch_general_morale_info(self, city_id: int, general_id: int) -> tuple[Optional[int], int, bool]:
-        """Trả về (current_morale, upgrading_time, is_reliable) từ Common.ashx?id=76."""
+        """Trả về (current_morale, upgrading_time, is_reliable) từ /api/city/pagemytroopslist."""
         city_info = self.fetch_city_generals_morale_info(city_id)
         if city_info is None:
             return None, 0, False
@@ -121,11 +121,11 @@ class MoraleTrainer:
             # Kiểm tra trạng thái máy chủ cập nhật
             cur_m, up_t, reliable = self.fetch_general_morale_info(city_id, general_id)
             if not reliable:
-                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (/api/city/pagemytroopslist)"
                 _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
                 return False, curr, err_msg
             if cur_m is None:
-                err_msg = "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)"
+                err_msg = "Tướng chưa có quân đội trên máy chủ (/api/city/pagemytroopslist)"
                 _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
                 return False, curr, err_msg
             curr = cur_m
@@ -176,7 +176,7 @@ class MoraleTrainer:
                 step_count += 1
                 cur_m, up_t, reliable = self.fetch_general_morale_info(city_id, general_id)
                 if not reliable or cur_m is None:
-                    err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                    err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (/api/city/pagemytroopslist)"
                     _dispatch_on_step(on_step, curr, target_morale, f"❌ {err_msg}")
                     return False, curr, err_msg
                 curr = cur_m
@@ -366,7 +366,7 @@ class MoraleTrainer:
                                 st["general_id"],
                                 False,
                                 st["current_morale"],
-                                "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)",
+                                "Không đọc được thông tin sĩ khí từ máy chủ (/api/city/pagemytroopslist)",
                             )
                         continue
                     for st in c_targets:
@@ -381,7 +381,7 @@ class MoraleTrainer:
                                 gid,
                                 False,
                                 st["current_morale"],
-                                "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)",
+                                "Tướng chưa có quân đội trên máy chủ (/api/city/pagemytroopslist)",
                             )
 
             # 2. Xử lý từng tướng trong danh sách active (gom kích hoạt OPT 47 rồi đồng bộ API 76 theo thành)
@@ -465,7 +465,7 @@ class MoraleTrainer:
                     )
                     _finish_general(gid, False, curr, err_msg)
 
-            # Đồng bộ theo lô 1 request Common.ashx?id=76 cho mỗi thành vừa kích hoạt thành công
+            # Đồng bộ theo lô 1 request /api/city/pagemytroopslist cho mỗi thành vừa kích hoạt thành công
             for cid, trig_list in triggered_in_city.items():
                 if stop_event and stop_event.is_set():
                     break
@@ -481,7 +481,7 @@ class MoraleTrainer:
                             gid,
                             False,
                             curr,
-                            "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)",
+                            "Không đọc được thông tin sĩ khí từ máy chủ (/api/city/pagemytroopslist)",
                         )
                         continue
                     if gid not in city_info:
@@ -489,7 +489,7 @@ class MoraleTrainer:
                             gid,
                             False,
                             curr,
-                            "Tướng chưa có quân đội trên máy chủ (Common.ashx?id=76)",
+                            "Tướng chưa có quân đội trên máy chủ (/api/city/pagemytroopslist)",
                         )
                         continue
                     cur_m, new_up_t = city_info[gid]
@@ -589,7 +589,7 @@ class MoraleTrainer:
         if base_id and need_fetch:
             gens_morale_info = self.fetch_city_generals_morale_info(base_id)
             if gens_morale_info is None:
-                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (Common.ashx?id=76)"
+                err_msg = "Không đọc được thông tin sĩ khí từ máy chủ (/api/city/pagemytroopslist)"
                 if on_notify:
                     on_notify(f"⚠️ [Sĩ khí] {err_msg}")
                 return False, [err_msg]

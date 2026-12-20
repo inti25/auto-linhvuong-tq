@@ -249,7 +249,7 @@ class ResearchTask:
         if getattr(self, "_synced_once", False) and now_mono < self._resource_cooldown_until:
             return "insufficient_resources"
 
-        # 2. Lấy cấp độ các kỹ thuật hiện tại (đã chuyển focus City.ashx?id=50 bên trong)
+        # 2. Lấy cấp độ các kỹ thuật hiện tại (đã chuyển focus /api/city/current bên trong)
         current_levels = self.get_current_tech_levels()
         if not current_levels:
             self.notify(f"⚠️ Không đọc được thông tin kỹ thuật từ thành ID={self.city_id} (kiểm tra lại Viện Đại Học).")
@@ -279,18 +279,23 @@ class ResearchTask:
         if not eligible_plans:
             return "all_techs_completed"
 
-        # 4. Gửi lệnh nghiên cứu kỹ thuật qua OPT.ashx?id=44 (focus thành đã được đặt tại Bước 2)
+        # 4. Gửi lệnh nghiên cứu kỹ thuật qua OPT.ashx?id=44 dưới khóa ngữ cảnh thành
         last_ret = RET_OK
         for target_tech, current_level in eligible_plans:
-            resp_research = self.gateway.call(
-                "OPT.ashx",
-                44,
-                {
-                    "techid": str(target_tech.tech_id),
-                    "tid": str(self.city_id),
-                    "_": "",
-                },
-            ) or {}
+            with gateway_city_context(self.gateway):
+                self.gateway.set_current_city(self.city_id)
+                resp_research = (
+                    self.gateway.call(
+                        "OPT.ashx",
+                        44,
+                        {
+                            "techid": str(target_tech.tech_id),
+                            "tid": str(self.city_id),
+                            "_": "",
+                        },
+                    )
+                    or {}
+                )
             ret = resp_research.get("ret", RET_OK)
             last_ret = ret
             if ret == 110 or ret == RET_CAPTCHA_REQUIRED:

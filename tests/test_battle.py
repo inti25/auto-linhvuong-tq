@@ -917,6 +917,12 @@ def test_inspect_world_movements_resolves_base_from_common_32_when_origin_zero()
         return mk_resp({"ret": 0, "battle": [], "goto": []})
 
     mock_gw.session.post.side_effect = session_post
+    mock_gw.page_official.return_value = {
+        "ret": 0,
+        "list": [
+            [21936, "ThienCo", 280, 237, [[99056, "TC8", "", 2, 0, 16, 76, 100, 860, 860]]],
+        ],
+    }
 
     ctrl = BattleController(mock_gw)
     bid, state, march = ctrl.inspect_world_movements(generals=[99056], origin_id=0)

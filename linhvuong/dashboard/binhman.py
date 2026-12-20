@@ -1300,7 +1300,7 @@ class BinhManMixin:
                         include_cities=False,
                     )
                     if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
-                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.")
+                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.")
                         return
                     city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                     current_armies = {gid: fresh_roster.army_of(gid) for gid in sel_gens}
@@ -1356,7 +1356,7 @@ class BinhManMixin:
                             include_cities=False,
                         )
                         if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
-                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số/sĩ khí từ máy chủ (/api/city/pagemytroopslist), bỏ qua luyện sĩ khí.")
                             return
                         city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                     trainer = trainer_cls(self.gateway)
@@ -1392,7 +1392,7 @@ class BinhManMixin:
                         include_cities=False,
                     )
                     if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(camp_id):
-                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.")
+                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.")
                         return
                     camp_gens = {g.id: g for g in fresh_roster.generals_of(camp_id) if g.role == "vo"}
                     current_armies = {gid: fresh_roster.army_of(gid) for gid in sel_gens}
@@ -1446,7 +1446,7 @@ class BinhManMixin:
                         else fresh_roster
                     )
                     if troops_added and not getattr(rechecked, "has_reliable_armies", lambda _b: True)(camp_id):
-                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc lại được quân số từ máy chủ (Common.ashx?id=76), bỏ qua điều về Thành mẹ.")
+                        self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc lại được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua điều về Thành mẹ.")
                         return
                     rechecked_armies = (
                         {gid: rechecked.army_of(gid) for gid in sel_gens}
@@ -1492,7 +1492,7 @@ class BinhManMixin:
                             include_cities=False,
                         )
                         if not getattr(camp_roster, "has_reliable_armies", lambda _b: True)(camp_id):
-                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                            self.after(0, self._append_bm_log, f"⚠️ {prefix}Không đọc được sĩ khí từ máy chủ (/api/city/pagemytroopslist), bỏ qua luyện sĩ khí.")
                             return
                     camp_gens = {g.id: g for g in camp_roster.generals_of(camp_id) if g.role == "vo"}
                     trainer = trainer_cls(self.gateway)

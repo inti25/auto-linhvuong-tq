@@ -805,7 +805,7 @@ class GoiManMixin:
                                 include_cities=False,
                             )
                         if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
-                            self.after(0, self._append_gm_log, "⚠️ Không đọc được quân số từ máy chủ (Common.ashx?id=76), bỏ qua biên chế để tránh vượt định mức.")
+                            self.after(0, self._append_gm_log, "⚠️ Không đọc được quân số từ máy chủ (/api/city/pagemytroopslist), bỏ qua biên chế để tránh vượt định mức.")
                             return
                         city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                         current_armies = {gid: fresh_roster.army_of(gid) for gid in sel_gens}
@@ -852,7 +852,7 @@ class GoiManMixin:
                         if total_needed > 0:
                             avail = prov.check_recruits(city_id)
                             if avail is None:
-                                self.after(0, self._append_gm_log, "⚠️ Không đọc được số tân binh từ máy chủ (Common.ashx?id=27), bỏ qua chiêu mộ/biên chế.")
+                                self.after(0, self._append_gm_log, "⚠️ Không đọc được số tân binh từ máy chủ (/api/city/pagearmament), bỏ qua chiêu mộ/biên chế.")
                                 return
                             if avail < total_needed:
                                 missing = total_needed - avail
@@ -906,7 +906,7 @@ class GoiManMixin:
                                 include_cities=False,
                             )
                             if not getattr(fresh_roster, "has_reliable_armies", lambda _b: True)(city_id):
-                                self.after(0, self._append_gm_log, "⚠️ Không đọc được quân số/sĩ khí từ máy chủ (Common.ashx?id=76), bỏ qua luyện sĩ khí.")
+                                self.after(0, self._append_gm_log, "⚠️ Không đọc được quân số/sĩ khí từ máy chủ (/api/city/pagemytroopslist), bỏ qua luyện sĩ khí.")
                                 return
                             city_gens = {g.id: g for g in fresh_roster.generals_of(city_id) if g.role == "vo"}
                         trainer = morale_trainer_cls(self.gateway)

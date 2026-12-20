@@ -1151,7 +1151,7 @@ def test_thao_phat_runner_skips_provisioning_when_c76_or_c27_fails():
     runner76.run()
     assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server76.calls)
     assert len([ep for ep, _ in server76.calls if ep == "Common.ashx?id=76"]) == 3
-    assert any("Common.ashx?id=76" in m for m in logs76)
+    assert any("/api/city/pagemytroopslist" in m for m in logs76)
 
     # 2. Common.ashx?id=27 lỗi cả 3 lần -> không gọi OPT.ashx?id=41 hay OPT.ashx?id=6
     c76_ok = {"ret": 0, "list": [[15230, "NB", [[417506, "廉复卢", 0, "", 0, 100, 0, 0, 0, 100, 0, 501]]]]}
@@ -1179,7 +1179,7 @@ def test_thao_phat_runner_skips_provisioning_when_c76_or_c27_fails():
     runner27.run()
     assert not any(ep in ("OPT.ashx?id=6", "OPT.ashx?id=41", "OPT.ashx?id=62") for ep, _ in server27.calls)
     assert len([ep for ep, _ in server27.calls if ep == "Common.ashx?id=27"]) == 3
-    assert any("Common.ashx?id=27" in m for m in logs27)
+    assert any("/api/city/pagearmament" in m for m in logs27)
 
 
 
