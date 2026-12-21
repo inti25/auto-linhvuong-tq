@@ -178,16 +178,16 @@ _Avoid_: Queue xây, slot xây
 Danh sách các Kỹ Thuật Đại Học được tích chọn và xếp thứ tự ưu tiên nâng cấp tự động.
 
 **Ngưỡng An Toàn**:
-Trong Bình Man được tách thành hai ngưỡng độc lập theo `%` (`0` = tắt): **Thể Lực An Toàn** (`stamina_threshold`, mặc định `30%` — chờ hồi phục thể lực tại chỗ khi có tướng dưới ngưỡng) và **Ngưỡng Quân An Toàn** (`army_threshold`, mặc định `30%` — ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân ở Chế độ 1 hoặc giữ quân tại Thành khi chưa đạt ngưỡng, giữ tương thích ngược trường `threshold` cũ). Riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và đạt **Sĩ Khí Tối Thiểu** mới xuất quân.
-_Avoid_: Mức an toàn, return threshold
+Trong Bình Man được tách thành hai ngưỡng độc lập theo `%` (`0` = tắt): **Thể Lực An Toàn** (`stamina_threshold`, mặc định `30%` — chờ hồi phục thể lực tại chỗ khi có tướng dưới ngưỡng) và **Ngưỡng Quân An Toàn** (`army_threshold`, mặc định `30%` — ngưỡng quân số rút Doanh trại về Thành mẹ khi hao quân ở Chế độ 1 hoặc giữ quân tại Thành khi chưa đạt ngưỡng). Riêng khi biên chế tại Thành có bật Biên Chế Quân Tự Động và Định Mức Biên Chế dương, hệ thống luôn chờ bổ sung đủ 100% Định Mức Biên Chế và đạt **Sĩ Khí Tối Thiểu** mới xuất quân.
+_Avoid_: Mức an toàn, return threshold, threshold cũ
 
 **Thời Gian Đóng Băng**:
 Khoảng thời gian Doanh trại phải tạm dừng sau mỗi bước dời vị trí trước khi có thể dời tiếp hoặc xuất trận (`frozen_time`).
 _Avoid_: Cooldown dời trại, frozen time
 
 **Hồ Sơ Cấu Hình**:
-File dữ liệu JSON duy nhất lưu trữ toàn bộ trạng thái thiết lập và quy hoạch tự động hóa của tất cả các phân hệ (Xây Dựng, Nghiên Cứu, Thảo Phạt, Bình Man, Gọi Man, Hậu Cần).
-_Avoid_: Config lẻ, file lưu cấu hình riêng, profile_settings
+File dữ liệu JSON duy nhất (lược đồ v2) lưu trữ toàn bộ trạng thái thiết lập và quy hoạch tự động hóa của tất cả các phân hệ theo đúng kiểu số chuẩn và ID miền thực tế (không lưu chỉ số dropdown UI, không giữ khóa cũ hay tệp quy hoạch rời).
+_Avoid_: Config lẻ, file lưu cấu hình riêng, profile_settings, build_plans.json, tech_plans.json
 
 **Luyện Sĩ Khí**:
 Hành động tăng điểm sĩ khí cho tướng tại Điểm Tướng Đài (`OPT.ashx?id=47`), mỗi lần tăng tối đa 10 điểm và có thời gian đếm ngược hoàn tất.
@@ -312,8 +312,12 @@ Khoảng biến thiên thời gian ngẫu nhiên (± 1~2s) được cộng/trừ
 _Avoid_: Jitter, lag ngẫu nhiên, random sleep
 
 **Hồ Sơ Tài Khoản Riêng Biệt**:
-Tập tin cấu hình tổng hợp (`auto_profile_{username}_{server_id}.json`) được gắn định danh duy nhất cho từng tài khoản và máy chủ, lưu trữ toàn bộ trạng thái chọn căn cứ, hàng đợi quy hoạch công trình, kỹ thuật viện đại học và thiết lập chiến dịch riêng mà không bị ghi đè khi chạy song song nhiều tài khoản trong cùng một thư mục.
-_Avoid_: Profile độc lập, file cấu hình riêng, isolated profile
+Tập tin cấu hình tổng hợp (`auto_profile_{username}_{server_id}.json`, lược đồ v2) bắt buộc gắn định danh duy nhất cho từng tài khoản và máy chủ trong thư mục dữ liệu cấu hình (`LINHVUONG_DATA_DIR`), tuyệt đối không dùng chung hay fallback về `auto_profile.json`.
+_Avoid_: Profile độc lập, file cấu hình riêng, isolated profile, auto_profile.json dùng chung
+
+**Danh Bạ Tài Khoản**:
+Tệp `gui_settings.json` (lược đồ v2) lưu danh sách các tài khoản Linh Vương, máy chủ, cấu hình proxy và tùy chọn tự khởi chạy dùng chung giữa ứng dụng Desktop và Bảng Điều Khiển Web; tuyệt đối không lưu mật khẩu game.
+_Avoid_: File cài đặt GUI lẻ, cấu hình tài khoản phẳng, settings cũ
 
 **Trình Chuyển Đổi Tài Khoản**:
 Cơ chế trên giao diện đăng nhập và thanh điều hướng cho phép lưu trữ và chuyển đổi nhanh giữa danh sách các tài khoản Linh Vương (kèm Server ID và Proxy riêng biệt tương ứng) mà không cần nhập lại thông tin thủ công.
@@ -464,7 +468,7 @@ Quy tắc tự động kích hoạt mưu kế Kim thiền thoát xác (`OPT.ashx
 _Avoid_: Emergency retreat, chạy trốn
 
 **Kho Lưu Trữ Hồ Sơ** (`ProfileStore`):
-Module miền độc lập chịu trách nhiệm nạp, ghi nguyên tử (`atomic write-and-replace`), kiểm định lược đồ và chuyển đổi trạng thái của Hồ Sơ Cấu Hình tổng hợp (`auto_profile_{username}_{server_id}.json`) mà không phụ thuộc vào giao diện Tkinter, phục vụ dùng chung cho cả UI, CLI và bộ kiểm thử tự động.
+Module miền độc lập chịu trách nhiệm nạp, ghi nguyên tử (`atomic write-and-replace`), kiểm định lược đồ v2 và chuẩn hóa kiểu dữ liệu của **Hồ Sơ Tài Khoản Riêng Biệt** (`auto_profile_{username}_{server_id}.json`) mà không phụ thuộc giao diện Tkinter và không chứa nhánh tương thích ngược cũ.
 _Avoid_: Config parser, profile manager, json helper
 
 **Động Cơ Điều Phối Tác Vụ** (`AutomationEngine`):

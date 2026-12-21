@@ -8,7 +8,7 @@ from typing import Optional
 
 from ..profile import CityCraftConfig
 from ..tasks.crafting import WEAPONS_DATA, WeaponCrafter as _DefaultWeaponCrafter, get_weapon_name
-from .shared import CARD, FG, MUTED, MultiSelectDropdown, _LegacyComboAdapter, resolve_dashboard_symbol
+from .shared import CARD, FG, MUTED, MultiSelectDropdown, resolve_dashboard_symbol
 
 
 class CraftingMixin:
@@ -19,13 +19,12 @@ class CraftingMixin:
             self._save_current_craft_form_to_config()
         craft_cities = {}
         for cid, cfg in getattr(self, "craft_configs", {}).items():
-            wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
+            wids = list(cfg.weapon_ids) if cfg.weapon_ids else [101]
             craft_cities[str(cid)] = {
-                "city_id": cid,
-                "weapon_id": cfg.weapon_id,
-                "weapon_ids": list(wids),
-                "amount": str(cfg.amount),
-                "interval": str(cfg.interval),
+                "city_id": int(cid),
+                "weapon_ids": wids,
+                "amount": int(cfg.amount),
+                "interval": int(cfg.interval),
                 "enabled": bool(cfg.enabled),
             }
         return {"cities": craft_cities}
@@ -99,7 +98,6 @@ class CraftingMixin:
             command=self._on_craft_weapon_dropdown_changed,
         )
         self.craft_weapon_dropdown.pack(side="left", padx=(0, 6))
-        self.craft_weapon_combo = _LegacyComboAdapter(self.craft_weapon_dropdown)
 
         cr_row2 = tk.Frame(craft_ctrl_f, bg=CARD)
         cr_row2.pack(fill="x", pady=(2, 2))
@@ -210,14 +208,14 @@ class CraftingMixin:
         if not cid:
             return
         if cid not in self.craft_configs:
-            self.craft_configs[cid] = CityCraftConfig(city_id=cid, weapon_id=101, weapon_ids=[101], amount="1000", interval="5", enabled=False)
+            self.craft_configs[cid] = CityCraftConfig(city_id=cid, weapon_ids=[101], amount=1000, interval=5, enabled=False)
         cfg = self.craft_configs[cid]
         with self._suppress_auto_save():
             self.craft_amount_var.set(str(cfg.amount))
             self.craft_interval_var.set(str(cfg.interval))
             self.craft_enable_var.set(bool(cfg.enabled))
 
-            wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
+            wids = list(cfg.weapon_ids) if cfg.weapon_ids else [101]
             if hasattr(self, "craft_weapon_dropdown"):
                 self.craft_weapon_dropdown.set_selected(wids)
 
@@ -225,31 +223,25 @@ class CraftingMixin:
         cid = self._get_current_craft_city_id()
         if not cid:
             return
-        if hasattr(self, "craft_weapon_dropdown"):
-            wids = self.craft_weapon_dropdown.get_selected()
-        elif hasattr(self, "craft_weapon_combo"):
-            w_val = self.craft_weapon_combo.get()
-            try:
-                wid = int(w_val.split(".")[0])
-            except (ValueError, IndexError):
-                wid = 101
-            wids = [wid]
-        else:
-            wids = [101]
-
+        wids = self.craft_weapon_dropdown.get_selected() if hasattr(self, "craft_weapon_dropdown") else [101]
         if not wids:
             wids = [101]
 
-        amount = self.craft_amount_var.get() if hasattr(self, "craft_amount_var") else "1000"
-        interval = self.craft_interval_var.get() if hasattr(self, "craft_interval_var") else "5"
+        try:
+            amount = int(str(self.craft_amount_var.get() or "1000").strip()) if hasattr(self, "craft_amount_var") else 1000
+        except ValueError:
+            amount = 1000
+        try:
+            interval = int(str(self.craft_interval_var.get() or "5").strip()) if hasattr(self, "craft_interval_var") else 5
+        except ValueError:
+            interval = 5
         enabled = self.craft_enable_var.get() if hasattr(self, "craft_enable_var") else False
 
         self.craft_configs[cid] = CityCraftConfig(
             city_id=cid,
-            weapon_id=wids[0],
             weapon_ids=wids,
-            amount=str(amount),
-            interval=str(interval),
+            amount=amount,
+            interval=interval,
             enabled=bool(enabled),
         )
         self._refresh_craft_tree()
@@ -277,7 +269,7 @@ class CraftingMixin:
             cid_str = str(c.id)
             cfg = self.craft_configs.get(c.id, CityCraftConfig(city_id=c.id, enabled=False))
             check = "☑" if cfg.enabled else "☐"
-            wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
+            wids = list(cfg.weapon_ids) if cfg.weapon_ids else [101]
             if len(wids) == 1:
                 w_display = f"{wids[0]}. {get_weapon_name(wids[0])}"
             elif len(wids) > 1:
@@ -350,7 +342,7 @@ class CraftingMixin:
         if not cfg:
             return
 
-        wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
+        wids = list(cfg.weapon_ids) if cfg.weapon_ids else [101]
         if not wids:
             mb.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 loại quân giới để chế tạo!")
             return
@@ -432,7 +424,7 @@ class CraftingMixin:
                     interval_sec = 300.0
                 if now - last >= interval_sec:
                     amount = int(cfg.amount) if str(cfg.amount).isdigit() else 1000
-                    wids = cfg.weapon_ids if (hasattr(cfg, "weapon_ids") and cfg.weapon_ids) else [cfg.weapon_id]
+                    wids = list(cfg.weapon_ids) if cfg.weapon_ids else [101]
                     if not wids:
                         continue
 

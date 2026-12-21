@@ -47,7 +47,7 @@ from ..notifications import (
     format_duration_hms,
     reset_equipment_shortage_alerts,
 )
-from ..profile import ArmyUpgradeItemConfig, BaseBinhManConfig, CityCraftConfig, CraftProfile, NotificationProfile, Profile, ProfileStore
+from ..profile import ArmyUpgradeItemConfig, BaseBinhManConfig, CityCraftConfig, CraftProfile, Profile, ProfileStore
 from ..roster import Army, City, General, Roster, fetch_roster, preserve_stale_armies
 from ..tasks.base import CaptchaRequired
 from ..tasks.building import BuildingPlan, BuildingTask
@@ -90,7 +90,6 @@ from .shared import (
     ROLE_TEXT,
     SUCCESS,
     MultiSelectDropdown,
-    _LegacyComboAdapter,
 )
 from .add_points_dialog import AddPointsDialogMixin
 from .armament_dialog import ArmamentDialogMixin
@@ -162,10 +161,14 @@ class Dashboard(
             setup_logger(username=username or "guest", server_id=server_id)
         except Exception:
             pass
-        if username:
-            self.default_profile_name = f"auto_profile_{username}_{server_id}.json"
+        if username and server_id and int(server_id) > 0:
+            self.default_profile_name = ProfileStore.default_profile_name(username, int(server_id))
+            self._active_profile_path = ProfileStore.resolve_profile_path(
+                username=username, server_id=int(server_id)
+            )
         else:
-            self.default_profile_name = "auto_profile.json"
+            self.default_profile_name = ""
+            self._active_profile_path = None
         self.configure(bg=BG)
 
         if self._standalone_window:
@@ -262,7 +265,6 @@ class Dashboard(
         self._current_bld_city_id: Optional[int] = None
         self._log_win = None
         self._active_log_texts: list[tk.Text] = []
-        self._active_profile_path: Optional[Path] = None
         self._auto_save_enabled: bool = True
         self._auto_save_suppress_depth: int = 0
         self._auto_save_after_id: Optional[str] = None
@@ -273,7 +275,9 @@ class Dashboard(
         # Các biến cấu hình nội chính & tài nguyên
         self.bld_speedup_var = tk.BooleanVar(value=False)
         self.bld_speedup_hours_var = tk.StringVar(value="1")
+        self.bld_even_var = tk.BooleanVar(value=False)
         self.bld_open_box_var = tk.BooleanVar(value=False)
+        self.res_open_box_var = tk.BooleanVar(value=False)
         self.bld_target_lvl_var = tk.StringVar(value="20")
         self.bld_max_lvl_var = tk.BooleanVar(value=False)
         self.res_target_lvl_var = tk.StringVar(value="20")
@@ -608,19 +612,11 @@ class Dashboard(
         # Gắn cơ chế tự động lưu cấu hình khi người dùng chỉnh trên giao diện
         self._bind_auto_save_hooks()
 
-        # Tự động nạp hồ sơ cấu hình tổng hợp mặc định theo tài khoản
+        # Tự động nạp hồ sơ cấu hình tổng hợp mặc định theo tài khoản (ADR-0012 / ADR-0061)
         with self._suppress_auto_save():
-            acc_prof = Path(self.default_profile_name)
-            if acc_prof.exists():
+            if self._active_profile_path is not None and self._active_profile_path.exists():
                 try:
-                    self._load_unified_profile(acc_prof)
-                except Exception:
-                    pass
-            elif Path("auto_profile.json").exists():
-                try:
-                    self._load_unified_profile(Path("auto_profile.json"))
-                    if hasattr(self, "profile_path_var"):
-                        self.profile_path_var.set(self.default_profile_name)
+                    self._load_unified_profile(self._active_profile_path)
                 except Exception:
                     pass
 

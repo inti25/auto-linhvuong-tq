@@ -38,8 +38,8 @@ class ArmyUpgradeMixin:
                 "city_id": int(it.city_id),
                 "weapon_id": int(it.weapon_id),
                 "batch_mode": it.batch_mode,
-                "amount": str(it.amount),
-                "reserve": str(it.reserve),
+                "amount": int(it.amount),
+                "reserve": int(it.reserve),
                 "enabled": bool(it.enabled),
             })
         return {"items": items}

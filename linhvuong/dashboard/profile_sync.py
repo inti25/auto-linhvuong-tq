@@ -8,12 +8,8 @@ from tkinter import filedialog, messagebox as _default_messagebox, ttk
 from typing import Optional
 
 from ..notifications import NotificationConfig
-from ..profile import Profile, ProfileStore
-from .shared import (
-    apply_action_mode_widgets,
-    resolve_dashboard_symbol,
-    sync_action_mode_from_combo,
-)
+from ..profile import PROFILE_SCHEMA_VERSION, Profile, ProfileStore
+from .shared import resolve_dashboard_symbol
 
 logger = logging.getLogger("linhvuong.dashboard")
 
@@ -83,6 +79,7 @@ class ProfileSyncMixin:
             # Xây dựng & Nội chính
             "bld_speedup_var",
             "bld_speedup_hours_var",
+            "bld_even_var",
             "bld_open_box_var",
             "bld_interval_var",
             "bld_box_max_var",
@@ -92,6 +89,7 @@ class ProfileSyncMixin:
             "res_even_var",
             "res_interval_var",
             # Tài nguyên & Phụ trợ
+            "res_open_box_var",
             "res_gold_thresh_var",
             "res_wood_pct_var",
             "res_iron_pct_var",
@@ -103,6 +101,7 @@ class ProfileSyncMixin:
             "aux_daily_reward_var",
             "aux_comfort_var",
             "aux_boost_var",
+            "aux_tribute_var",
             "aux_general_visit_var",
             "aux_training_var",
             "aux_explore_var",
@@ -139,6 +138,7 @@ class ProfileSyncMixin:
             "gm_action_mode_var",
             "gm_caller_enabled_var",
             "gm_caller_user_var",
+            "gm_scan_full_map_var",
             # Bình man
             "bm_mode_var",
             "bm_interval_var",
@@ -200,6 +200,7 @@ class ProfileSyncMixin:
             "bld_speedup_item_combo",
             "res_gold_box_combo",
             "res_tn_box_combo",
+            "aux_tribute_bld_combo",
             "tp_city_combo",
             "tp_mission_combo",
             "gm_city_combo",
@@ -243,24 +244,9 @@ class ProfileSyncMixin:
     # -------------------------------------------------------------------------
     # HỒ SƠ CẤU HÌNH TỔNG HỢP (UNIFIED PROFILE CONFIGURATION)
     # -------------------------------------------------------------------------
-    @staticmethod
-    def _sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
-        """Đồng bộ attack_action_mode từ giá trị đang chọn trên combobox Chiêu tấn công."""
-        return sync_action_mode_from_combo(var, combo)
-
-    @staticmethod
-    def _apply_action_mode_widgets(
-        var: Optional[tk.StringVar],
-        combo: Optional[ttk.Combobox],
-        action_mode: Optional[str] = None,
-        combo_idx: Optional[int] = None,
-    ) -> None:
-        """Khôi phục combobox và StringVar Chiêu tấn công an toàn theo biên."""
-        apply_action_mode_widgets(var, combo, action_mode, combo_idx)
-
     def _collect_unified_profile(self) -> dict:
         return {
-            "version": 1,
+            "version": PROFILE_SCHEMA_VERSION,
             "building": self._collect_building_profile_dict(),
             "research": self._collect_research_profile_dict(),
             "resource": self._collect_resource_profile_dict(),
@@ -282,12 +268,12 @@ class ProfileSyncMixin:
     def _apply_unified_profile(self, data: dict) -> list[str]:
         loaded_sections = []
 
-        # 1. Xây Dựng (hỗ trợ cả profile đa căn cứ mới và build_plans.json cũ)
+        # 1. Xây Dựng
         bld_label = self._apply_building_profile_dict(data)
         if bld_label:
             loaded_sections.append(bld_label)
 
-        # 2. Nghiên cứu Đại Học (hỗ trợ cả profile mới và tech_plans.json cũ)
+        # 2. Nghiên cứu Đại Học
         res_label = self._apply_research_profile_dict(data)
         if res_label:
             loaded_sections.append(res_label)
@@ -304,13 +290,8 @@ class ProfileSyncMixin:
             loaded_sections.append("Thảo Phạt")
 
         # 4. Gọi Man & Vong Linh
-        goi_man_raw = data.get("goi_man")
-        if not isinstance(goi_man_raw, dict) or (
-            not goi_man_raw and isinstance(data.get("goi_dan"), dict) and data["goi_dan"]
-        ):
-            goi_man_raw = data.get("goi_dan")
-        if isinstance(goi_man_raw, dict):
-            self._apply_goi_man_profile_dict(goi_man_raw)
+        if isinstance(data.get("goi_man"), dict):
+            self._apply_goi_man_profile_dict(data["goi_man"])
             loaded_sections.append("Gọi Man")
 
         # 5. Bình Man
@@ -334,9 +315,8 @@ class ProfileSyncMixin:
             loaded_sections.append("Chiến Trường")
 
         # 9. Chế Tạo Quân Giới (ADR-0031)
-        craft_raw = data.get("crafting") or data.get("weapon_crafting")
-        if craft_raw and isinstance(craft_raw, dict):
-            if self._apply_crafting_profile_dict(craft_raw):
+        if isinstance(data.get("crafting"), dict):
+            if self._apply_crafting_profile_dict(data["crafting"]):
                 loaded_sections.append("Chế Tạo Quân Giới")
 
         # 9b. Nâng Cấp Quân Giới (ADR-0055)
@@ -377,18 +357,18 @@ class ProfileSyncMixin:
     def _resolve_active_profile_target(self, filepath: Optional[Path] = None) -> Path:
         if filepath is not None:
             return Path(filepath)
-        def_name = getattr(self, "default_profile_name", "auto_profile.json")
-        cur_var_name = (
-            self.profile_path_var.get()
-            if hasattr(self, "profile_path_var") and self.profile_path_var.get()
-            else def_name
-        )
         active_path = getattr(self, "_active_profile_path", None)
-        if active_path is not None and active_path.name == cur_var_name:
+        cur_var_name = self.profile_path_var.get() if hasattr(self, "profile_path_var") else ""
+        if active_path is not None and (not cur_var_name or active_path.name == cur_var_name):
             return active_path
         from ..paths import get_data_dir
 
-        return get_data_dir() / cur_var_name
+        if cur_var_name:
+            return get_data_dir() / cur_var_name
+        return ProfileStore.resolve_profile_path(
+            username=getattr(self, "username", ""),
+            server_id=getattr(self, "server_id", 0),
+        )
 
     def _sync_state_with_roster(self, roster) -> bool:
         """Đồng bộ bộ nhớ UI với danh sách Căn Cứ thực tế từ máy chủ (ADR-0040).
@@ -502,12 +482,26 @@ class ProfileSyncMixin:
                     ccfg.name = cname
                     changed = True
 
-        # 5. Tham chiếu chờ của Thảo Phạt / Niên Thú
+        # 5. Tham chiếu chờ của Thảo Phạt / Niên Thú & Hậu Cần
         if getattr(self, "_pending_tp_city_id", None) is not None and self._pending_tp_city_id not in valid_base_ids:
             self._pending_tp_city_id = first_city_id if first_city_id is not None else first_base_id
             changed = True
         if getattr(self, "_pending_nt_city_id", None) is not None and self._pending_nt_city_id not in valid_city_ids:
             self._pending_nt_city_id = first_city_id
+            changed = True
+        if hasattr(self, "_market_xfer_orders") and isinstance(self._market_xfer_orders, list):
+            kept_orders = [
+                o for o in self._market_xfer_orders
+                if o.get("from_city_id") in valid_city_ids and o.get("to_city_id") in valid_city_ids
+            ]
+            if len(kept_orders) != len(self._market_xfer_orders):
+                self._market_xfer_orders = kept_orders
+                changed = True
+        if getattr(self, "_pending_army_xfer_from_city_id", None) is not None and self._pending_army_xfer_from_city_id not in valid_city_ids:
+            self._pending_army_xfer_from_city_id = None
+            changed = True
+        if getattr(self, "_pending_army_xfer_to_city_id", None) is not None and self._pending_army_xfer_to_city_id not in valid_city_ids:
+            self._pending_army_xfer_to_city_id = None
             changed = True
 
         self._loaded_profile_city_names = dict(base_name_map)
@@ -564,7 +558,11 @@ class ProfileSyncMixin:
 
     def _save_unified_profile_dialog(self):
         msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        cur_name = self.profile_path_var.get() if hasattr(self, "profile_path_var") else "auto_profile.json"
+        cur_name = (
+            self.profile_path_var.get()
+            if hasattr(self, "profile_path_var") and self.profile_path_var.get()
+            else getattr(self, "default_profile_name", "")
+        )
         fpath = filedialog.asksaveasfilename(
             title="Lưu Hồ Sơ Cấu Hình Tổng",
             defaultextension=".json",

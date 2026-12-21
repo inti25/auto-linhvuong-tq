@@ -13,7 +13,7 @@ from ..tasks.thao_phat import (
     ThaoPhatAutoRunner,
     ThaoPhatExecutor,
 )
-from .shared import BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, format_army_cells, resolve_dashboard_symbol, safe_int_var
 
 
 class ThaoPhatMixin:
@@ -34,38 +34,41 @@ class ThaoPhatMixin:
         elif getattr(self, "_pending_tp_generals", None):
             tp_gens = list(self._pending_tp_generals)
 
+        mission_keys = list(THAOPHAT_MISSIONS.keys())
+        mission_id = 0
+        if hasattr(self, "tp_mission_combo"):
+            m_idx = self.tp_mission_combo.current()
+            if 0 <= m_idx < len(mission_keys):
+                mission_id = mission_keys[m_idx]
+
         return {
             "city_id": tp_city_id,
             "generals": tp_gens,
-            "min_army": self.tp_target_inf_var.get() if hasattr(self, "tp_target_inf_var") else (self.tp_min_army_var.get() if hasattr(self, "tp_min_army_var") else "5000"),
-            "target_infantry": self.tp_target_inf_var.get() if hasattr(self, "tp_target_inf_var") else "5000",
-            "target_cavalry": self.tp_target_cav_var.get() if hasattr(self, "tp_target_cav_var") else "0",
-            "target_archers": self.tp_target_arc_var.get() if hasattr(self, "tp_target_arc_var") else "0",
-            "mission_idx": self.tp_mission_combo.current() if hasattr(self, "tp_mission_combo") else 0,
+            "target_infantry": safe_int_var(getattr(self, "tp_target_inf_var", None), 5000),
+            "target_cavalry": safe_int_var(getattr(self, "tp_target_cav_var", None), 0),
+            "target_archers": safe_int_var(getattr(self, "tp_target_arc_var", None), 0),
+            "mission_id": mission_id,
             "auto_recruit": bool(self.tp_auto_recruit_var.get()) if hasattr(self, "tp_auto_recruit_var") else True,
             "auto_morale": bool(self.tp_auto_morale_var.get()) if hasattr(self, "tp_auto_morale_var") else True,
-            "min_morale": self.tp_min_morale_var.get() if hasattr(self, "tp_min_morale_var") else "95",
-            "interval": self.tp_interval_var.get() if hasattr(self, "tp_interval_var") else "10",
+            "min_morale": safe_int_var(getattr(self, "tp_min_morale_var", None), 95),
+            "interval": safe_int_var(getattr(self, "tp_interval_var", None), 10),
         }
 
     def _apply_thao_phat_profile_dict(self, tp_data: dict) -> None:
-        if hasattr(self, "tp_target_inf_var"):
-            if "target_infantry" in tp_data:
-                self.tp_target_inf_var.set(str(tp_data["target_infantry"]))
-            elif "min_army" in tp_data:
-                self.tp_target_inf_var.set(str(tp_data["min_army"]))
-        elif hasattr(self, "tp_min_army_var") and "min_army" in tp_data:
-            self.tp_min_army_var.set(str(tp_data["min_army"]))
-
+        if hasattr(self, "tp_target_inf_var") and "target_infantry" in tp_data:
+            self.tp_target_inf_var.set(str(tp_data["target_infantry"]))
         if hasattr(self, "tp_target_cav_var") and "target_cavalry" in tp_data:
             self.tp_target_cav_var.set(str(tp_data["target_cavalry"]))
         if hasattr(self, "tp_target_arc_var") and "target_archers" in tp_data:
             self.tp_target_arc_var.set(str(tp_data["target_archers"]))
 
-        if hasattr(self, "tp_mission_combo") and "mission_idx" in tp_data:
+        if hasattr(self, "tp_mission_combo") and "mission_id" in tp_data:
             try:
-                self.tp_mission_combo.current(int(tp_data["mission_idx"]))
-            except Exception:
+                mid = int(tp_data["mission_id"])
+                mission_keys = list(THAOPHAT_MISSIONS.keys())
+                if mid in mission_keys:
+                    self.tp_mission_combo.current(mission_keys.index(mid))
+            except (ValueError, TypeError):
                 pass
         if hasattr(self, "tp_auto_recruit_var") and "auto_recruit" in tp_data:
             self.tp_auto_recruit_var.set(bool(tp_data["auto_recruit"]))
@@ -116,7 +119,6 @@ class ThaoPhatMixin:
 
         tk.Label(row1, text="Bộ MT:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 2))
         self.tp_target_inf_var = tk.StringVar(value="5000")
-        self.tp_min_army_var = self.tp_target_inf_var
         ttk.Entry(row1, textvariable=self.tp_target_inf_var, width=6).pack(side="left", padx=(0, 8))
 
         tk.Label(row1, text="Kỵ MT:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 2))
@@ -360,8 +362,8 @@ class ThaoPhatMixin:
             if not sel_gens:
                 mb.showwarning("Cảnh báo", "Vui lòng chọn ít nhất 1 võ tướng!")
                 return
-            mission_idx = self.tp_mission_combo.current()
-            task_id = list(THAOPHAT_MISSIONS.keys())[mission_idx]
+            sel_mission_pos = self.tp_mission_combo.current()
+            task_id = list(THAOPHAT_MISSIONS.keys())[sel_mission_pos]
 
             try:
                 target_inf = int(self.tp_target_inf_var.get() or "0")

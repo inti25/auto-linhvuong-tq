@@ -46,6 +46,14 @@ RESOURCE_BASE_PRICE: dict[int, int] = {
 }
 RESOURCE_CHECK_ORDER: tuple[str, ...] = ("wood", "iron", "stone", "food")
 BOX_OPTION_IDS: tuple[int, ...] = (1, 6, 11, 16, 24, 35)
+BOX_OPTION_LABELS: dict[int, str] = {
+    1: "1: Dân Sinh Bảo Nang",
+    6: "6: Dân Sinh Bảo Phiên",
+    11: "11: Dân Sinh Bảo Hạp",
+    16: "16: Dân Sinh Bảo Độc",
+    24: "24: Dân Sinh Bảo Đỉnh",
+    35: "35: Bạch Kim Tài Nguyên Lễ Hộp",
+}
 
 RET_ORDER_GONE = 26
 RET_INSUFFICIENT_RESOURCE = 32

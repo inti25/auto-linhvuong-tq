@@ -63,19 +63,60 @@ ATTACK_ACTIONS = {
     14: "Phản kích",
 }
 
-ATTACK_ACTION_COMBO_OPTIONS = [
-    "Tự thích ứng theo binh chủng",
-    "Cố định Hỏa tiễn (13 - Cung)",
-    "Cố định Đột kích (10 - Kỵ)",
-    "Cố định Mãnh công (11 - Bộ)",
-    "Cố định Phản kích (14)",
-    "Tấn công phổ thông (1)",
-]
+ATTACK_ACTION_MODE_OPTIONS: tuple[tuple[str, str, str, int], ...] = (
+    ("adaptive", "Tự thích ứng theo binh chủng", "adaptive", 13),
+    ("fixed_13", "Cố định Hỏa tiễn (13 - Cung)", "fixed", 13),
+    ("fixed_10", "Cố định Đột kích (10 - Kỵ)", "fixed", 10),
+    ("fixed_11", "Cố định Mãnh công (11 - Bộ)", "fixed", 11),
+    ("fixed_14", "Cố định Phản kích (14)", "fixed", 14),
+    ("fixed_1", "Tấn công phổ thông (1)", "fixed", 1),
+)
+
+ATTACK_ACTION_COMBO_OPTIONS = [label for _, label, _, _ in ATTACK_ACTION_MODE_OPTIONS]
+ATTACK_ACTION_MODES: dict[str, tuple[str, int]] = {
+    code: (mode_kind, action_id) for code, _, mode_kind, action_id in ATTACK_ACTION_MODE_OPTIONS
+}
+_ATTACK_ACTION_LABELS: dict[str, str] = {
+    code: label for code, label, _, _ in ATTACK_ACTION_MODE_OPTIONS
+}
+_ATTACK_LABEL_TO_MODE: dict[str, str] = {
+    label: code for code, label, _, _ in ATTACK_ACTION_MODE_OPTIONS
+}
+
+
+def normalize_attack_action_mode(raw: Any) -> str:
+    """Chuẩn hóa mã chế độ chiêu tấn công về 1 trong 6 mã chuẩn v2."""
+    val = str(raw or "").strip()
+    if val in ATTACK_ACTION_MODES:
+        return val
+    return "adaptive"
+
+
+def resolve_combat_action_mode(mode_code: Any) -> tuple[str, int]:
+    """Chuyển mã chế độ chiêu tấn công chuẩn v2 thành (mode_kind, fixed_action_id)."""
+    return ATTACK_ACTION_MODES[normalize_attack_action_mode(mode_code)]
+
+
+def attack_action_mode_from_label(label: str) -> str:
+    """Ánh xạ nhãn hiển thị combobox sang mã chuẩn v2."""
+    val = (label or "").strip()
+    if val in _ATTACK_LABEL_TO_MODE:
+        return _ATTACK_LABEL_TO_MODE[val]
+    if val in ATTACK_ACTION_MODES:
+        return val
+    return "adaptive"
+
+
+def attack_action_label_from_mode(mode_code: Any) -> str:
+    """Ánh xạ mã chuẩn v2 sang nhãn hiển thị combobox."""
+    return _ATTACK_ACTION_LABELS[normalize_attack_action_mode(mode_code)]
 
 
 def parse_attack_action_combo(combo_val: str) -> tuple[str, int]:
     """Phân tích chuỗi chọn chiêu tấn công từ combobox thành (attack_action_mode, fixed_action_id)."""
     val = (combo_val or "").strip()
+    if val in _ATTACK_LABEL_TO_MODE:
+        return resolve_combat_action_mode(_ATTACK_LABEL_TO_MODE[val])
     if "13" in val:
         return "fixed", 13
     if "10" in val:

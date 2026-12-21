@@ -317,8 +317,8 @@ def test_civil_leveling_task_keeps_loop_running_and_profile_sync():
 
     # Profile roundtrip & sync_with_bases
     old_profile = Profile.from_dict({})
-    assert old_profile.civil_leveling.target_level == "100"
-    assert old_profile.civil_leveling.interval == "10"
+    assert old_profile.civil_leveling.target_level == 100
+    assert old_profile.civil_leveling.interval == 10
     assert old_profile.civil_leveling.cities == {}
 
     p = Profile.from_dict(
@@ -340,4 +340,4 @@ def test_civil_leveling_task_keeps_loop_running_and_profile_sync():
     assert 9999 in sync_res.removed_ids
     assert set(p.civil_leveling.cities.keys()) == {"1001"}
     assert p.civil_leveling.cities["1001"].name == "TenMoi"
-    assert p.to_dict()["civil_leveling"]["target_level"] == "120"
+    assert p.to_dict()["civil_leveling"]["target_level"] == 120

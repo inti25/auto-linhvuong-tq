@@ -9,7 +9,7 @@ from ..tasks.base import TaskContext
 from ..tasks.nien_thu import NienThuTask
 from ..tasks.thao_phat import TargetArmy
 from ..world_chat import NienThuAnnouncement, STATE_VI_NAMES
-from .shared import ACCENT, BG, CARD, FG, format_army_cells, resolve_dashboard_symbol
+from .shared import ACCENT, BG, CARD, FG, format_army_cells, resolve_dashboard_symbol, safe_int_var
 
 
 class NienThuMixin:
@@ -211,14 +211,14 @@ class NienThuMixin:
             nt_gens = sorted(self._pending_nt_generals)
 
         return {
-            "city_id": nt_city_id,
+            "city_id": nt_city_id if nt_city_id > 0 else None,
             "generals": nt_gens,
-            "target_infantry": self.nt_target_inf_var.get() if hasattr(self, "nt_target_inf_var") else "0",
-            "target_cavalry": self.nt_target_cav_var.get() if hasattr(self, "nt_target_cav_var") else "0",
-            "target_archers": self.nt_target_arc_var.get() if hasattr(self, "nt_target_arc_var") else "0",
+            "target_infantry": safe_int_var(getattr(self, "nt_target_inf_var", None), 0),
+            "target_cavalry": safe_int_var(getattr(self, "nt_target_cav_var", None), 0),
+            "target_archers": safe_int_var(getattr(self, "nt_target_arc_var", None), 0),
             "auto_recruit": bool(self.nt_auto_recruit_var.get()) if hasattr(self, "nt_auto_recruit_var") else False,
             "auto_morale": bool(self.nt_auto_morale_var.get()) if hasattr(self, "nt_auto_morale_var") else False,
-            "min_morale": self.nt_min_morale_var.get() if hasattr(self, "nt_min_morale_var") else "95",
+            "min_morale": safe_int_var(getattr(self, "nt_min_morale_var", None), 95),
             "speed_up_march": bool(self.nt_speedup_march_var.get()) if hasattr(self, "nt_speedup_march_var") else False,
             "speed_up_return": bool(self.nt_speedup_return_var.get()) if hasattr(self, "nt_speedup_return_var") else False,
             "stop_on_jade": bool(self.nt_stop_jade_var.get()) if hasattr(self, "nt_stop_jade_var") else False,
@@ -295,18 +295,12 @@ class NienThuMixin:
             mb.showwarning("Cảnh báo", "Vui lòng tích chọn ít nhất 1 võ tướng!")
             return
 
-        def _parse_int(var: tk.StringVar, default: int) -> int:
-            try:
-                return int(var.get() or str(default))
-            except (TypeError, ValueError):
-                return default
-
         target_army = TargetArmy(
-            infantry=max(0, _parse_int(self.nt_target_inf_var, 0)),
-            cavalry=max(0, _parse_int(self.nt_target_cav_var, 0)),
-            archers=max(0, _parse_int(self.nt_target_arc_var, 0)),
+            infantry=max(0, safe_int_var(self.nt_target_inf_var, 0)),
+            cavalry=max(0, safe_int_var(self.nt_target_cav_var, 0)),
+            archers=max(0, safe_int_var(self.nt_target_arc_var, 0)),
         )
-        min_morale = max(0, min(100, _parse_int(self.nt_min_morale_var, 95)))
+        min_morale = max(0, min(100, safe_int_var(self.nt_min_morale_var, 95)))
         ctx = TaskContext(
             gateway=self.gateway,
             scanner=Scanner(self.gateway, self.shared_target_locks),

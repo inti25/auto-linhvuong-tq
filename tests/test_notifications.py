@@ -13,12 +13,12 @@ from linhvuong.notifications import (
     send_desktop_toast,
     send_telegram_message,
 )
-from linhvuong.profile import CombatProfile, NotificationProfile, Profile
+from linhvuong.profile import CombatProfile, Profile
 from linhvuong.troops import EquipmentShortageEvent, EquipmentShortageItem
 
 
 def test_notification_config_serialization():
-    """Kiểm tra khởi tạo và tuần tự hóa NotificationProfile."""
+    """Kiểm tra khởi tạo và tuần tự hóa NotificationConfig chuẩn v2."""
     cfg = NotificationConfig(
         desktop_enabled=True,
         sound_enabled=False,
@@ -32,50 +32,38 @@ def test_notification_config_serialization():
     assert d["telegram_enabled"] is True
     assert d["telegram_bot_token"] == "123456:ABC-DEF"
     assert d["telegram_chat_id"] == "987654"
+    for removed_key in ("notify_desktop_toast", "notify_sound", "notify_web", "notify_telegram"):
+        assert removed_key not in d
 
     cfg2 = NotificationConfig.from_dict(d)
     assert cfg2 == cfg
 
-    # Kiểm tra khởi tạo bằng tên tham số mới notify_desktop_toast / notify_sound / notify_telegram
-    cfg_alt = NotificationConfig(
-        notify_desktop_toast=False,
-        notify_sound=True,
-        notify_telegram=True,
-        telegram_bot_token="bot:tok",
-        telegram_chat_id="chat123",
-    )
-    assert cfg_alt.desktop_enabled is False
-    assert cfg_alt.notify_desktop_toast is False
-    assert cfg_alt.sound_enabled is True
-    assert cfg_alt.notify_sound is True
-    assert cfg_alt.telegram_enabled is True
-    assert cfg_alt.notify_telegram is True
-
     # Profile integration
     prof = Profile(
-        notifications=NotificationProfile(
-            notify_desktop_toast=True,
-            notify_sound=False,
-            notify_telegram=True,
+        notifications=NotificationConfig(
+            desktop_enabled=True,
+            sound_enabled=False,
+            telegram_enabled=True,
             telegram_bot_token="tok",
             telegram_chat_id="cid",
         ),
         combat=CombatProfile(
             auto_capture_boss=True,
-            capture_boss_max_morale="55",
+            capture_boss_max_morale=55,
         ),
     )
     p_dict = prof.to_dict()
     assert p_dict["notifications"]["telegram_enabled"] is True
-    assert p_dict["notifications"]["notify_desktop_toast"] is True
+    assert p_dict["notifications"]["desktop_enabled"] is True
+    assert "notify_desktop_toast" not in p_dict["notifications"]
     assert p_dict["combat"]["auto_capture_boss"] is True
-    assert p_dict["combat"]["capture_boss_max_morale"] == "55"
+    assert p_dict["combat"]["capture_boss_max_morale"] == 55
 
     prof2 = Profile.from_dict(p_dict)
     assert prof2.notifications.telegram_enabled is True
-    assert prof2.notifications.notify_desktop_toast is True
+    assert prof2.notifications.desktop_enabled is True
     assert prof2.combat.auto_capture_boss is True
-    assert prof2.combat.capture_boss_max_morale == "55"
+    assert prof2.combat.capture_boss_max_morale == 55
 
 
 def test_send_desktop_toast_calls_powershell():
@@ -470,16 +458,11 @@ def test_equipment_shortage_alert_config_dispatch_dedup_and_reset():
         )
 
 
-def test_notification_from_dict_prefers_canonical_keys_over_stale_aliases():
-    # Chỉ có khóa legacy -> fallback bình thường
-    p_legacy = NotificationProfile.from_dict({"notify_telegram": True, "notify_web": False})
-    assert p_legacy.telegram_enabled is True
-    assert p_legacy.web_enabled is False
+def test_notification_from_dict_ignores_removed_notify_aliases():
     c_legacy = NotificationConfig.from_dict({"notify_telegram": True, "notify_web": False})
-    assert c_legacy.telegram_enabled is True
-    assert c_legacy.web_enabled is False
+    assert c_legacy.telegram_enabled is False
+    assert c_legacy.web_enabled is True
 
-    # Có cả khóa chuẩn và khóa alias cũ -> khóa chuẩn phải thắng
     mixed = {
         "desktop_enabled": False,
         "notify_desktop_toast": True,
@@ -490,17 +473,12 @@ def test_notification_from_dict_prefers_canonical_keys_over_stale_aliases():
         "telegram_enabled": True,
         "notify_telegram": False,
     }
-    p_mixed = NotificationProfile.from_dict(mixed)
-    assert p_mixed.desktop_enabled is False
-    assert p_mixed.sound_enabled is False
-    assert p_mixed.web_enabled is False
-    assert p_mixed.telegram_enabled is True
-
     c_mixed = NotificationConfig.from_dict(mixed)
     assert c_mixed.desktop_enabled is False
     assert c_mixed.sound_enabled is False
     assert c_mixed.web_enabled is False
     assert c_mixed.telegram_enabled is True
+    assert "notify_desktop_toast" not in c_mixed.to_dict()
 
 
 def test_boss_alert_toggle_in_config_profile_and_dispatch():

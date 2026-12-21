@@ -16,16 +16,25 @@ class DiTraiMixin:
     """Quản lý điều khiển Di Trại Độc Lập và đồng bộ tọa độ Doanh trại."""
 
     def _collect_ditrai_profile_dict(self) -> dict:
+        def _opt_int(attr: str):
+            var = getattr(self, attr, None)
+            if var is None:
+                return None
+            s = str(var.get() or "").strip()
+            return int(s) if s.lstrip("-").isdigit() and s != "-" else None
+
         return {
-            "dest_x": self.dt_dest_x_var.get() if hasattr(self, "dt_dest_x_var") else "",
-            "dest_y": self.dt_dest_y_var.get() if hasattr(self, "dt_dest_y_var") else "",
+            "dest_x": _opt_int("dt_dest_x_var"),
+            "dest_y": _opt_int("dt_dest_y_var"),
         }
 
     def _apply_ditrai_profile_dict(self, dt_data: dict) -> None:
         if hasattr(self, "dt_dest_x_var") and "dest_x" in dt_data:
-            self.dt_dest_x_var.set(str(dt_data["dest_x"]))
+            val = dt_data["dest_x"]
+            self.dt_dest_x_var.set("" if val is None else str(val))
         if hasattr(self, "dt_dest_y_var") and "dest_y" in dt_data:
-            self.dt_dest_y_var.set(str(dt_data["dest_y"]))
+            val = dt_data["dest_y"]
+            self.dt_dest_y_var.set("" if val is None else str(val))
 
     def _append_dt_log(self, msg: str):
         if hasattr(self, "_append_bld_log"):

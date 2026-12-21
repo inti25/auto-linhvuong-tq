@@ -38,15 +38,23 @@ from .armament import (
     find_general_base,
     sync_armament,
 )
+from .accounts import (
+    RESUMABLE_TASKS,
+    AccountEntry,
+    AccountRegistry,
+    AccountRegistryStore,
+    normalize_auto_start_tasks as _normalize_auto_start_tasks,
+)
 from .battle import (
     ATTACK_ACTION_COMBO_OPTIONS,
+    ATTACK_ACTION_MODE_OPTIONS,
     ATTACK_ACTIONS,
     FORMATION_NAMES,
     STRATAGEMS,
     BattleController,
     BattleState,
     CombatConfig,
-    parse_attack_action_combo,
+    resolve_combat_action_mode,
 )
 from .engine import AutomationEngine, TaskStatus
 from .enhance import (
@@ -188,21 +196,6 @@ from .world_map_index import get_world_map_index, reset_world_map_index
 
 logger = logging.getLogger("linhvuong.runtime")
 
-RESUMABLE_TASKS = (
-    "building",
-    "research",
-    "thaophat",
-    "binhman",
-    "goiman",
-    "nienthu",
-    "resource_monitor",
-    "crafting",
-    "army_upgrade",
-    "transfer_loop",
-    "army_transfer",
-    "civil_leveling",
-)
-
 AUTO_START_TASK_LABELS = (
     ("building", "🏛️ Xây dựng"),
     ("research", "🔬 Nghiên cứu"),
@@ -216,20 +209,6 @@ AUTO_START_TASK_LABELS = (
     ("resource_monitor", "📦 Tài Nguyên"),
     ("civil_leveling", "📜 Luyện văn"),
 )
-
-
-def _normalize_auto_start_tasks(raw: Any) -> list[str]:
-    if not isinstance(raw, (list, tuple, set)):
-        return []
-    allowed = set(RESUMABLE_TASKS)
-    out: list[str] = []
-    for item in raw:
-        name = str(item or "").strip()
-        if name == "goidan":
-            name = "goiman"
-        if name in allowed and name not in out:
-            out.append(name)
-    return out
 
 LOG_CHANNELS = (
     "global",
@@ -652,23 +631,7 @@ class AccountSession:
                 pass
 
     def _notification_config(self) -> NotificationConfig:
-        np = self.profile.notifications
-        return NotificationConfig(
-            desktop_enabled=np.desktop_enabled,
-            sound_enabled=np.sound_enabled,
-            web_enabled=np.web_enabled,
-            telegram_enabled=np.telegram_enabled,
-            telegram_alert_captcha=np.telegram_alert_captcha,
-            telegram_alert_disconnect=np.telegram_alert_disconnect,
-            telegram_alert_general_visit=np.telegram_alert_general_visit,
-            attack_alert_enabled=np.attack_alert_enabled,
-            attack_alert_pvp_only=np.attack_alert_pvp_only,
-            attack_check_interval_minutes=np.attack_check_interval_minutes,
-            equipment_shortage_alert_enabled=np.equipment_shortage_alert_enabled,
-            boss_alert_enabled=np.boss_alert_enabled,
-            telegram_bot_token=np.telegram_bot_token,
-            telegram_chat_id=np.telegram_chat_id,
-        )
+        return replace(self.profile.notifications)
 
     def _enrich_equipment_shortage_event(self, event: Any) -> Any:
         if event is None:
@@ -757,7 +720,6 @@ class AccountSession:
         return auto_relogin
 
     def append_log(self, channel: str, msg: str) -> None:
-        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         ts = time.strftime("%H:%M:%S")
         line = msg if msg.startswith("[") else f"[{ts}] {msg}"
@@ -769,13 +731,11 @@ class AccountSession:
         self._emit("log", {"channel": ch, "line": line})
 
     def get_logs(self, channel: str = "global") -> list[str]:
-        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             return list(self.logs[ch])
 
     def clear_logs(self, channel: str = "global") -> None:
-        channel = "goiman" if channel == "goidan" else channel
         ch = channel if channel in self.logs else "global"
         with self._lock:
             self.logs[ch].clear()
@@ -1025,24 +985,12 @@ class AccountSession:
         with self._lock:
             current = self.profile.to_dict()
             for key, val in patch.items():
-                target_key = "goi_man" if key == "goi_dan" else key
-                if target_key in current and isinstance(current[target_key], dict) and isinstance(val, dict):
-                    merged = dict(current[target_key])
+                if key in current and isinstance(current[key], dict) and isinstance(val, dict):
+                    merged = dict(current[key])
                     merged.update(val)
-                    if target_key == "notifications":
-                        for canonical, alias in (
-                            ("desktop_enabled", "notify_desktop_toast"),
-                            ("sound_enabled", "notify_sound"),
-                            ("web_enabled", "notify_web"),
-                            ("telegram_enabled", "notify_telegram"),
-                        ):
-                            if canonical in val and alias not in val:
-                                merged[alias] = merged[canonical]
-                            elif alias in val and canonical not in val:
-                                merged[canonical] = merged[alias]
-                    current[target_key] = merged
+                    current[key] = merged
                 else:
-                    current[target_key] = val
+                    current[key] = val
             self.profile = Profile.from_dict(current)
             if self.roster and self.roster.bases:
                 self.profile.sync_with_bases(self.roster.bases)
@@ -1062,7 +1010,7 @@ class AccountSession:
             self._attack_next_check_at = 0.0
         if "building" in patch or "logistics" in patch or "training" in patch or "notifications" in patch:
             self._aux_wakeup.set()
-        if "goi_dan" in patch or "goi_man" in patch:
+        if "goi_man" in patch:
             self._emit("aux_updated", self.get_aux_status())
         return data
 
@@ -1452,7 +1400,7 @@ class AccountSession:
         with self._lock:
             if str(target_city_id) not in self.profile.building.cities:
                 self.profile.building.cities[str(target_city_id)] = CityBuildingConfig(
-                    name=base_name, enabled=True, resource=False, plans=new_plans
+                    name=base_name, enabled=True, plans=new_plans
                 )
             else:
                 self.profile.building.cities[str(target_city_id)].name = base_name
@@ -1582,16 +1530,15 @@ class AccountSession:
         if not selected_cids:
             raise ValueError("Chưa có căn cứ nào hợp lệ được chọn để xây dựng.")
 
-        box_options_ids = [1, 6, 11, 16, 24, 35]
-        box_idx = max(0, min(len(box_options_ids) - 1, int(b_prof.box_type_idx)))
-        box_id = box_options_ids[box_idx]
+        box_id = int(self.profile.resource.resource_box_id)
+        res_city_set = set(self.profile.resource.resource_cities)
         max_boxes = max(1, _safe_int(b_prof.box_max, 5))
         spd_hours = max(0.0, _safe_float(b_prof.speedup_hours, 1.0))
 
         tasks: list[BuildingTask] = []
         for cid in selected_cids:
             cdata = b_prof.cities.get(str(cid))
-            plan_dicts = cdata.plans if cdata else b_prof.plans
+            plan_dicts = cdata.plans if cdata else []
             plans = [
                 BuildingPlan.from_dict(p)
                 for p in (plan_dicts or [])
@@ -1601,7 +1548,7 @@ class AccountSession:
                 continue
             base = self.roster.base_by_id(cid)
             bname = base.name if base else f"Căn cứ {cid}"
-            city_open_box = bool(b_prof.auto_open_box and cdata and cdata.resource)
+            city_open_box = bool(b_prof.auto_open_box and cid in res_city_set)
             tasks.append(
                 BuildingTask(
                     gateway=self.gateway,
@@ -1639,7 +1586,7 @@ class AccountSession:
         changed = False
         with self._lock:
             cdata = self.profile.building.cities.get(str(city_id))
-            plans = cdata.plans if cdata else self.profile.building.plans
+            plans = cdata.plans if cdata else []
             for entry in plans:
                 try:
                     if int(entry.get("pid", 0)) == int(pid) and entry.get("loop_enabled"):
@@ -1709,14 +1656,6 @@ class AccountSession:
             cid for cid in self.profile.resource.resource_cities
             if valid_base_ids is None or cid in valid_base_ids
         ]
-        if not res_cids:
-            res_cids = [
-                int(cid_str)
-                for cid_str, cdata in self.profile.building.cities.items()
-                if cid_str.lstrip("-").isdigit()
-                and cdata.resource
-                and (valid_base_ids is None or int(cid_str) in valid_base_ids)
-            ]
         if not res_cids and self._default_city_id():
             res_cids = [self._default_city_id()]  # type: ignore[list-item]
         if not res_cids:
@@ -1736,21 +1675,19 @@ class AccountSession:
                 raw_cids = list(r_cfg.resource_cities) or res_cids
                 cids = [cid for cid in raw_cids if cur_valid_ids is None or cid in cur_valid_ids]
 
-                g_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.gold_box_idx)))
-                tn_idx = max(0, min(len(BOX_OPTION_IDS) - 1, int(r_cfg.tn_box_idx)))
                 settings = ResourceMonitorSettings(
-                    gold_threshold=_safe_int(r_cfg.gold_threshold, 100000000),
+                    gold_threshold=int(r_cfg.gold_threshold),
                     buy_pcts={
-                        "wood": max(0.0, _safe_float(r_cfg.wood_pct, 70.0)),
-                        "iron": max(0.0, _safe_float(r_cfg.iron_pct, 70.0)),
-                        "stone": max(0.0, _safe_float(r_cfg.stone_pct, 70.0)),
-                        "food": max(0.0, _safe_float(r_cfg.food_pct, 70.0)),
+                        "wood": max(0.0, float(r_cfg.wood_pct)),
+                        "iron": max(0.0, float(r_cfg.iron_pct)),
+                        "stone": max(0.0, float(r_cfg.stone_pct)),
+                        "food": max(0.0, float(r_cfg.food_pct)),
                     },
-                    gold_box_id=BOX_OPTION_IDS[g_idx],
-                    tn_box_id=BOX_OPTION_IDS[tn_idx],
-                    prefer_market_buy=bool(getattr(r_cfg, "prefer_market_buy", False)),
-                    auto_sell_resource=bool(getattr(r_cfg, "auto_sell_resource", False)),
-                    sell_threshold_pct=parse_sell_threshold_pct(getattr(r_cfg, "sell_threshold_pct", "90")),
+                    gold_box_id=int(r_cfg.gold_box_id),
+                    tn_box_id=int(r_cfg.resource_box_id),
+                    prefer_market_buy=bool(r_cfg.prefer_market_buy),
+                    auto_sell_resource=bool(r_cfg.auto_sell_resource),
+                    sell_threshold_pct=parse_sell_threshold_pct(r_cfg.sell_threshold_pct),
                 )
 
                 for cid in cids:
@@ -2397,29 +2334,24 @@ class AccountSession:
     # -------------------------------------------------------------------------
     # CHIẾN TRƯỜNG & MƯU LƯỢC
     # -------------------------------------------------------------------------
-    def _build_combat_config(self, action_combo_idx: Optional[int] = None) -> CombatConfig:
+    def _build_combat_config(self, attack_action_mode: Optional[str] = None) -> CombatConfig:
         cb = self.profile.combat
-        combo_opts = list(ATTACK_ACTION_COMBO_OPTIONS)
-        idx = action_combo_idx if action_combo_idx is not None else cb.action_combo_idx
-        combo_val = combo_opts[idx] if 0 <= idx < len(combo_opts) else combo_opts[0]
-        action_mode, fixed_id = parse_attack_action_combo(combo_val)
-
-        stratagem_ids = [0, 93, 95, 94]  # khớp Desktop (ADR-0042)
-        s_idx = int(cb.stratagem_combo_idx or 0)
-        s_id = stratagem_ids[s_idx] if 0 <= s_idx < len(stratagem_ids) else 0
+        mode_code = attack_action_mode if attack_action_mode is not None else cb.attack_action_mode
+        action_mode, fixed_id = resolve_combat_action_mode(mode_code)
+        s_id = int(cb.stratagem_id) if int(cb.stratagem_id) in STRATAGEMS else 0
 
         return CombatConfig(
             auto_counter_formation=cb.auto_counter_formation,
-            formation_window_seconds=_safe_int(cb.formation_window_seconds, 15),
+            formation_window_seconds=int(cb.formation_window_seconds),
             attack_action_mode=action_mode,
             fixed_action_id=fixed_id,
             skip_confused_enemy=cb.skip_confused_enemy,
             leave_boss_last=cb.leave_boss_last,
             auto_cleanse_confusion=cb.auto_cleanse_confusion,
-            emergency_retreat_threshold=_safe_int(cb.emergency_retreat_threshold, 0),
+            emergency_retreat_threshold=int(cb.emergency_retreat_threshold),
             offensive_stratagem_id=s_id,
             auto_capture_boss=cb.auto_capture_boss,
-            capture_boss_max_morale=_safe_int(cb.capture_boss_max_morale, 60),
+            capture_boss_max_morale=int(cb.capture_boss_max_morale),
             notification_config=self._notification_config(),
             server_id=self.server_id,
             on_web_event=lambda ev: self._emit("notification", ev),
@@ -2532,9 +2464,7 @@ class AccountSession:
             raise ValueError("Vui lòng chọn căn cứ Thảo Phạt.")
         if not tp.generals:
             raise ValueError("Vui lòng chọn ít nhất 1 võ tướng xuất kích Thảo Phạt.")
-        mission_keys = list(THAOPHAT_MISSIONS.keys())
-        m_idx = max(0, min(len(mission_keys) - 1, int(tp.mission_idx or 0)))
-        task_id = mission_keys[m_idx]
+        task_id = int(tp.mission_id) if int(tp.mission_id) in THAOPHAT_MISSIONS else 0
         target_army = TargetArmy(
             infantry=max(0, _safe_int(tp.target_infantry, 5000)),
             cavalry=max(0, _safe_int(tp.target_cavalry, 0)),
@@ -2787,7 +2717,7 @@ class AccountSession:
         gm = self.profile.goi_man
         if not gm.caller_enabled:
             return None
-        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or VONG_LINH]
+        target_types = list(gm.target_types) if gm.target_types else [VONG_LINH]
         if any(int(t) == VONG_LINH for t in target_types):
             raise ValueError(
                 "Chế độ Tài Khoản Gọi Hộ chỉ hỗ trợ Man Thường (Cấp 1–10), không hỗ trợ Vong Linh (301)."
@@ -2853,7 +2783,7 @@ class AccountSession:
         if not gm.generals:
             raise ValueError("Vui lòng chọn ít nhất 1 võ tướng xuất kích Gọi Man.")
         city = self.roster.base_by_id(cid)
-        target_types = list(gm.target_types) if gm.target_types else [gm.target_type or 301]
+        target_types = list(gm.target_types) if gm.target_types else [301]
         first_t = target_types[0]
         mode = "vong_linh" if first_t == 301 else "man"
         caller_provider = self._build_goiman_caller_provider()
@@ -2887,10 +2817,10 @@ class AccountSession:
             target_type=first_t,
             target_types=target_types,
             city_id=cid,
-            auto_recover=gm.auto_recover,
+            auto_recover=gm.auto_recruit,
             refill_amount=500,
             sleep_fn=time.sleep,
-            combat_config=self._build_combat_config(gm.action_combo_idx),
+            combat_config=self._build_combat_config(gm.attack_action_mode),
             on_battle_found=lambda bid: setattr(self, "_battle_id", bid),
             on_battle_state=self._on_battle_state,
             target_army=target_army,
@@ -3077,10 +3007,10 @@ class AccountSession:
             if not cfg or not cfg.generals:
                 continue
             mode = int(cfg.mode or 1)
-            camp_id = _safe_int(cfg.camp_id, b.id if (mode == 1 and b.is_camp) else 0) if mode == 1 else None
-            if mode == 1 and camp_id == 0:
+            camp_id = cfg.camp_id if mode == 1 else None
+            if mode == 1 and not camp_id:
                 camp_id = b.id if b.is_camp else None
-            parent_id = _safe_int(cfg.parent_city_id, b.id) or b.id
+            parent_id = cfg.parent_city_id or b.id
             scanner = Scanner(
                 self.gateway, self.shared_target_locks, delay=0.0, sleep=lambda _s: None,
                 map_cache_ttl=4.0, capitals_cache_ttl=300.0,
@@ -3090,20 +3020,19 @@ class AccountSession:
                 notify=lambda m, bname=b.name: self.append_log("binhman", f"[{bname}] {m}"),
             )
             target_army = TargetArmy(
-                infantry=max(0, _safe_int(cfg.target_infantry, 0)),
-                cavalry=max(0, _safe_int(cfg.target_cavalry, 0)),
-                archers=max(0, _safe_int(cfg.target_archers, 0)),
+                infantry=max(0, int(cfg.target_infantry)),
+                cavalry=max(0, int(cfg.target_cavalry)),
+                archers=max(0, int(cfg.target_archers)),
             )
             b_types = cfg.target_types or [7, 8, 9, 10]
-            legacy_th = max(0, _safe_int(cfg.threshold, 30))
-            stamina_th = max(0, _safe_int(getattr(cfg, "stamina_threshold", cfg.threshold), legacy_th))
-            army_th = max(0, _safe_int(getattr(cfg, "army_threshold", cfg.threshold), legacy_th))
+            stamina_th = max(0, int(cfg.stamina_threshold))
+            army_th = max(0, int(cfg.army_threshold))
             tasks.append(
                 BinhMan(
                     ctx=ctx,
                     generals=list(cfg.generals),
                     origin=(b.pos_x, b.pos_y),
-                    radius=max(1, _safe_int(cfg.radius, 10)),
+                    radius=max(1, int(cfg.radius)),
                     man_types=b_types,
                     camp_id=camp_id,
                     parent_city_id=parent_id,
@@ -3113,7 +3042,7 @@ class AccountSession:
                     army_threshold=army_th,
                     mode=mode,
                     sleep_fn=time.sleep,
-                    combat_config=self._build_combat_config(cfg.action_combo_idx),
+                    combat_config=self._build_combat_config(cfg.attack_action_mode),
                     on_battle_found=lambda bid: setattr(self, "_battle_id", bid),
                     on_battle_state=self._on_battle_state,
                     target_army=target_army,
@@ -3464,8 +3393,8 @@ class AccountSession:
         cfg = self.profile.crafting.cities.get(str(city_id))
         if not cfg:
             raise ValueError("Chưa cấu hình chế tạo cho thành này.")
-        wids = cfg.weapon_ids or [cfg.weapon_id]
-        amount = max(1, _safe_int(cfg.amount, 1000))
+        wids = list(cfg.weapon_ids)
+        amount = max(1, int(cfg.amount))
 
         def _worker():
             crafter = WeaponCrafter(self.gateway)
@@ -3517,8 +3446,8 @@ class AccountSession:
                         continue
                     interval_sec = max(10.0, _safe_float(cfg.interval, 5.0) * 60.0)
                     if now - self._craft_last_run.get(cid, 0.0) >= interval_sec:
-                        wids = cfg.weapon_ids or [cfg.weapon_id]
-                        amount = max(1, _safe_int(cfg.amount, 1000))
+                        wids = list(cfg.weapon_ids)
+                        amount = max(1, int(cfg.amount))
                         succ_cnt = 0
                         last_ret = 0
                         for idx, wid in enumerate(wids):
@@ -4563,7 +4492,7 @@ class AccountSession:
             "civil_leveling": self.start_civil_leveling,
         }
         for name in task_names:
-            norm_name = "goiman" if name == "goidan" else name
+            norm_name = str(name or "").strip()
             if norm_name in seen:
                 continue
             fn = actions.get(norm_name)
@@ -4665,75 +4594,21 @@ class WorkspaceManager:
                 pass
 
     def _load_accounts(self) -> None:
-        sf = settings_path(self.data_dir)
-        if not sf.exists():
-            return
-        try:
-            data = json.loads(sf.read_text(encoding="utf-8"))
-        except Exception:
-            return
-
-        raw_accounts = data.get("accounts")
-        if isinstance(raw_accounts, dict) and raw_accounts:
-            for k, v in raw_accounts.items():
-                if isinstance(v, dict):
-                    self.accounts[k] = {
-                        "server": v.get("server", ""),
-                        "username": v.get("username", ""),
-                        "proxy_url": v.get("proxy_url", ""),
-                        "proxy": v.get("proxy", "") or v.get("proxy_raw", ""),
-                        "proxy_user": v.get("proxy_user", ""),
-                        "proxy_pass": v.get("proxy_pass", ""),
-                        "auto_resume": bool(v.get("auto_resume", True)),
-                        "auto_start_tasks": _normalize_auto_start_tasks(v.get("auto_start_tasks")),
-                    }
-        elif data.get("username"):
-            srv = data.get("server", "")
-            usr = data.get("username", "")
-            k = f"{usr} @ S{srv}"
-            self.accounts[k] = {
-                "server": srv,
-                "username": usr,
-                "proxy_url": data.get("proxy_url", ""),
-                "proxy": data.get("proxy", ""),
-                "proxy_user": data.get("proxy_user", ""),
-                "proxy_pass": data.get("proxy_pass", ""),
-                "auto_resume": True,
-                "auto_start_tasks": [],
-            }
-        self.last_account = str(data.get("last_account", "") or "")
+        registry = AccountRegistryStore.load(data_dir=self.data_dir)
+        for key, entry in registry.accounts.items():
+            self.accounts[key] = entry.to_dict()
+        self.last_account = registry.last_account
 
     def persist_settings(self) -> None:
-        clean_accounts = {}
         with self._lock:
+            entries: dict[str, AccountEntry] = {}
             for k, v in self.accounts.items():
-                u = v.get("username", "")
-                s = v.get("server", "")
-                if not u or not s:
-                    continue
-                clean_accounts[k] = {
-                    "server": s,
-                    "username": u,
-                    "proxy_url": v.get("proxy_url", ""),
-                    "proxy": v.get("proxy", ""),
-                    "proxy_user": v.get("proxy_user", ""),
-                    "proxy_pass": v.get("proxy_pass", ""),
-                    "auto_resume": bool(v.get("auto_resume", True)),
-                    "auto_start_tasks": _normalize_auto_start_tasks(v.get("auto_start_tasks")),
-                }
-            last_acc = self.last_account if self.last_account in clean_accounts else next(iter(clean_accounts.keys()), "")
-            first_acc = next(iter(clean_accounts.values()), {})
-            data = {
-                "server": first_acc.get("server", ""),
-                "username": first_acc.get("username", ""),
-                "proxy_url": first_acc.get("proxy_url", ""),
-                "proxy": first_acc.get("proxy", ""),
-                "proxy_user": first_acc.get("proxy_user", ""),
-                "proxy_pass": first_acc.get("proxy_pass", ""),
-                "last_account": last_acc,
-                "accounts": clean_accounts,
-            }
-        atomic_write_text(settings_path(self.data_dir), json.dumps(data, ensure_ascii=False, indent=2))
+                entry = AccountEntry.from_dict(v)
+                if entry is not None:
+                    entries[k] = entry
+            last_acc = self.last_account if self.last_account in entries else next(iter(entries.keys()), "")
+            registry = AccountRegistry(last_account=last_acc, accounts=entries)
+        AccountRegistryStore.save(registry, data_dir=self.data_dir)
 
     def list_accounts(self) -> list[dict]:
         with self._lock:

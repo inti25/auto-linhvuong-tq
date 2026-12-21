@@ -17,7 +17,7 @@ from linhvuong.notifications import (
     clear_general_visit_alerts,
     sync_general_visit_alerts,
 )
-from linhvuong.profile import LogisticsProfile, NotificationProfile, Profile
+from linhvuong.profile import LogisticsProfile, Profile
 from linhvuong.roster import City, Roster
 import linhvuong.runtime as runtime_mod
 from linhvuong.runtime import WorkspaceManager

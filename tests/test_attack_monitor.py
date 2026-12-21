@@ -12,7 +12,7 @@ from linhvuong.attack_monitor import (
     parse_base_incoming,
 )
 from linhvuong.notifications import NotificationConfig, dispatch_attack_alert
-from linhvuong.profile import NotificationProfile, Profile
+from linhvuong.profile import Profile
 from linhvuong.roster import City, Roster
 import linhvuong.runtime as runtime_mod
 from linhvuong.runtime import WorkspaceManager
@@ -214,7 +214,7 @@ def test_notification_config_attack_fields_backward_compat():
         "telegram_bot_token": "tok",
         "telegram_chat_id": "cid",
     }
-    np = NotificationProfile.from_dict(old_data)
+    np = NotificationConfig.from_dict(old_data)
     assert np.attack_alert_enabled is True
     assert np.attack_alert_pvp_only is False
     assert np.attack_check_interval_minutes == 5

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import messagebox as _default_messagebox, ttk
 from typing import Optional
 
-from ..battle import ATTACK_ACTION_COMBO_OPTIONS, parse_attack_action_combo
+from ..battle import ATTACK_ACTION_COMBO_OPTIONS, attack_action_label_from_mode, parse_attack_action_combo
 from ..generals import auto_swap_low_stamina_tacticians, parse_stamina_threshold
 from ..profile import BaseBinhManConfig
 from ..roster import fetch_roster as _default_fetch_roster
@@ -30,6 +30,7 @@ from .shared import (
     apply_action_mode_widgets,
     format_army_cells,
     resolve_dashboard_symbol,
+    safe_int_var,
     sync_action_mode_from_combo,
 )
 
@@ -40,61 +41,12 @@ class BinhManMixin:
     def _collect_binh_man_profile_dict(self) -> dict:
         if hasattr(self, "_save_bm_current_base_config"):
             self._save_bm_current_base_config()
-        bm_gens = []
-        if hasattr(self, "bm_gen_tree") and self.bm_gen_tree.get_children():
-            bm_gens = [
-                int(iid)
-                for iid in self.bm_gen_tree.get_children()
-                if self.bm_gen_tree.item(iid, "values")[0] == "☑"
-            ]
-        elif getattr(self, "_pending_bm_generals", None):
-            bm_gens = sorted(self._pending_bm_generals)
-
+        try:
+            interval_val = int(float(str(self.bm_interval_var.get() or "15").strip())) if hasattr(self, "bm_interval_var") else 15
+        except ValueError:
+            interval_val = 15
         return {
-            "mode": self.bm_mode_var.get() if hasattr(self, "bm_mode_var") else 1,
-            "radius": self.bm_radius_var.get() if hasattr(self, "bm_radius_var") else "5",
-            "min_army": self.bm_min_army_var.get() if hasattr(self, "bm_min_army_var") else "3000",
-            "min_hp": self.bm_min_hp_var.get() if hasattr(self, "bm_min_hp_var") else "50",
-            "auto_comfort": bool(self.bm_comfort_var.get()) if hasattr(self, "bm_comfort_var") else True,
-            "interval": self.bm_interval_var.get() if hasattr(self, "bm_interval_var") else "15",
-            "camp_id": self.bm_camp_id_var.get() if hasattr(self, "bm_camp_id_var") else "",
-            "threshold": (
-                self.bm_army_threshold_var.get()
-                if hasattr(self, "bm_army_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            ),
-            "stamina_threshold": (
-                self.bm_stamina_threshold_var.get()
-                if hasattr(self, "bm_stamina_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            ),
-            "army_threshold": (
-                self.bm_army_threshold_var.get()
-                if hasattr(self, "bm_army_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            ),
-            "mantypes": (
-                self.bm_mantypes_dropdown.get_selected_str()
-                if hasattr(self, "bm_mantypes_dropdown")
-                else (self.bm_mantypes_var.get() if hasattr(self, "bm_mantypes_var") else "7,8,9,10")
-            ),
-            "target_types": (
-                self.bm_mantypes_dropdown.get_selected()
-                if hasattr(self, "bm_mantypes_dropdown")
-                else [7, 8, 9, 10]
-            ),
-            "generals": bm_gens,
-            "target_infantry": self.bm_target_inf_var.get() if hasattr(self, "bm_target_inf_var") else "0",
-            "target_cavalry": self.bm_target_cav_var.get() if hasattr(self, "bm_target_cav_var") else "0",
-            "target_archers": self.bm_target_arc_var.get() if hasattr(self, "bm_target_arc_var") else "0",
-            "auto_recruit": bool(self.bm_auto_recruit_var.get()) if hasattr(self, "bm_auto_recruit_var") else True,
-            "even_troops": bool(self.bm_even_troops_var.get()) if hasattr(self, "bm_even_troops_var") else False,
-            "auto_morale": bool(self.bm_auto_morale_var.get()) if hasattr(self, "bm_auto_morale_var") else True,
-            "min_morale": self.bm_min_morale_var.get() if hasattr(self, "bm_min_morale_var") else "95",
-            "auto_swap_tactician": bool(self.bm_auto_swap_tactician_var.get()) if hasattr(self, "bm_auto_swap_tactician_var") else False,
-            "min_tactician_stamina": self.bm_min_tactician_stamina_var.get() if hasattr(self, "bm_min_tactician_stamina_var") else "30",
-            "attack_action_mode": self.bm_action_mode_var.get() if hasattr(self, "bm_action_mode_var") else "adaptive",
-            "action_combo_idx": self.bm_action_mode_combo.current() if hasattr(self, "bm_action_mode_combo") else 0,
+            "interval": interval_val,
             "current_base_id": self._current_bm_base_id,
             "bases": (
                 {str(bid): cfg.to_dict() for bid, cfg in self.bm_base_configs.items()}
@@ -104,75 +56,18 @@ class BinhManMixin:
         }
 
     def _apply_binh_man_profile_dict(self, bm_data: dict) -> None:
-        if hasattr(self, "bm_mode_var") and "mode" in bm_data:
-            try:
-                self.bm_mode_var.set(int(bm_data["mode"]))
-                if hasattr(self, "_update_bm_mode_ui_states"):
-                    self._update_bm_mode_ui_states(int(bm_data["mode"]))
-            except Exception:
-                pass
-        if hasattr(self, "bm_radius_var") and "radius" in bm_data:
-            self.bm_radius_var.set(str(bm_data["radius"]))
-        if hasattr(self, "bm_min_army_var") and "min_army" in bm_data:
-            self.bm_min_army_var.set(str(bm_data["min_army"]))
-        if hasattr(self, "bm_min_hp_var") and "min_hp" in bm_data:
-            self.bm_min_hp_var.set(str(bm_data["min_hp"]))
-        if hasattr(self, "bm_comfort_var") and "auto_comfort" in bm_data:
-            self.bm_comfort_var.set(bool(bm_data["auto_comfort"]))
         if hasattr(self, "bm_interval_var") and "interval" in bm_data:
             self.bm_interval_var.set(str(bm_data["interval"]))
-        if hasattr(self, "bm_camp_id_var") and "camp_id" in bm_data:
-            self.bm_camp_id_var.set(str(bm_data["camp_id"]))
-        if hasattr(self, "bm_mantypes_dropdown"):
-            if "target_types" in bm_data and bm_data["target_types"]:
-                self.bm_mantypes_dropdown.set_selected(bm_data["target_types"])
-            elif "mantypes" in bm_data:
-                self.bm_mantypes_dropdown.set_selected_str(str(bm_data["mantypes"]))
-        if hasattr(self, "bm_mantypes_var") and "mantypes" in bm_data:
-            self.bm_mantypes_var.set(str(bm_data["mantypes"]))
-        if "stamina_threshold" in bm_data or "threshold" in bm_data:
-            stam_val = str(bm_data.get("stamina_threshold", bm_data.get("threshold", "30")))
-            if hasattr(self, "bm_stamina_threshold_var"):
-                self.bm_stamina_threshold_var.set(stam_val)
-        if "army_threshold" in bm_data or "threshold" in bm_data:
-            army_val = str(bm_data.get("army_threshold", bm_data.get("threshold", "30")))
-            if hasattr(self, "bm_army_threshold_var"):
-                self.bm_army_threshold_var.set(army_val)
-            elif hasattr(self, "bm_threshold_var"):
-                self.bm_threshold_var.set(army_val)
-        if hasattr(self, "bm_target_inf_var") and "target_infantry" in bm_data:
-            self.bm_target_inf_var.set(str(bm_data["target_infantry"]))
-        if hasattr(self, "bm_target_cav_var") and "target_cavalry" in bm_data:
-            self.bm_target_cav_var.set(str(bm_data["target_cavalry"]))
-        if hasattr(self, "bm_target_arc_var") and "target_archers" in bm_data:
-            self.bm_target_arc_var.set(str(bm_data["target_archers"]))
-        if hasattr(self, "bm_auto_recruit_var") and "auto_recruit" in bm_data:
-            self.bm_auto_recruit_var.set(bool(bm_data["auto_recruit"]))
-        if hasattr(self, "bm_even_troops_var") and "even_troops" in bm_data:
-            self.bm_even_troops_var.set(bool(bm_data["even_troops"]))
-        if hasattr(self, "bm_auto_morale_var") and "auto_morale" in bm_data:
-            self.bm_auto_morale_var.set(bool(bm_data["auto_morale"]))
-        if hasattr(self, "bm_min_morale_var") and "min_morale" in bm_data:
-            self.bm_min_morale_var.set(str(bm_data["min_morale"]))
-        if hasattr(self, "bm_auto_swap_tactician_var") and "auto_swap_tactician" in bm_data:
-            self.bm_auto_swap_tactician_var.set(bool(bm_data["auto_swap_tactician"]))
-        if hasattr(self, "bm_min_tactician_stamina_var") and "min_tactician_stamina" in bm_data:
-            self.bm_min_tactician_stamina_var.set(str(bm_data["min_tactician_stamina"]))
-        apply_action_mode_widgets(
-            getattr(self, "bm_action_mode_var", None),
-            getattr(self, "bm_action_mode_combo", None),
-            bm_data.get("attack_action_mode") if "attack_action_mode" in bm_data else None,
-            bm_data.get("action_combo_idx") if "action_combo_idx" in bm_data else None,
-        )
         if "current_base_id" in bm_data and bm_data["current_base_id"] is not None:
             try:
                 self._current_bm_base_id = int(bm_data["current_base_id"])
             except (ValueError, TypeError):
                 pass
-        if "bases" in bm_data and isinstance(bm_data["bases"], dict) and bm_data["bases"]:
+        raw_bases = bm_data.get("bases")
+        if isinstance(raw_bases, dict):
             self.bm_base_configs.clear()
             self._pending_bm_generals = None
-            for bid_str, bcfg_raw in bm_data["bases"].items():
+            for bid_str, bcfg_raw in raw_bases.items():
                 if isinstance(bcfg_raw, dict):
                     try:
                         bid = int(bid_str)
@@ -181,69 +76,6 @@ class BinhManMixin:
                         pass
             if hasattr(self, "bm_bases_tree") and self.roster:
                 self._refresh_bm_bases_tree()
-        else:
-            # Tương thích ngược tuyệt đối (ADR-0029 Section 1):
-            # Tệp hồ sơ cũ chưa có trường 'bases', tự động ánh xạ các giá trị phẳng vào căn cứ đang hoạt động hoặc căn cứ đầu tiên
-            bm_gens = [int(x) for x in bm_data.get("generals", []) if str(x).isdigit()] if "generals" in bm_data else []
-            m_types_str = str(bm_data.get("mantypes", "7,8,9,10"))
-            legacy_th = str(bm_data.get("threshold", "30"))
-            stam_th = str(bm_data.get("stamina_threshold", legacy_th))
-            army_th = str(bm_data.get("army_threshold", legacy_th))
-            legacy_cfg = BaseBinhManConfig(
-                name="",
-                enabled=True,
-                mode=int(bm_data.get("mode", 1)),
-                radius=str(bm_data.get("radius", "5")),
-                threshold=legacy_th if "threshold" in bm_data else army_th,
-                stamina_threshold=stam_th,
-                army_threshold=army_th,
-                camp_id=str(bm_data.get("camp_id", "")),
-                parent_city_id=str(bm_data.get("parent_city_id", "")),
-                mantypes=m_types_str,
-                target_types=[int(x.strip()) for x in m_types_str.split(",") if x.strip().isdigit()],
-                generals=bm_gens,
-                target_infantry=str(bm_data.get("target_infantry", "0")),
-                target_cavalry=str(bm_data.get("target_cavalry", "0")),
-                target_archers=str(bm_data.get("target_archers", "0")),
-                auto_recruit=bool(bm_data.get("auto_recruit", True)),
-                even_troops=bool(bm_data.get("even_troops", False)),
-                auto_morale=bool(bm_data.get("auto_morale", True)),
-                min_morale=str(bm_data.get("min_morale", "95")),
-                auto_swap_tactician=bool(bm_data.get("auto_swap_tactician", False)),
-                min_tactician_stamina=str(bm_data.get("min_tactician_stamina", "30")),
-                attack_action_mode=str(bm_data.get("attack_action_mode", "adaptive")),
-                action_combo_idx=int(bm_data.get("action_combo_idx", 0)),
-            )
-            self._pending_bm_legacy_config = legacy_cfg
-            target_bid = None
-            if legacy_cfg.mode == 1 and legacy_cfg.camp_id and str(legacy_cfg.camp_id).lstrip("-").isdigit():
-                target_bid = int(legacy_cfg.camp_id)
-            elif self._current_bm_base_id:
-                curr_b = next((b for b in self.roster.bases if b.id == self._current_bm_base_id), None) if self.roster else None
-                if curr_b and (legacy_cfg.mode == 1 or not curr_b.is_camp):
-                    target_bid = self._current_bm_base_id
-            if target_bid is None and self.roster:
-                if legacy_cfg.mode == 2 and self.roster.cities:
-                    target_bid = self.roster.cities[0].id
-                elif legacy_cfg.mode == 1 and self.roster.camps:
-                    target_bid = self.roster.camps[0].id
-                elif self.roster.bases:
-                    target_bid = self.roster.bases[0].id
-
-            if target_bid is not None:
-                self.bm_base_configs[target_bid] = legacy_cfg
-                self._current_bm_base_id = target_bid
-                if hasattr(self, "bm_bases_tree") and self.roster:
-                    self._refresh_bm_bases_tree()
-        if "generals" in bm_data and isinstance(bm_data["generals"], list):
-            bm_gens = [int(x) for x in bm_data["generals"] if str(x).isdigit()]
-            self._pending_bm_generals = set(bm_gens)
-            if hasattr(self, "bm_gen_tree") and self.bm_gen_tree.get_children():
-                for iid in self.bm_gen_tree.get_children():
-                    vals = list(self.bm_gen_tree.item(iid, "values"))
-                    vals[0] = "☑" if int(iid) in self._pending_bm_generals else "☐"
-                    self.bm_gen_tree.item(iid, values=vals)
-                self._update_bm_gen_count_label()
 
     def _build_binhman_tab(self, parent):
         container = tk.Frame(parent, bg=BG)
@@ -372,8 +204,6 @@ class BinhManMixin:
         tk.Label(bm_th_f, text="Ngưỡng quân an toàn (%):", bg=BG, fg=FG).pack(side="left", padx=(0, 3))
         self.bm_army_threshold_var = tk.StringVar(value="30")
         ttk.Entry(bm_th_f, textvariable=self.bm_army_threshold_var, width=5).pack(side="left")
-        # Alias tương thích ngược cho code/test cũ đọc bm_threshold_var
-        self.bm_threshold_var = self.bm_army_threshold_var
 
         tk.Label(f_bm, text="Bán kính quét:", bg=BG, fg=FG).grid(row=3, column=0, sticky="w", padx=4, pady=4)
         self.bm_radius_var = tk.StringVar(value="10")
@@ -635,55 +465,30 @@ class BinhManMixin:
     def _get_or_create_bm_base_config(self, base) -> BaseBinhManConfig:
         cfg = self.bm_base_configs.get(base.id)
         if cfg is None:
-            if getattr(self, "_pending_bm_legacy_config", None):
-                cfg = self._pending_bm_legacy_config
-                self._pending_bm_legacy_config = None
-                self.bm_base_configs[base.id] = cfg
-                return cfg
-
             def_mode = 1 if base.is_camp else 2
-            def_camp_id = str(base.id) if base.is_camp else ""
+            def_camp_id = base.id if base.is_camp else None
             vos = [g.id for g in self.roster.generals_of(base.id) if g.role == "vo"] if self.roster else []
-            t_rad = self.bm_radius_var.get() if hasattr(self, "bm_radius_var") else "10"
-            t_stam_thresh = (
-                self.bm_stamina_threshold_var.get()
-                if hasattr(self, "bm_stamina_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            )
-            t_army_thresh = (
-                self.bm_army_threshold_var.get()
-                if hasattr(self, "bm_army_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            )
-            t_min_mor = self.bm_min_morale_var.get() if hasattr(self, "bm_min_morale_var") else "95"
-            t_auto_rec = bool(self.bm_auto_recruit_var.get()) if hasattr(self, "bm_auto_recruit_var") else True
-            t_auto_mor = bool(self.bm_auto_morale_var.get()) if hasattr(self, "bm_auto_morale_var") else True
-            t_auto_swap_tac = bool(self.bm_auto_swap_tactician_var.get()) if hasattr(self, "bm_auto_swap_tactician_var") else False
-            t_min_tac_stam = self.bm_min_tactician_stamina_var.get() if hasattr(self, "bm_min_tactician_stamina_var") else "30"
 
-            # ADR-0029 Section 5: Bộ quy tắc an toàn mặc định cho căn cứ mới
-            # - enabled = False (chưa chọn chạy)
-            # - generals = tất cả võ tướng có trong căn cứ
-            # - Định mức lính: 0 / 0 / 0
+            def _int_var(attr, default):
+                return safe_int_var(getattr(self, attr, None), default)
+
             cfg = BaseBinhManConfig(
                 enabled=False,
                 mode=def_mode,
-                radius=str(t_rad),
-                threshold=str(t_army_thresh),
-                stamina_threshold=str(t_stam_thresh),
-                army_threshold=str(t_army_thresh),
+                radius=_int_var("bm_radius_var", 10),
+                stamina_threshold=_int_var("bm_stamina_threshold_var", 30),
+                army_threshold=_int_var("bm_army_threshold_var", 30),
                 camp_id=def_camp_id,
                 generals=vos,
-                target_infantry="0",
-                target_cavalry="0",
-                target_archers="0",
-                auto_recruit=t_auto_rec,
-                auto_morale=t_auto_mor,
-                min_morale=str(t_min_mor),
-                auto_swap_tactician=t_auto_swap_tac,
-                min_tactician_stamina=str(t_min_tac_stam),
+                target_infantry=0,
+                target_cavalry=0,
+                target_archers=0,
+                auto_recruit=bool(self.bm_auto_recruit_var.get()) if hasattr(self, "bm_auto_recruit_var") else True,
+                auto_morale=bool(self.bm_auto_morale_var.get()) if hasattr(self, "bm_auto_morale_var") else True,
+                min_morale=_int_var("bm_min_morale_var", 95),
+                auto_swap_tactician=bool(self.bm_auto_swap_tactician_var.get()) if hasattr(self, "bm_auto_swap_tactician_var") else False,
+                min_tactician_stamina=_int_var("bm_min_tactician_stamina_var", 30),
                 attack_action_mode="adaptive",
-                action_combo_idx=0,
             )
             self.bm_base_configs[base.id] = cfg
         return cfg
@@ -691,19 +496,6 @@ class BinhManMixin:
     def _refresh_bm_bases_tree(self):
         if not hasattr(self, "bm_bases_tree") or not self.roster:
             return
-        if getattr(self, "_pending_bm_legacy_config", None) and self.roster.bases:
-            if not any(b.id in self.bm_base_configs for b in self.roster.bases):
-                if self._pending_bm_legacy_config.mode == 2 and self.roster.cities:
-                    target_bid = self.roster.cities[0].id
-                elif self._pending_bm_legacy_config.mode == 1 and self.roster.camps:
-                    target_bid = self.roster.camps[0].id
-                else:
-                    target_bid = self.roster.bases[0].id
-                self.bm_base_configs[target_bid] = self._pending_bm_legacy_config
-                if not self._pending_bm_legacy_config.generals:
-                    self._pending_bm_legacy_config.generals = [g.id for g in self.roster.generals_of(target_bid) if g.role == "vo"]
-            self._pending_bm_legacy_config = None
-
         self.bm_bases_tree.delete(*self.bm_bases_tree.get_children())
         for base in self.roster.bases:
             cfg = self._get_or_create_bm_base_config(base)
@@ -808,39 +600,28 @@ class BinhManMixin:
         if hasattr(self, "bm_mode_var"):
             cfg.mode = self.bm_mode_var.get()
         if hasattr(self, "bm_radius_var"):
-            cfg.radius = str(self.bm_radius_var.get() or "10")
+            cfg.radius = safe_int_var(getattr(self, "bm_radius_var", None), 10)
         if hasattr(self, "bm_stamina_threshold_var"):
-            raw_stam = str(self.bm_stamina_threshold_var.get()).strip()
-            cfg.stamina_threshold = raw_stam if raw_stam != "" else "30"
-        elif hasattr(self, "bm_threshold_var"):
-            cfg.stamina_threshold = str(self.bm_threshold_var.get() or "30")
+            cfg.stamina_threshold = safe_int_var(getattr(self, "bm_stamina_threshold_var", None), 30)
         if hasattr(self, "bm_army_threshold_var"):
-            raw_army = str(self.bm_army_threshold_var.get()).strip()
-            cfg.army_threshold = raw_army if raw_army != "" else "30"
-            cfg.threshold = cfg.army_threshold
-        elif hasattr(self, "bm_threshold_var"):
-            cfg.army_threshold = str(self.bm_threshold_var.get() or "30")
-            cfg.threshold = cfg.army_threshold
+            cfg.army_threshold = safe_int_var(getattr(self, "bm_army_threshold_var", None), 30)
         if hasattr(self, "bm_camp_id_var") and cfg.mode == 1:
-            cfg.camp_id = self.bm_camp_id_var.get().strip()
+            raw_camp = self.bm_camp_id_var.get().strip()
+            cfg.camp_id = int(raw_camp) if raw_camp.lstrip("-").isdigit() else None
         if hasattr(self, "bm_parent_city_combo") and self.roster and self.roster.cities:
             pidx = self.bm_parent_city_combo.current()
             if 0 <= pidx < len(self.roster.cities):
-                cfg.parent_city_id = str(self.roster.cities[pidx].id)
+                cfg.parent_city_id = int(self.roster.cities[pidx].id)
         if hasattr(self, "bm_mantypes_dropdown"):
-            cfg.target_types = self.bm_mantypes_dropdown.get_selected()
-            cfg.mantypes = self.bm_mantypes_dropdown.get_selected_str()
-        elif hasattr(self, "bm_mantypes_var"):
-            cfg.mantypes = self.bm_mantypes_var.get()
-            cfg.target_types = [int(x.strip()) for x in cfg.mantypes.split(",") if x.strip().isdigit()]
+            cfg.target_types = self.bm_mantypes_dropdown.get_selected() or [7, 8, 9, 10]
         if hasattr(self, "bm_gen_tree"):
             cfg.generals = [int(iid) for iid in self.bm_gen_tree.get_children() if self.bm_gen_tree.item(iid, "values")[0] == "☑"]
         if hasattr(self, "bm_target_inf_var"):
-            cfg.target_infantry = str(self.bm_target_inf_var.get() or "0")
+            cfg.target_infantry = safe_int_var(getattr(self, "bm_target_inf_var", None), 0)
         if hasattr(self, "bm_target_cav_var"):
-            cfg.target_cavalry = str(self.bm_target_cav_var.get() or "0")
+            cfg.target_cavalry = safe_int_var(getattr(self, "bm_target_cav_var", None), 0)
         if hasattr(self, "bm_target_arc_var"):
-            cfg.target_archers = str(self.bm_target_arc_var.get() or "0")
+            cfg.target_archers = safe_int_var(getattr(self, "bm_target_arc_var", None), 0)
         if hasattr(self, "bm_auto_recruit_var"):
             cfg.auto_recruit = bool(self.bm_auto_recruit_var.get())
         if hasattr(self, "bm_even_troops_var"):
@@ -848,18 +629,13 @@ class BinhManMixin:
         if hasattr(self, "bm_auto_morale_var"):
             cfg.auto_morale = bool(self.bm_auto_morale_var.get())
         if hasattr(self, "bm_min_morale_var"):
-            cfg.min_morale = str(self.bm_min_morale_var.get() or "95")
+            cfg.min_morale = safe_int_var(getattr(self, "bm_min_morale_var", None), 95)
         if hasattr(self, "bm_auto_swap_tactician_var"):
             cfg.auto_swap_tactician = bool(self.bm_auto_swap_tactician_var.get())
         if hasattr(self, "bm_min_tactician_stamina_var"):
-            cfg.min_tactician_stamina = str(self.bm_min_tactician_stamina_var.get() or "30")
-        if hasattr(self, "bm_action_mode_combo"):
-            idx = self.bm_action_mode_combo.current()
-            cfg.action_combo_idx = idx if idx >= 0 else 0
-            if hasattr(self, "bm_action_mode_var"):
-                cfg.attack_action_mode = sync_action_mode_from_combo(self.bm_action_mode_var, self.bm_action_mode_combo)
-            else:
-                cfg.attack_action_mode = parse_attack_action_combo(self.bm_action_mode_combo.get())[0]
+            cfg.min_tactician_stamina = safe_int_var(getattr(self, "bm_min_tactician_stamina_var", None), 30)
+        if hasattr(self, "bm_action_mode_combo") and hasattr(self, "bm_action_mode_var"):
+            cfg.attack_action_mode = sync_action_mode_from_combo(self.bm_action_mode_var, self.bm_action_mode_combo)
         self._update_bm_bases_tree_gen_count()
 
     def _load_bm_base_config(self, base_id: int):
@@ -881,26 +657,23 @@ class BinhManMixin:
             if hasattr(self, "bm_radius_var"):
                 self.bm_radius_var.set(str(cfg.radius))
             if hasattr(self, "bm_stamina_threshold_var"):
-                self.bm_stamina_threshold_var.set(str(getattr(cfg, "stamina_threshold", cfg.threshold)))
+                self.bm_stamina_threshold_var.set(str(cfg.stamina_threshold))
             if hasattr(self, "bm_army_threshold_var"):
-                self.bm_army_threshold_var.set(str(getattr(cfg, "army_threshold", cfg.threshold)))
-            elif hasattr(self, "bm_threshold_var"):
-                self.bm_threshold_var.set(str(getattr(cfg, "army_threshold", cfg.threshold)))
+                self.bm_army_threshold_var.set(str(cfg.army_threshold))
             if hasattr(self, "bm_camp_id_var"):
                 self.bm_camp_id_var.set(str(cfg.camp_id) if cfg.camp_id is not None else "")
             if hasattr(self, "bm_parent_city_combo") and self.roster.cities:
-                if cfg.parent_city_id:
+                if cfg.parent_city_id is not None:
                     for idx, c in enumerate(self.roster.cities):
-                        if str(c.id) == str(cfg.parent_city_id):
+                        if c.id == cfg.parent_city_id:
                             self.bm_parent_city_combo.current(idx)
                             break
                 elif not self.bm_parent_city_combo.get() and len(self.roster.cities) > 0:
                     self.bm_parent_city_combo.current(0)
             if hasattr(self, "bm_mantypes_dropdown"):
-                t_types = cfg.target_types if cfg.target_types else ([int(x.strip()) for x in cfg.mantypes.split(",") if x.strip().isdigit()] if isinstance(cfg.mantypes, str) else [7, 8, 9, 10])
-                self.bm_mantypes_dropdown.set_selected(t_types)
+                self.bm_mantypes_dropdown.set_selected(cfg.target_types or [7, 8, 9, 10])
             if hasattr(self, "bm_mantypes_var"):
-                self.bm_mantypes_var.set(cfg.mantypes if isinstance(cfg.mantypes, str) else ",".join(str(x) for x in cfg.mantypes))
+                self.bm_mantypes_var.set(",".join(str(x) for x in (cfg.target_types or [7, 8, 9, 10])))
             if hasattr(self, "bm_target_inf_var"):
                 self.bm_target_inf_var.set(str(cfg.target_infantry))
             if hasattr(self, "bm_target_cav_var"):
@@ -910,20 +683,19 @@ class BinhManMixin:
             if hasattr(self, "bm_auto_recruit_var"):
                 self.bm_auto_recruit_var.set(cfg.auto_recruit)
             if hasattr(self, "bm_even_troops_var"):
-                self.bm_even_troops_var.set(bool(getattr(cfg, "even_troops", False)))
+                self.bm_even_troops_var.set(bool(cfg.even_troops))
             if hasattr(self, "bm_auto_morale_var"):
                 self.bm_auto_morale_var.set(cfg.auto_morale)
             if hasattr(self, "bm_min_morale_var"):
                 self.bm_min_morale_var.set(str(cfg.min_morale))
             if hasattr(self, "bm_auto_swap_tactician_var"):
-                self.bm_auto_swap_tactician_var.set(bool(getattr(cfg, "auto_swap_tactician", False)))
+                self.bm_auto_swap_tactician_var.set(bool(cfg.auto_swap_tactician))
             if hasattr(self, "bm_min_tactician_stamina_var"):
-                self.bm_min_tactician_stamina_var.set(str(getattr(cfg, "min_tactician_stamina", "30")))
+                self.bm_min_tactician_stamina_var.set(str(cfg.min_tactician_stamina))
             apply_action_mode_widgets(
                 getattr(self, "bm_action_mode_var", None),
                 getattr(self, "bm_action_mode_combo", None),
-                str(getattr(cfg, "attack_action_mode", "adaptive") or "adaptive"),
-                int(getattr(cfg, "action_combo_idx", 0) or 0),
+                cfg.attack_action_mode,
             )
 
             self._update_bm_mode_ui_states(cfg.mode)
@@ -987,7 +759,7 @@ class BinhManMixin:
             cfg = self.bm_base_configs.get(b.id)
             if not cfg or not cfg.generals:
                 continue
-            t_types = cfg.target_types if cfg.target_types else ([int(x.strip()) for x in cfg.mantypes.split(",") if x.strip().isdigit()] if isinstance(cfg.mantypes, str) else [7, 8, 9, 10])
+            t_types = list(cfg.target_types) if cfg.target_types else [7, 8, 9, 10]
             all_peers.append(
                 BasePeer(
                     base_id=b.id,
@@ -1011,8 +783,10 @@ class BinhManMixin:
                 continue
 
             mode = cfg.mode
-            camp_id = int(cfg.camp_id) if (mode == 1 and cfg.camp_id and str(cfg.camp_id).lstrip("-").isdigit()) else (b.id if (mode == 1 and b.is_camp) else None)
-            parent_id = int(cfg.parent_city_id) if (cfg.parent_city_id and str(cfg.parent_city_id).isdigit()) else b.id
+            camp_id = cfg.camp_id if mode == 1 else None
+            if mode == 1 and not camp_id and b.is_camp:
+                camp_id = b.id
+            parent_id = cfg.parent_city_id if cfg.parent_city_id is not None else b.id
 
             scanner = Scanner(
                 self.gateway,
@@ -1025,23 +799,19 @@ class BinhManMixin:
             ctx = TaskContext(self.gateway, scanner, self.shared_target_locks, notify=lambda m, bname=b.name: self.after(0, self._append_bm_log, f"[{bname}] {m}"))
             peers = [p for p in all_peers if p.base_id != b.id]
 
-            t_inf = int(cfg.target_infantry) if str(cfg.target_infantry).isdigit() else 0
-            t_cav = int(cfg.target_cavalry) if str(cfg.target_cavalry).isdigit() else 0
-            t_arc = int(cfg.target_archers) if str(cfg.target_archers).isdigit() else 0
-            target_army = TargetArmy(infantry=t_inf, cavalry=t_cav, archers=t_arc)
-            rad_int = int(cfg.radius) if str(cfg.radius).isdigit() else 10
-            legacy_th = int(cfg.threshold) if str(cfg.threshold).strip().isdigit() else 30
-            stam_raw = str(getattr(cfg, "stamina_threshold", cfg.threshold)).strip()
-            stam_int = int(stam_raw) if stam_raw.isdigit() else legacy_th
-            army_raw = str(getattr(cfg, "army_threshold", cfg.threshold)).strip()
-            army_int = int(army_raw) if army_raw.isdigit() else legacy_th
-            mor_int = int(cfg.min_morale) if str(cfg.min_morale).isdigit() else 95
-            auto_swap_tac = bool(getattr(cfg, "auto_swap_tactician", False))
-            min_tac_stam = parse_stamina_threshold(getattr(cfg, "min_tactician_stamina", "30"))
-            b_types = cfg.target_types if cfg.target_types else ([int(x.strip()) for x in cfg.mantypes.split(",") if x.strip().isdigit()] if isinstance(cfg.mantypes, str) else [7, 8, 9, 10])
-            combo_vals = list(ATTACK_ACTION_COMBO_OPTIONS)
-            c_idx = int(getattr(cfg, "action_combo_idx", 0) or 0)
-            b_combo_val = combo_vals[c_idx] if 0 <= c_idx < len(combo_vals) else combo_vals[0]
+            target_army = TargetArmy(
+                infantry=int(cfg.target_infantry),
+                cavalry=int(cfg.target_cavalry),
+                archers=int(cfg.target_archers),
+            )
+            rad_int = int(cfg.radius)
+            stam_int = int(cfg.stamina_threshold)
+            army_int = int(cfg.army_threshold)
+            mor_int = int(cfg.min_morale)
+            auto_swap_tac = bool(cfg.auto_swap_tactician)
+            min_tac_stam = parse_stamina_threshold(cfg.min_tactician_stamina)
+            b_types = list(cfg.target_types) if cfg.target_types else [7, 8, 9, 10]
+            b_combo_val = attack_action_label_from_mode(cfg.attack_action_mode)
 
             task = BinhMan(
                 ctx=ctx,
@@ -1156,20 +926,12 @@ class BinhManMixin:
         camp_id = int(self.bm_camp_id_var.get()) if (mode == 1 and hasattr(self, "bm_camp_id_var") and self.bm_camp_id_var.get().strip()) else (base.id if (mode == 1 and base.is_camp) else None)
         radius = int(self.bm_radius_var.get() or "10") if hasattr(self, "bm_radius_var") else 10
         try:
-            raw_stam = (
-                self.bm_stamina_threshold_var.get()
-                if hasattr(self, "bm_stamina_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            )
+            raw_stam = self.bm_stamina_threshold_var.get() if hasattr(self, "bm_stamina_threshold_var") else "30"
             stamina_threshold = int(raw_stam if str(raw_stam).strip() != "" else "30")
         except ValueError:
             stamina_threshold = 30
         try:
-            raw_army = (
-                self.bm_army_threshold_var.get()
-                if hasattr(self, "bm_army_threshold_var")
-                else (self.bm_threshold_var.get() if hasattr(self, "bm_threshold_var") else "30")
-            )
+            raw_army = self.bm_army_threshold_var.get() if hasattr(self, "bm_army_threshold_var") else "30"
             army_threshold = int(raw_army if str(raw_army).strip() != "" else "30")
         except ValueError:
             army_threshold = 30

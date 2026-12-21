@@ -20,7 +20,7 @@ from ..tasks.civil_leveling import (
     parse_target_level,
     run_civil_leveling_cycle,
 )
-from .shared import ACCENT, BG, CARD, FG, MUTED, resolve_dashboard_symbol
+from .shared import ACCENT, BG, CARD, FG, MUTED, resolve_dashboard_symbol, safe_int_var
 
 logger = logging.getLogger("linhvuong.dashboard")
 
@@ -44,8 +44,8 @@ class CivilLevelingDialogMixin:
                 "advisor_enabled": bool(getattr(cfg, "advisor_enabled", False)),
             }
         return {
-            "target_level": self.cl_target_level_var.get() if hasattr(self, "cl_target_level_var") else "100",
-            "interval": self.cl_interval_var.get() if hasattr(self, "cl_interval_var") else "10",
+            "target_level": safe_int_var(getattr(self, "cl_target_level_var", None), 100),
+            "interval": safe_int_var(getattr(self, "cl_interval_var", None), 10),
             "cities": cities_out,
         }
 

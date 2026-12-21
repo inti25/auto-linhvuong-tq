@@ -13,6 +13,7 @@ from ..gateway import gateway_city_context
 from ..gui import set_app_icon
 from ..i18n import translate_game_term
 from ..market import (
+    BOX_OPTION_IDS,
     CityMarketCache,
     ResourceMonitorSettings,
     parse_sell_threshold_pct,
@@ -36,7 +37,7 @@ from ..tasks.logistics import (
     LogisticsTask as _DefaultLogisticsTask,
     get_transfer_weapon_name,
 )
-from .shared import BG, CARD, FG, MUTED, format_army_cells, resolve_dashboard_symbol
+from .shared import BG, CARD, FG, MUTED, format_army_cells, resolve_dashboard_symbol, safe_int_var
 
 logger = logging.getLogger("linhvuong.dashboard")
 
@@ -44,19 +45,41 @@ logger = logging.getLogger("linhvuong.dashboard")
 class InternalAuxMixin:
     """Quản lý Cột 3 Tab Nội Chính: ngưỡng tài nguyên/rương, phụ trợ, mở rương hàng loạt, chuyển quân."""
 
+    @staticmethod
+    def _parse_box_id_from_combo(combo: Optional[ttk.Combobox], default: int) -> int:
+        if combo is None:
+            return default
+        raw = str(combo.get() or "").strip()
+        head = raw.split(":", 1)[0].strip()
+        if head.isdigit():
+            bid = int(head)
+            if bid in BOX_OPTION_IDS:
+                return bid
+        return default
+
+    @staticmethod
+    def _select_box_id_in_combo(combo: Optional[ttk.Combobox], box_id: int) -> None:
+        if combo is None:
+            return
+        prefix = f"{int(box_id)}:"
+        for idx, val in enumerate(combo["values"]):
+            if str(val).strip().startswith(prefix):
+                combo.current(idx)
+                return
+
     def _collect_resource_profile_dict(self) -> dict:
         return {
-            "gold_threshold": self.res_gold_thresh_var.get() if hasattr(self, "res_gold_thresh_var") else "100000000",
-            "wood_pct": self.res_wood_pct_var.get() if hasattr(self, "res_wood_pct_var") else "70",
-            "iron_pct": self.res_iron_pct_var.get() if hasattr(self, "res_iron_pct_var") else "70",
-            "stone_pct": self.res_stone_pct_var.get() if hasattr(self, "res_stone_pct_var") else "70",
-            "food_pct": self.res_food_pct_var.get() if hasattr(self, "res_food_pct_var") else "70",
-            "gold_box_idx": self.res_gold_box_combo.current() if hasattr(self, "res_gold_box_combo") else 2,
-            "tn_box_idx": self.res_tn_box_combo.current() if hasattr(self, "res_tn_box_combo") else 4,
-            "auto_open_box": bool(self.bld_open_box_var.get()) if hasattr(self, "bld_open_box_var") else False,
+            "gold_threshold": safe_int_var(getattr(self, "res_gold_thresh_var", None), 100_000_000),
+            "wood_pct": safe_int_var(getattr(self, "res_wood_pct_var", None), 70),
+            "iron_pct": safe_int_var(getattr(self, "res_iron_pct_var", None), 70),
+            "stone_pct": safe_int_var(getattr(self, "res_stone_pct_var", None), 70),
+            "food_pct": safe_int_var(getattr(self, "res_food_pct_var", None), 70),
+            "gold_box_id": self._parse_box_id_from_combo(getattr(self, "res_gold_box_combo", None), 11),
+            "resource_box_id": self._parse_box_id_from_combo(getattr(self, "res_tn_box_combo", None), 24),
+            "auto_open_box": bool(self.res_open_box_var.get()) if hasattr(self, "res_open_box_var") else False,
             "prefer_market_buy": bool(self.res_prefer_market_var.get()) if hasattr(self, "res_prefer_market_var") else False,
             "auto_sell_resource": bool(self.res_auto_sell_var.get()) if hasattr(self, "res_auto_sell_var") else False,
-            "sell_threshold_pct": self.res_sell_pct_var.get() if hasattr(self, "res_sell_pct_var") else "90",
+            "sell_threshold_pct": safe_int_var(getattr(self, "res_sell_pct_var", None), 90),
             "resource_cities": sorted(list(self._selected_resource_cities)),
         }
 
@@ -71,28 +94,24 @@ class InternalAuxMixin:
             self.res_stone_pct_var.set(str(res_cfg["stone_pct"]))
         if hasattr(self, "res_food_pct_var") and "food_pct" in res_cfg:
             self.res_food_pct_var.set(str(res_cfg["food_pct"]))
-        if hasattr(self, "bld_open_box_var") and "auto_open_box" in res_cfg:
-            self.bld_open_box_var.set(bool(res_cfg["auto_open_box"]))
+        if hasattr(self, "res_open_box_var") and "auto_open_box" in res_cfg:
+            self.res_open_box_var.set(bool(res_cfg["auto_open_box"]))
         if hasattr(self, "res_prefer_market_var"):
             self.res_prefer_market_var.set(bool(res_cfg.get("prefer_market_buy", False)))
         if hasattr(self, "res_auto_sell_var"):
             self.res_auto_sell_var.set(bool(res_cfg.get("auto_sell_resource", False)))
         if hasattr(self, "res_sell_pct_var"):
-            raw_sell = res_cfg.get("sell_threshold_pct", "90")
+            raw_sell = res_cfg.get("sell_threshold_pct", 90)
             self.res_sell_pct_var.set(str(raw_sell) if raw_sell not in (None, "") else "90")
-        if hasattr(self, "res_gold_box_combo") and "gold_box_idx" in res_cfg:
+        if hasattr(self, "res_gold_box_combo") and "gold_box_id" in res_cfg:
             try:
-                g_idx = int(res_cfg["gold_box_idx"])
-                if 0 <= g_idx < len(self.res_gold_box_combo["values"]):
-                    self.res_gold_box_combo.current(g_idx)
-            except (ValueError, IndexError):
+                self._select_box_id_in_combo(self.res_gold_box_combo, int(res_cfg["gold_box_id"]))
+            except (ValueError, TypeError):
                 pass
-        if hasattr(self, "res_tn_box_combo") and "tn_box_idx" in res_cfg:
+        if hasattr(self, "res_tn_box_combo") and "resource_box_id" in res_cfg:
             try:
-                tn_idx = int(res_cfg["tn_box_idx"])
-                if 0 <= tn_idx < len(self.res_tn_box_combo["values"]):
-                    self.res_tn_box_combo.current(tn_idx)
-            except (ValueError, IndexError):
+                self._select_box_id_in_combo(self.res_tn_box_combo, int(res_cfg["resource_box_id"]))
+            except (ValueError, TypeError):
                 pass
         if "resource_cities" in res_cfg and isinstance(res_cfg["resource_cities"], list):
             self._selected_resource_cities = {int(x) for x in res_cfg["resource_cities"]}
@@ -120,6 +139,7 @@ class InternalAuxMixin:
         if not army_to_cid:
             army_to_cid = int(getattr(self, "_pending_army_xfer_to_city_id", 0) or 0)
         army_wid = self._parse_weapon_id_from_combo(getattr(self, "army_xfer_weapon_combo", None), default=406)
+        tribute_gid = 2 if (hasattr(self, "aux_tribute_bld_combo") and self.aux_tribute_bld_combo.current() == 1) else 1
         return {
             "transfer_mode": (
                 self.log_transfer_mode_var.get()
@@ -127,19 +147,20 @@ class InternalAuxMixin:
                 else "market"
             ),
             "transfer_orders": list(getattr(self, "_market_xfer_orders", [])),
-            "transfer_interval": self.log_interval_var.get() if hasattr(self, "log_interval_var") else "60",
-            "army_transfer_from_city_id": army_from_cid,
-            "army_transfer_to_city_id": army_to_cid,
+            "transfer_interval": safe_int_var(getattr(self, "log_interval_var", None), 60),
+            "army_transfer_from_city_id": army_from_cid if army_from_cid > 0 else None,
+            "army_transfer_to_city_id": army_to_cid if army_to_cid > 0 else None,
             "army_transfer_weapon_id": army_wid,
             "army_transfer_general_ids": sorted(getattr(self, "_army_xfer_selected_gids", set())),
             "army_transfer_loop": bool(self.army_xfer_loop_var.get()) if hasattr(self, "army_xfer_loop_var") else True,
-            "army_type_idx": self.log_army_combo.current() if hasattr(self, "log_army_combo") else 0,
-            "amount": self.log_amount_var.get() if hasattr(self, "log_amount_var") else "1000",
+            "amount": safe_int_var(getattr(self, "log_amount_var", None), 1000),
             "auto_daily_reward": bool(self.aux_daily_reward_var.get()) if hasattr(self, "aux_daily_reward_var") else True,
             "auto_explore": bool(self.aux_explore_var.get()) if hasattr(self, "aux_explore_var") else False,
             "explore_use_whip": bool(self.aux_explore_whip_var.get()) if hasattr(self, "aux_explore_whip_var") else False,
             "explore_use_coin": bool(self.aux_explore_coin_var.get()) if hasattr(self, "aux_explore_coin_var") else False,
-            "explore_turns": self.aux_explore_turns_var.get() if hasattr(self, "aux_explore_turns_var") else "1",
+            "explore_turns": safe_int_var(getattr(self, "aux_explore_turns_var", None), 1),
+            "tribute_enabled": bool(self.aux_tribute_var.get()) if hasattr(self, "aux_tribute_var") else False,
+            "tribute_building_gid": tribute_gid,
             "notify_general_visit": (
                 bool(self.aux_general_visit_var.get()) if hasattr(self, "aux_general_visit_var") else True
             ),
@@ -183,11 +204,6 @@ class InternalAuxMixin:
                 self._populate_army_xfer_generals()
         if hasattr(self, "army_xfer_loop_var") and "army_transfer_loop" in log_data:
             self.army_xfer_loop_var.set(bool(log_data["army_transfer_loop"]))
-        if hasattr(self, "log_army_combo") and "army_type_idx" in log_data:
-            try:
-                self.log_army_combo.current(int(log_data["army_type_idx"]))
-            except Exception:
-                pass
         if hasattr(self, "log_amount_var") and "amount" in log_data:
             self.log_amount_var.set(str(log_data["amount"]))
         if hasattr(self, "aux_daily_reward_var") and "auto_daily_reward" in log_data:
@@ -215,6 +231,14 @@ class InternalAuxMixin:
                 self.aux_explore_coin_var.set(use_coin)
         if hasattr(self, "aux_explore_turns_var") and "explore_turns" in log_data:
             self.aux_explore_turns_var.set(str(log_data["explore_turns"]))
+        if hasattr(self, "aux_tribute_var") and "tribute_enabled" in log_data:
+            self.aux_tribute_var.set(bool(log_data["tribute_enabled"]))
+        if hasattr(self, "aux_tribute_bld_combo") and "tribute_building_gid" in log_data:
+            try:
+                t_gid = int(log_data["tribute_building_gid"])
+                self.aux_tribute_bld_combo.current(1 if t_gid == 2 else 0)
+            except (ValueError, TypeError):
+                self.aux_tribute_bld_combo.current(0)
         if hasattr(self, "aux_general_visit_var") and "notify_general_visit" in log_data:
             self.aux_general_visit_var.set(bool(log_data["notify_general_visit"]))
         if hasattr(self, "_update_explore_turns_visibility"):
@@ -237,7 +261,17 @@ class InternalAuxMixin:
             selectcolor=CARD,
             activebackground=BG,
             font=("Segoe UI", 9, "bold"),
-        ).pack(anchor="w", padx=6, pady=(2, 2))
+        ).pack(anchor="w", padx=6, pady=(2, 1))
+        tk.Checkbutton(
+            f_res_thresh,
+            text="Mở rương khi giám sát TN",
+            variable=self.res_open_box_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=6, pady=(0, 2))
 
         r_v = tk.Frame(f_res_thresh, bg=BG)
         r_v.pack(fill="x", padx=6, pady=1)

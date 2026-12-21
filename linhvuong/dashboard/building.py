@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import messagebox as _default_messagebox, ttk
 from typing import Optional
 
+from ..profile import ALLOWED_SPEEDUP_ITEMS
 from ..tasks.building import (
     BUILDING_NAMES,
     MAX_LOOP_LEVEL,
@@ -30,11 +31,7 @@ class BuildingMixin:
         if self.roster and self.roster.bases:
             ordered_cids = [b.id for b in self.roster.bases]
         else:
-            all_cids = (
-                set(self._city_building_plans.keys())
-                | self._selected_building_cities
-                | self._selected_resource_cities
-            )
+            all_cids = set(self._city_building_plans.keys()) | self._selected_building_cities
             if self._research_city_id:
                 all_cids.add(self._research_city_id)
             ordered_cids = sorted(all_cids)
@@ -49,77 +46,75 @@ class BuildingMixin:
             if not base_name and hasattr(self, "bld_bases_tree") and self.bld_bases_tree.exists(str(cid)):
                 base_name = self.bld_bases_tree.item(str(cid), "text")
             is_enabled = cid in self._selected_building_cities
-            is_resource = cid in self._selected_resource_cities
             cities_cfg[str(cid)] = {
                 "name": base_name,
                 "enabled": is_enabled,
-                "resource": is_resource,
                 "plans": plans,
             }
 
+        try:
+            slots_val = int(self.bld_slots_combo.get()) if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get() else 3
+        except ValueError:
+            slots_val = 3
+        try:
+            box_max_val = int(str(self.bld_box_max_var.get() or "5").strip()) if hasattr(self, "bld_box_max_var") else 5
+        except ValueError:
+            box_max_val = 5
+        try:
+            interval_val = int(float(str(self.bld_interval_var.get() or "20").strip())) if hasattr(self, "bld_interval_var") else 20
+        except ValueError:
+            interval_val = 20
+
+        spd_item = self.bld_speedup_item_combo.get() if hasattr(self, "bld_speedup_item_combo") else ALLOWED_SPEEDUP_ITEMS[0]
+        if spd_item not in ALLOWED_SPEEDUP_ITEMS:
+            spd_item = ALLOWED_SPEEDUP_ITEMS[0]
+
         return {
-            "slots": int(self.bld_slots_combo.get()) if hasattr(self, "bld_slots_combo") and self.bld_slots_combo.get() else 3,
+            "slots": slots_val,
             "auto_speedup": bool(self.bld_speedup_var.get()) if hasattr(self, "bld_speedup_var") else False,
-            "speedup_item": self.bld_speedup_item_combo.get() if hasattr(self, "bld_speedup_item_combo") else "Ngân Bảo",
-            "speedup_hours": self.bld_speedup_hours_var.get() if hasattr(self, "bld_speedup_hours_var") else "1",
+            "speedup_item": spd_item,
+            "speedup_hours": self._parse_bld_speedup_hours(),
             "auto_boost": bool(self.bld_boost_var.get()) if hasattr(self, "bld_boost_var") else True,
             "auto_comfort": bool(self.bld_comfort_var.get()) if hasattr(self, "bld_comfort_var") else True,
+            "even_upgrade": bool(self.bld_even_var.get()) if hasattr(self, "bld_even_var") else False,
             "auto_open_box": bool(self.bld_open_box_var.get()) if hasattr(self, "bld_open_box_var") else False,
-            "box_type_idx": self.bld_box_combo.current() if hasattr(self, "bld_box_combo") else 0,
-            "box_max": self.bld_box_max_var.get() if hasattr(self, "bld_box_max_var") else "5",
+            "box_max": box_max_val,
             "auto_fallback_box": bool(self.bld_box_fallback_var.get()) if hasattr(self, "bld_box_fallback_var") else True,
-            "interval": self.bld_interval_var.get() if hasattr(self, "bld_interval_var") else "20",
-            "plans": self._collect_bld_plans_from_tree() if hasattr(self, "bld_tree") else [],
+            "interval": interval_val,
             "cities": cities_cfg,
         }
 
     def _apply_building_profile_dict(self, data: dict) -> Optional[str]:
-        plans_list = None
-        cities_data = None
-        if "plans" in data and isinstance(data["plans"], list):
-            plans_list = data["plans"]
-        elif "building" in data and isinstance(data["building"], dict):
-            bld_data = data["building"]
-            if hasattr(self, "bld_slots_combo") and "slots" in bld_data:
-                self.bld_slots_combo.set(str(bld_data["slots"]))
-            if hasattr(self, "bld_speedup_var") and "auto_speedup" in bld_data:
-                self.bld_speedup_var.set(bool(bld_data["auto_speedup"]))
-            if hasattr(self, "bld_speedup_item_combo") and "speedup_item" in bld_data:
-                val = str(bld_data["speedup_item"])
-                if val in ("Ngân Bảo", "Coin", "Lệnh Bài"):
-                    self.bld_speedup_item_combo.set(val)
-            elif hasattr(self, "bld_speedup_item_combo") and "speedup_paytype" in bld_data:
-                try:
-                    pt = int(bld_data["speedup_paytype"])
-                    self.bld_speedup_item_combo.set("Coin" if pt == 1 else "Ngân Bảo")
-                except (ValueError, TypeError):
-                    pass
-            if hasattr(self, "bld_speedup_hours_var") and "speedup_hours" in bld_data:
-                self.bld_speedup_hours_var.set(str(bld_data["speedup_hours"]))
-            if hasattr(self, "bld_boost_var") and "auto_boost" in bld_data:
-                self.bld_boost_var.set(bool(bld_data["auto_boost"]))
-            if hasattr(self, "bld_comfort_var") and "auto_comfort" in bld_data:
-                self.bld_comfort_var.set(bool(bld_data["auto_comfort"]))
-            if hasattr(self, "bld_even_var") and "even_upgrade" in bld_data:
-                self.bld_even_var.set(bool(bld_data["even_upgrade"]))
-            if hasattr(self, "bld_open_box_var") and "auto_open_box" in bld_data:
-                self.bld_open_box_var.set(bool(bld_data["auto_open_box"]))
-            if hasattr(self, "bld_box_combo") and "box_type_idx" in bld_data:
-                try:
-                    idx = int(bld_data["box_type_idx"])
-                    if 0 <= idx < len(self.bld_box_combo["values"]):
-                        self.bld_box_combo.current(idx)
-                except (ValueError, IndexError):
-                    pass
-            if hasattr(self, "bld_box_max_var") and "box_max" in bld_data:
-                self.bld_box_max_var.set(str(bld_data["box_max"]))
-            if hasattr(self, "bld_box_fallback_var") and "auto_fallback_box" in bld_data:
-                self.bld_box_fallback_var.set(bool(bld_data["auto_fallback_box"]))
-            if hasattr(self, "bld_interval_var") and "interval" in bld_data:
-                self.bld_interval_var.set(str(bld_data["interval"]))
-            plans_list = bld_data.get("plans")
-            cities_data = bld_data.get("cities")
+        bld_data = data.get("building")
+        if not isinstance(bld_data, dict):
+            return None
 
+        if hasattr(self, "bld_slots_combo") and "slots" in bld_data:
+            self.bld_slots_combo.set(str(bld_data["slots"]))
+        if hasattr(self, "bld_speedup_var") and "auto_speedup" in bld_data:
+            self.bld_speedup_var.set(bool(bld_data["auto_speedup"]))
+        if hasattr(self, "bld_speedup_item_combo") and "speedup_item" in bld_data:
+            val = str(bld_data["speedup_item"])
+            if val in ALLOWED_SPEEDUP_ITEMS:
+                self.bld_speedup_item_combo.set(val)
+        if hasattr(self, "bld_speedup_hours_var") and "speedup_hours" in bld_data:
+            self.bld_speedup_hours_var.set(str(bld_data["speedup_hours"]))
+        if hasattr(self, "bld_boost_var") and "auto_boost" in bld_data:
+            self.bld_boost_var.set(bool(bld_data["auto_boost"]))
+        if hasattr(self, "bld_comfort_var") and "auto_comfort" in bld_data:
+            self.bld_comfort_var.set(bool(bld_data["auto_comfort"]))
+        if hasattr(self, "bld_even_var") and "even_upgrade" in bld_data:
+            self.bld_even_var.set(bool(bld_data["even_upgrade"]))
+        if hasattr(self, "bld_open_box_var") and "auto_open_box" in bld_data:
+            self.bld_open_box_var.set(bool(bld_data["auto_open_box"]))
+        if hasattr(self, "bld_box_max_var") and "box_max" in bld_data:
+            self.bld_box_max_var.set(str(bld_data["box_max"]))
+        if hasattr(self, "bld_box_fallback_var") and "auto_fallback_box" in bld_data:
+            self.bld_box_fallback_var.set(bool(bld_data["auto_fallback_box"]))
+        if hasattr(self, "bld_interval_var") and "interval" in bld_data:
+            self.bld_interval_var.set(str(bld_data["interval"]))
+
+        cities_data = bld_data.get("cities")
         if cities_data and isinstance(cities_data, dict):
             self._loaded_profile_city_names = {}
             for cid_str, cinfo in cities_data.items():
@@ -129,24 +124,17 @@ class BuildingMixin:
                     continue
                 if isinstance(cinfo, dict):
                     self._loaded_profile_city_names[cid] = str(cinfo.get("name", ""))
-                c_plans = cinfo.get("plans", [])
+                c_plans = cinfo.get("plans", []) if isinstance(cinfo, dict) else []
                 self._city_building_plans[cid] = c_plans
-                if cinfo.get("enabled", True):
+                if isinstance(cinfo, dict) and cinfo.get("enabled", True):
                     self._selected_building_cities.add(cid)
                 else:
                     self._selected_building_cities.discard(cid)
-                if cinfo.get("resource", False):
-                    self._selected_resource_cities.add(cid)
-                elif "resource" in cinfo:
-                    self._selected_resource_cities.discard(cid)
                 if hasattr(self, "bld_bases_tree") and self.bld_bases_tree.exists(str(cid)):
                     sym = "☑" if cid in self._selected_building_cities else "☐"
-                    sym_res = "☑" if cid in self._selected_resource_cities else "☐"
                     vals = list(self.bld_bases_tree.item(str(cid), "values"))
                     if vals:
                         vals[0] = sym
-                        if len(vals) > 1:
-                            vals[1] = sym_res
                         self.bld_bases_tree.item(str(cid), values=vals)
 
             cur_id = self._current_bld_city_id
@@ -155,19 +143,10 @@ class BuildingMixin:
                 self._current_bld_city_id = cur_id
             if cur_id and cur_id in self._city_building_plans:
                 self._render_bld_tree_from_plans(self._city_building_plans[cur_id])
-            elif plans_list and hasattr(self, "bld_tree"):
-                self._render_bld_tree_from_plans(plans_list)
 
             if hasattr(self, "_append_bld_log"):
                 self._append_bld_log(f"📂 Đã nạp cấu hình quy hoạch cho {len(cities_data)} căn cứ từ hồ sơ.")
             return f"Xây Dựng ({len(cities_data)} căn cứ)"
-        elif plans_list and hasattr(self, "bld_tree"):
-            self._render_bld_tree_from_plans(plans_list)
-            if self._current_bld_city_id is not None:
-                self._city_building_plans[self._current_bld_city_id] = plans_list
-            if hasattr(self, "_append_bld_log"):
-                self._append_bld_log(f"📂 Đã nạp cấu hình {len(plans_list)} công trình từ hồ sơ.")
-            return f"Xây Dựng ({len(plans_list)} công trình)"
         return None
 
     def _build_building_tab(self, parent):
@@ -330,8 +309,8 @@ class BuildingMixin:
             activebackground=BG,
             font=("Segoe UI", 9),
         ).pack(side="left", padx=2)
-        self.bld_speedup_item_combo = ttk.Combobox(r_spd, state="readonly", width=8, values=["Ngân Bảo", "Coin"])
-        self.bld_speedup_item_combo.set("Ngân Bảo")
+        self.bld_speedup_item_combo = ttk.Combobox(r_spd, state="readonly", width=8, values=list(ALLOWED_SPEEDUP_ITEMS))
+        self.bld_speedup_item_combo.set(ALLOWED_SPEEDUP_ITEMS[0])
         self.bld_speedup_item_combo.pack(side="left", padx=2)
         tk.Label(r_spd, text="đến dưới", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left", padx=2)
         ttk.Entry(r_spd, textvariable=self.bld_speedup_hours_var, width=3).pack(side="left", padx=2)
@@ -352,6 +331,16 @@ class BuildingMixin:
             activebackground=BG,
             font=("Segoe UI", 9),
         ).pack(side="left", padx=2)
+        tk.Checkbutton(
+            bld_sub,
+            text="⚖️ Nâng đồng đều",
+            variable=self.bld_even_var,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 9),
+        ).pack(side="left", padx=4)
         ttk.Button(
             bld_sub,
             text="🔁 Xây liên tục",
@@ -1584,35 +1573,6 @@ class BuildingMixin:
     def _update_city_buildings_ui(self, buildings, city_id: Optional[int] = None):
         self._sync_city_buildings_data(city_id, buildings, from_auto_cycle=False)
 
-    def _load_build_plans(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        plan_path = Path("build_plans.json") if Path("build_plans.json").exists() else Path("build_plans.example.json")
-        if not plan_path.exists():
-            msgbox.showerror("Lỗi", "Không tìm thấy file build_plans.json hoặc build_plans.example.json!")
-            return
-        data = json.loads(plan_path.read_text(encoding="utf-8"))
-        cities_data = data.get("cities", {})
-        plans_list = data.get("plans", [])
-        if cities_data and not plans_list:
-            for _cid, cinfo in cities_data.items():
-                plans_list.extend(cinfo.get("plans", []))
-
-        if plans_list:
-            self._render_bld_tree_from_plans(plans_list)
-            self._save_current_bld_tree_to_cache()
-            self._schedule_auto_save()
-        self._append_bld_log(f"📂 Đã nạp danh sách {len(plans_list)} quy hoạch công trình.")
-
-    def _save_build_plans(self):
-        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
-        self._save_current_bld_tree_to_cache()
-        plans = self._city_building_plans.get(self._current_bld_city_id, [])
-        if not plans:
-            plans = self._collect_bld_plans_from_tree()
-        Path("build_plans.json").write_text(json.dumps({"plans": plans}, ensure_ascii=False, indent=2), encoding="utf-8")
-        self._append_bld_log(f"💾 Đã lưu cấu hình {len(plans)} công trình ra build_plans.json")
-        msgbox.showinfo("Thành công", "Đã lưu cấu hình ra build_plans.json!")
-
     def _parse_bld_speedup_hours(self) -> float:
         """Phân tích ngưỡng giờ tăng tốc xây dựng (hỗ trợ '24', '24h', '24,5')."""
         raw = self.bld_speedup_hours_var.get().strip() if hasattr(self, "bld_speedup_hours_var") else "1"
@@ -1731,7 +1691,7 @@ class BuildingMixin:
                     box_id=box_id,
                     max_boxes_per_round=max_boxes,
                     auto_fallback_box=auto_fallback_box,
-                    even_upgrade=False,
+                    even_upgrade=bool(self.bld_even_var.get()) if hasattr(self, "bld_even_var") else False,
                     notify=lambda m, cname=base_name: self.after(0, self._append_bld_log, f"[{cname}] {m}"),
                     city_name=base_name,
                     on_sync_data=lambda target_cid, rdata: self.after(

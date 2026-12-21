@@ -90,7 +90,7 @@ def test_account_session_reload_roster_prunes_stale_cities_and_saves_json(tmp_pa
     assert saved["resource"]["resource_cities"] == []
     assert saved["research"]["city_id"] == 10129
     assert list(saved["binh_man"]["bases"].keys()) == ["10129"]
-    assert saved["binh_man"]["bases"]["10129"]["parent_city_id"] == "10129"
+    assert saved["binh_man"]["bases"]["10129"]["parent_city_id"] == 10129
     assert list(saved["crafting"]["cities"].keys()) == ["10129"]
     assert any(ev == "profile_updated" for ev, _ in events)
 

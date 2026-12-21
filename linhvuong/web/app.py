@@ -14,7 +14,8 @@ from pydantic import BaseModel
 
 from ..armament import ALL_SCOPES as ARM_ALL_SCOPES, SCOPE_NAMES as ARM_SCOPE_NAMES
 from ..auth import LoginError
-from ..battle import ATTACK_ACTION_COMBO_OPTIONS, FORMATION_NAMES, STRATAGEMS
+from ..battle import ATTACK_ACTION_COMBO_OPTIONS, ATTACK_ACTION_MODE_OPTIONS, FORMATION_NAMES, STRATAGEMS
+from ..market import BOX_OPTION_IDS, BOX_OPTION_LABELS
 from ..helper_caller import HelperCallerError
 from ..generals import (
     ADD_POINT_MODE_LABELS,
@@ -304,8 +305,8 @@ def create_app(
             for wid in ARMY_UPGRADE_ORDER
         ]
         missions = [
-            {"idx": idx, "id": mid, "name": m["name"], "travel_time": m.get("travel_time", 300)}
-            for idx, (mid, m) in enumerate(THAOPHAT_MISSIONS.items())
+            {"id": mid, "name": m["name"], "travel_time": m.get("travel_time", 300)}
+            for mid, m in THAOPHAT_MISSIONS.items()
         ]
         return {
             "building_names": {str(k): v for k, v in BUILDING_NAMES.items()},
@@ -313,12 +314,17 @@ def create_app(
             "missions": missions,
             "man_targets": [{"id": mid, "label": lbl} for mid, lbl in MAN_TARGET_OPTIONS],
             "chests": chests,
+            "box_options": [{"id": bid, "label": BOX_OPTION_LABELS.get(bid, str(bid))} for bid in BOX_OPTION_IDS],
             "weapons": weapons,
             "transfer_weapons": transfer_weapons,
             "army_upgrade_weapons": army_upgrade_weapons,
             "attack_action_options": list(ATTACK_ACTION_COMBO_OPTIONS),
+            "attack_action_modes": [{"id": code, "label": lbl} for code, lbl, _, _ in ATTACK_ACTION_MODE_OPTIONS],
             "formations": [{"id": k, "name": v} for k, v in sorted(FORMATION_NAMES.items())],
             "stratagems": [{"id": k, "name": v} for k, v in sorted(STRATAGEMS.items())],
+            "first_round_stratagems": [
+                {"id": sid, "label": f"{sid}. {STRATAGEMS[sid]}"} for sid in (0, 93, 95, 94)
+            ],
             "default_free_proxy_url": DEFAULT_FREE_PROXY_URL,
             "log_channels": list(LOG_CHANNELS),
             "auto_start_task_options": [{"id": tid, "label": lbl} for tid, lbl in AUTO_START_TASK_LABELS],

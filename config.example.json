@@ -9,7 +9,8 @@
   "radius": 30,
   "man_types": [7],
   "skip_capital_radius": 0,
-  "return_threshold": 30,
+  "stamina_threshold": 30,
+  "army_threshold": 30,
   "scan_delay": 0.2,
   "scan_step": 5,
   "loop_interval": 5

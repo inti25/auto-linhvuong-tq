@@ -28,10 +28,10 @@ from .shared import (
     CARD,
     FG,
     MultiSelectDropdown,
-    _LegacyComboAdapter,
     apply_action_mode_widgets,
     format_army_cells,
     resolve_dashboard_symbol,
+    safe_int_var,
     sync_action_mode_from_combo,
 )
 
@@ -56,56 +56,30 @@ class GoiManMixin:
 
         return {
             "city_id": gm_city_id,
-            "mode_idx": self.gm_mode_combo.current() if hasattr(self, "gm_mode_combo") else 0,
-            "target_type": self._get_gm_target_type() if hasattr(self, "_get_gm_target_type") else 301,
             "target_types": self.gm_target_dropdown.get_selected() if hasattr(self, "gm_target_dropdown") else [301],
-            "radius": self.gm_radius_var.get() if hasattr(self, "gm_radius_var") else "5",
-            "auto_recover": bool(self.gm_recover_var.get()) if hasattr(self, "gm_recover_var") else True,
-            "interval": self.gm_interval_var.get() if hasattr(self, "gm_interval_var") else "10",
+            "radius": safe_int_var(getattr(self, "gm_radius_var", None), 5),
+            "interval": safe_int_var(getattr(self, "gm_interval_var", None), 10),
             "generals": gm_gens,
-            "target_infantry": self.gm_target_inf_var.get() if hasattr(self, "gm_target_inf_var") else "0",
-            "target_cavalry": self.gm_target_cav_var.get() if hasattr(self, "gm_target_cav_var") else "0",
-            "target_archers": self.gm_target_arc_var.get() if hasattr(self, "gm_target_arc_var") else "0",
+            "target_infantry": safe_int_var(getattr(self, "gm_target_inf_var", None), 0),
+            "target_cavalry": safe_int_var(getattr(self, "gm_target_cav_var", None), 0),
+            "target_archers": safe_int_var(getattr(self, "gm_target_arc_var", None), 0),
             "auto_recruit": bool(self.gm_auto_recruit_var.get()) if hasattr(self, "gm_auto_recruit_var") else True,
             "even_troops": bool(self.gm_even_troops_var.get()) if hasattr(self, "gm_even_troops_var") else False,
             "auto_morale": bool(self.gm_auto_morale_var.get()) if hasattr(self, "gm_auto_morale_var") else True,
-            "min_morale": self.gm_min_morale_var.get() if hasattr(self, "gm_min_morale_var") else "95",
+            "min_morale": safe_int_var(getattr(self, "gm_min_morale_var", None), 95),
             "auto_swap_tactician": bool(self.gm_auto_swap_tactician_var.get()) if hasattr(self, "gm_auto_swap_tactician_var") else False,
-            "min_tactician_stamina": self.gm_min_tactician_stamina_var.get() if hasattr(self, "gm_min_tactician_stamina_var") else "30",
+            "min_tactician_stamina": safe_int_var(getattr(self, "gm_min_tactician_stamina_var", None), 30),
             "attack_action_mode": self.gm_action_mode_var.get() if hasattr(self, "gm_action_mode_var") else "adaptive",
-            "action_combo_idx": self.gm_action_mode_combo.current() if hasattr(self, "gm_action_mode_combo") else 0,
             "caller_enabled": bool(self.gm_caller_enabled_var.get()) if hasattr(self, "gm_caller_enabled_var") else False,
             "caller_username": (self.gm_caller_user_var.get() or "").strip() if hasattr(self, "gm_caller_user_var") else "",
             "scan_full_map": bool(self.gm_scan_full_map_var.get()) if hasattr(self, "gm_scan_full_map_var") else True,
         }
 
     def _apply_goi_man_profile_dict(self, gm_data: dict) -> None:
-        if hasattr(self, "gm_target_dropdown"):
-            if "target_types" in gm_data and gm_data["target_types"]:
-                self.gm_target_dropdown.set_selected(gm_data["target_types"])
-            elif "target_type" in gm_data:
-                self.gm_target_dropdown.set_selected([int(gm_data["target_type"])])
-            elif "mode_idx" in gm_data:
-                try:
-                    self.gm_mode_combo.current(int(gm_data["mode_idx"]))
-                except Exception:
-                    pass
-        elif hasattr(self, "gm_mode_combo"):
-            if "target_type" in gm_data:
-                ttype = int(gm_data["target_type"])
-                for idx, (t, _) in enumerate(getattr(self, "gm_target_options", [])):
-                    if t == ttype:
-                        self.gm_mode_combo.current(idx)
-                        break
-            elif "mode_idx" in gm_data:
-                try:
-                    self.gm_mode_combo.current(int(gm_data["mode_idx"]))
-                except Exception:
-                    pass
+        if hasattr(self, "gm_target_dropdown") and isinstance(gm_data.get("target_types"), list) and gm_data["target_types"]:
+            self.gm_target_dropdown.set_selected(gm_data["target_types"])
         if hasattr(self, "gm_radius_var") and "radius" in gm_data:
             self.gm_radius_var.set(str(gm_data["radius"]))
-        if hasattr(self, "gm_recover_var") and "auto_recover" in gm_data:
-            self.gm_recover_var.set(bool(gm_data["auto_recover"]))
         if hasattr(self, "gm_interval_var") and "interval" in gm_data:
             self.gm_interval_var.set(str(gm_data["interval"]))
         if hasattr(self, "gm_target_inf_var") and "target_infantry" in gm_data:
@@ -139,7 +113,6 @@ class GoiManMixin:
             getattr(self, "gm_action_mode_var", None),
             getattr(self, "gm_action_mode_combo", None),
             gm_data.get("attack_action_mode") if "attack_action_mode" in gm_data else None,
-            gm_data.get("action_combo_idx") if "action_combo_idx" in gm_data else None,
         )
         if "city_id" in gm_data and gm_data["city_id"] is not None:
             try:
@@ -190,7 +163,6 @@ class GoiManMixin:
         self.gm_target_options = MAN_TARGET_OPTIONS
         self.gm_target_dropdown = MultiSelectDropdown(top, options=self.gm_target_options, default_selected=[301], width=22)
         self.gm_target_dropdown.grid(row=0, column=3, sticky="w", padx=4, pady=4)
-        self.gm_mode_combo = _LegacyComboAdapter(self.gm_target_dropdown)
 
         tk.Label(top, text="Bán kính quét:", bg=BG, fg=FG).grid(row=1, column=0, sticky="w", padx=4, pady=4)
         rad_f = tk.Frame(top, bg=BG)
@@ -231,7 +203,6 @@ class GoiManMixin:
         gm_rec_f = tk.Frame(top, bg=BG)
         gm_rec_f.grid(row=3, column=0, columnspan=2, sticky="w", padx=4, pady=4)
         self.gm_auto_recruit_var = tk.BooleanVar(value=True)
-        self.gm_recover_var = self.gm_auto_recruit_var
         ttk.Checkbutton(
             gm_rec_f,
             text="Tự động bổ sung lính",
@@ -519,9 +490,6 @@ class GoiManMixin:
             sel = self.gm_target_dropdown.get_selected()
             if sel:
                 return sel[0]
-        sel_idx = self.gm_mode_combo.current() if hasattr(self, "gm_mode_combo") else 0
-        if 0 <= sel_idx < len(getattr(self, "gm_target_options", [])):
-            return self.gm_target_options[sel_idx][0]
         return 301
 
     def _resolve_gm_vault(self) -> Optional[CredentialVault]:
@@ -710,7 +678,7 @@ class GoiManMixin:
             target_type=target_type,
             target_types=target_types,
             city_id=city.id,
-            auto_recover=self.gm_recover_var.get(),
+            auto_recover=bool(self.gm_auto_recruit_var.get()) if hasattr(self, "gm_auto_recruit_var") else True,
             refill_amount=500,
             sleep_fn=time.sleep,
             combat_config=self._build_combat_config(action_combo_val=gm_combo_val),

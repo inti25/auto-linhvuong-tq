@@ -31,38 +31,41 @@ class ResearchMixin:
                         "name": name,
                         "enabled": vals[0] == "☑",
                     })
+        try:
+            interval_val = int(float(str(self.res_interval_var.get() or "30").strip())) if hasattr(self, "res_interval_var") else 30
+        except ValueError:
+            interval_val = 30
         return {
             "art_speedup": bool(self.res_art_var.get()) if hasattr(self, "res_art_var") else False,
             "even_research": bool(self.res_even_var.get()) if hasattr(self, "res_even_var") else False,
-            "interval": self.res_interval_var.get() if hasattr(self, "res_interval_var") else "30",
+            "interval": interval_val,
             "city_id": self._research_city_id,
             "techs": techs,
         }
 
     def _apply_research_profile_dict(self, data: dict) -> Optional[str]:
-        techs_list = None
-        if "techs" in data and isinstance(data["techs"], list):
-            techs_list = data["techs"]
-        elif "research" in data and isinstance(data["research"], dict):
-            res_data = data["research"]
-            if hasattr(self, "res_art_var") and "art_speedup" in res_data:
-                self.res_art_var.set(bool(res_data["art_speedup"]))
-            if hasattr(self, "res_even_var") and "even_research" in res_data:
-                self.res_even_var.set(bool(res_data["even_research"]))
-            if hasattr(self, "res_interval_var") and "interval" in res_data:
-                self.res_interval_var.set(str(res_data["interval"]))
-            if "city_id" in res_data and res_data["city_id"] is not None:
-                try:
-                    self._research_city_id = int(res_data["city_id"])
-                    if hasattr(self, "bld_bases_tree"):
-                        for iid in self.bld_bases_tree.get_children(""):
-                            vals = list(self.bld_bases_tree.item(iid, "values"))
-                            if len(vals) > 2:
-                                vals[2] = "★" if int(iid) == self._research_city_id else "☐"
-                                self.bld_bases_tree.item(iid, values=vals)
-                except (ValueError, TypeError):
-                    pass
-            techs_list = res_data.get("techs") or res_data.get("plans")
+        res_data = data.get("research")
+        if not isinstance(res_data, dict):
+            return None
+
+        if hasattr(self, "res_art_var") and "art_speedup" in res_data:
+            self.res_art_var.set(bool(res_data["art_speedup"]))
+        if hasattr(self, "res_even_var") and "even_research" in res_data:
+            self.res_even_var.set(bool(res_data["even_research"]))
+        if hasattr(self, "res_interval_var") and "interval" in res_data:
+            self.res_interval_var.set(str(res_data["interval"]))
+        if "city_id" in res_data and res_data["city_id"] is not None:
+            try:
+                self._research_city_id = int(res_data["city_id"])
+                if hasattr(self, "bld_bases_tree"):
+                    for iid in self.bld_bases_tree.get_children(""):
+                        vals = list(self.bld_bases_tree.item(iid, "values"))
+                        if len(vals) > 2:
+                            vals[2] = "★" if int(iid) == self._research_city_id else "☐"
+                            self.bld_bases_tree.item(iid, values=vals)
+            except (ValueError, TypeError):
+                pass
+        techs_list = res_data.get("techs")
 
         if techs_list and hasattr(self, "res_tree"):
             self.res_tree.delete(*self.res_tree.get_children(""))
@@ -497,52 +500,6 @@ class ResearchMixin:
             self.res_tree.selection_set(item)
         if len(vals) > 2:
             self.res_target_lvl_var.set(str(vals[2]))
-
-    def _load_tech_plans(self):
-        mb = resolve_dashboard_symbol("messagebox", messagebox)
-        plan_path = Path("tech_plans.json") if Path("tech_plans.json").exists() else Path("tech_plans.example.json")
-        if not plan_path.exists():
-            mb.showerror("Lỗi", "Không tìm thấy file tech_plans.json hoặc tech_plans.example.json!")
-            return
-        data = json.loads(plan_path.read_text(encoding="utf-8"))
-        plans = data.get("plans", [])
-        if plans:
-            plan_map = {int(p["tech_id"]): p for p in plans}
-            for iid in self.res_tree.get_children(""):
-                tid = int(iid)
-                vals = list(self.res_tree.item(iid, "values"))
-                cur_lvl = vals[3] if len(vals) > 3 else "-"
-                if tid in plan_map:
-                    p = plan_map[tid]
-                    en = "☑" if p.get("enabled", True) else "☐"
-                    target_lvl = p.get("target_level", 20)
-                else:
-                    en = "☐"
-                    target_lvl = int(vals[2]) if len(vals) > 2 else 20
-                try:
-                    cur_int = int(cur_lvl) if str(cur_lvl) != "-" else None
-                    tag = ("completed" if cur_int >= target_lvl else "upgrade") if cur_int is not None else "upgrade"
-                except (ValueError, TypeError):
-                    tag = "upgrade"
-                self.res_tree.item(iid, values=(en, tid, target_lvl, cur_lvl), tags=(tag,))
-            self._schedule_auto_save()
-        self._append_logis_log(f"📂 Đã nạp cấu hình {len(plans)} kỹ thuật.")
-
-    def _save_tech_plans(self):
-        mb = resolve_dashboard_symbol("messagebox", messagebox)
-        plans = []
-        for iid in self.res_tree.get_children(""):
-            name = self.res_tree.item(iid, "text")
-            vals = self.res_tree.item(iid, "values")
-            plans.append({
-                "tech_id": int(vals[1]),
-                "target_level": int(vals[2]),
-                "name": name,
-                "enabled": vals[0] == "☑",
-            })
-        Path("tech_plans.json").write_text(json.dumps({"plans": plans}, ensure_ascii=False, indent=2), encoding="utf-8")
-        self._append_logis_log(f"💾 Đã lưu cấu hình {len(plans)} kỹ thuật ra tech_plans.json")
-        mb.showinfo("Thành công", "Đã lưu cấu hình ra tech_plans.json!")
 
     def _toggle_research(self):
         mb = resolve_dashboard_symbol("messagebox", messagebox)

@@ -27,6 +27,7 @@ from .shared import (
     SUCCESS,
     apply_action_mode_widgets,
     resolve_dashboard_symbol,
+    safe_int_var,
     sync_action_mode_from_combo,
 )
 
@@ -35,18 +36,23 @@ class BattleMixin:
     """Quản lý tác chiến chiến trường, cấu hình thông báo đa kênh và bắt sống BOSS."""
 
     def _collect_combat_profile_dict(self) -> dict:
+        strat_id = 0
+        if hasattr(self, "bt_stratagem_combo"):
+            s_val = str(self.bt_stratagem_combo.get() or "")
+            if "." in s_val and s_val.split(".")[0].strip().isdigit():
+                strat_id = int(s_val.split(".")[0].strip())
+
         return {
             "auto_counter_formation": bool(self.bt_auto_counter_var.get()) if hasattr(self, "bt_auto_counter_var") else True,
-            "formation_window_seconds": self.bt_window_var.get() if hasattr(self, "bt_window_var") else "15",
+            "formation_window_seconds": safe_int_var(getattr(self, "bt_window_var", None), 15),
             "attack_action_mode": self.bt_action_mode_var.get() if hasattr(self, "bt_action_mode_var") else "adaptive",
-            "action_combo_idx": self.bt_action_mode_combo.current() if hasattr(self, "bt_action_mode_combo") else 0,
             "skip_confused_enemy": bool(self.bt_skip_confused_var.get()) if hasattr(self, "bt_skip_confused_var") else True,
             "leave_boss_last": bool(self.bt_leave_boss_var.get()) if hasattr(self, "bt_leave_boss_var") else True,
             "auto_cleanse_confusion": bool(self.bt_cleanse_var.get()) if hasattr(self, "bt_cleanse_var") else True,
-            "emergency_retreat_threshold": self.bt_retreat_var.get() if hasattr(self, "bt_retreat_var") else "0",
-            "stratagem_combo_idx": self.bt_stratagem_combo.current() if hasattr(self, "bt_stratagem_combo") else 0,
+            "emergency_retreat_threshold": safe_int_var(getattr(self, "bt_retreat_var", None), 0),
+            "stratagem_id": strat_id,
             "auto_capture_boss": bool(self.bt_auto_capture_boss_var.get()) if hasattr(self, "bt_auto_capture_boss_var") else False,
-            "capture_boss_max_morale": self.bt_capture_morale_var.get() if hasattr(self, "bt_capture_morale_var") else "60",
+            "capture_boss_max_morale": safe_int_var(getattr(self, "bt_capture_morale_var", None), 60),
         }
 
     def _apply_combat_profile_dict(self, cb_data: dict) -> None:
@@ -58,7 +64,6 @@ class BattleMixin:
             getattr(self, "bt_action_mode_var", None),
             getattr(self, "bt_action_mode_combo", None),
             cb_data.get("attack_action_mode") if "attack_action_mode" in cb_data else None,
-            cb_data.get("action_combo_idx") if "action_combo_idx" in cb_data else None,
         )
         if hasattr(self, "bt_skip_confused_var") and "skip_confused_enemy" in cb_data:
             self.bt_skip_confused_var.set(bool(cb_data["skip_confused_enemy"]))
@@ -68,10 +73,15 @@ class BattleMixin:
             self.bt_cleanse_var.set(bool(cb_data["auto_cleanse_confusion"]))
         if hasattr(self, "bt_retreat_var") and "emergency_retreat_threshold" in cb_data:
             self.bt_retreat_var.set(str(cb_data["emergency_retreat_threshold"]))
-        if hasattr(self, "bt_stratagem_combo") and "stratagem_combo_idx" in cb_data:
+        if hasattr(self, "bt_stratagem_combo") and "stratagem_id" in cb_data:
             try:
-                self.bt_stratagem_combo.current(int(cb_data["stratagem_combo_idx"]))
-            except Exception:
+                sid = int(cb_data["stratagem_id"])
+                prefix = f"{sid}."
+                for idx, val in enumerate(self.bt_stratagem_combo["values"]):
+                    if str(val).strip().startswith(prefix):
+                        self.bt_stratagem_combo.current(idx)
+                        break
+            except (ValueError, TypeError):
                 pass
         if hasattr(self, "bt_auto_capture_boss_var") and "auto_capture_boss" in cb_data:
             self.bt_auto_capture_boss_var.set(bool(cb_data["auto_capture_boss"]))
@@ -94,9 +104,9 @@ class BattleMixin:
         set_app_icon(win)
         self._notify_win = win
 
-        v_toast = tk.BooleanVar(value=self.notification_config.notify_desktop_toast)
-        v_sound = tk.BooleanVar(value=self.notification_config.notify_sound)
-        v_tele = tk.BooleanVar(value=self.notification_config.notify_telegram)
+        v_toast = tk.BooleanVar(value=self.notification_config.desktop_enabled)
+        v_sound = tk.BooleanVar(value=self.notification_config.sound_enabled)
+        v_tele = tk.BooleanVar(value=self.notification_config.telegram_enabled)
         v_tele_visit = tk.BooleanVar(
             value=getattr(self.notification_config, "telegram_alert_general_visit", True)
         )
@@ -245,9 +255,9 @@ class BattleMixin:
             dispatch_fn = resolve_dashboard_symbol("dispatch_boss_alert", _default_dispatch_boss_alert)
             status_lbl.config(text="Đang gửi thử nghiệm thông báo...", fg="#ff9f43")
             test_cfg = NotificationConfig(
-                notify_desktop_toast=v_toast.get(),
-                notify_sound=v_sound.get(),
-                notify_telegram=v_tele.get(),
+                desktop_enabled=v_toast.get(),
+                sound_enabled=v_sound.get(),
+                telegram_enabled=v_tele.get(),
                 telegram_bot_token=v_token.get().strip(),
                 telegram_chat_id=v_chat_id.get().strip(),
             )
@@ -266,9 +276,9 @@ class BattleMixin:
             status_lbl.config(text="✅ Đã gửi tín hiệu thông báo thử nghiệm!", fg=SUCCESS)
 
         def on_save():
-            self.notification_config.notify_desktop_toast = bool(v_toast.get())
-            self.notification_config.notify_sound = bool(v_sound.get())
-            self.notification_config.notify_telegram = bool(v_tele.get())
+            self.notification_config.desktop_enabled = bool(v_toast.get())
+            self.notification_config.sound_enabled = bool(v_sound.get())
+            self.notification_config.telegram_enabled = bool(v_tele.get())
             self.notification_config.telegram_alert_general_visit = bool(v_tele_visit.get())
             self.notification_config.telegram_bot_token = v_token.get().strip()
             self.notification_config.telegram_chat_id = v_chat_id.get().strip()

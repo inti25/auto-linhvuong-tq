@@ -218,6 +218,7 @@ def test_dashboard_tech_tree_interactive_controls():
 def test_dashboard_unified_profile_export_and_import(tmp_path):
     dash = safe_dashboard()
     try:
+        dash._current_bld_city_id = 15230
         # Cấu hình các giá trị test trên GUI
         dash.bld_slots_combo.set("2")
         dash.bld_speedup_var.set(True)
@@ -230,7 +231,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash.res_target_lvl_var.set("18")
         dash._set_res_target_lvl_all()
 
-        dash.tp_min_army_var.set("7500")
+        dash.tp_target_inf_var.set("7500")
         dash.gm_radius_var.set("9")
 
         dash.bld_open_box_var.set(True)
@@ -255,7 +256,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         dash.bld_box_max_var.set("2")
         dash.bld_box_fallback_var.set(True)
         dash.res_art_var.set(False)
-        dash.tp_min_army_var.set("1000")
+        dash.tp_target_inf_var.set("1000")
         dash.gm_radius_var.set("3")
 
         # Nạp lại hồ sơ
@@ -268,7 +269,7 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         assert dash.bld_slots_combo.get() == "2"
         assert dash.bld_speedup_var.get() is True
         assert dash.bld_speedup_item_combo.get() == "Coin"
-        assert dash.bld_speedup_hours_var.get() == "3"
+        assert float(dash.bld_speedup_hours_var.get()) == 3.0
         assert dash.bld_open_box_var.get() is True
         assert dash.bld_box_combo.current() == 1
         assert dash.bld_box_max_var.get() == "8"
@@ -280,17 +281,21 @@ def test_dashboard_unified_profile_export_and_import(tmp_path):
         for iid in dash.res_tree.get_children():
             assert int(dash.res_tree.item(iid, "values")[2]) == 18
 
-        assert dash.tp_min_army_var.get() == "7500"
+        assert dash.tp_target_inf_var.get() == "7500"
         assert dash.gm_radius_var.get() == "9"
     finally:
         dash.destroy()
 
 
 def test_dashboard_unified_profile_backward_compatibility(tmp_path):
+    """Schema v2: bỏ qua hoàn toàn các khóa phẳng/cũ ở root (plans, techs) và chỉ nạp đúng building.cities / research.techs."""
     import json
     dash = safe_dashboard()
     try:
-        # 1. Test tương thích ngược với build_plans.json cũ
+        orig_bld_count = len(dash.bld_tree.get_children())
+        orig_res_count = len(dash.res_tree.get_children())
+
+        # 1. File kiểu build_plans.json cũ (khóa plans ở root) -> bị bỏ qua
         old_build_file = tmp_path / "old_build_plans.json"
         old_build_file.write_text(
             json.dumps({
@@ -301,16 +306,11 @@ def test_dashboard_unified_profile_backward_compatibility(tmp_path):
             }),
             encoding="utf-8",
         )
-        ok, msg = dash._load_unified_profile(old_build_file)
+        ok, _msg = dash._load_unified_profile(old_build_file)
         assert ok is True
-        bld_items = dash.bld_tree.get_children()
-        assert len(bld_items) == 2
-        assert int(dash.bld_tree.item("1", "values")[4]) == 31
-        assert dash.bld_tree.item("1", "values")[0] == "☑"
-        assert int(dash.bld_tree.item("2", "values")[4]) == 29
-        assert dash.bld_tree.item("2", "values")[0] == "☐"
+        assert len(dash.bld_tree.get_children()) == orig_bld_count
 
-        # 2. Test tương thích ngược với tech_plans.json cũ
+        # 2. File kiểu tech_plans.json cũ (khóa techs ở root) -> bị bỏ qua
         old_tech_file = tmp_path / "old_tech_plans.json"
         old_tech_file.write_text(
             json.dumps({
@@ -320,10 +320,38 @@ def test_dashboard_unified_profile_backward_compatibility(tmp_path):
             }),
             encoding="utf-8",
         )
-        ok2, msg2 = dash._load_unified_profile(old_tech_file)
+        ok2, _msg2 = dash._load_unified_profile(old_tech_file)
         assert ok2 is True
-        res_items = dash.res_tree.get_children()
-        assert len(res_items) == 1
+        assert len(dash.res_tree.get_children()) == orig_res_count
+
+        # 3. File chuẩn v2 nạp đúng building.cities và research.techs
+        v2_file = tmp_path / "v2_profile.json"
+        v2_file.write_text(
+            json.dumps({
+                "version": 2,
+                "building": {
+                    "cities": {
+                        "15230": {
+                            "name": "ThanhChinh",
+                            "enabled": True,
+                            "plans": [
+                                {"pid": 1, "gid": 1, "target_level": 31, "name": "Quan Phủ", "enabled": True},
+                                {"pid": 2, "gid": 2, "target_level": 29, "name": "Tường Thành", "enabled": False},
+                            ],
+                        }
+                    }
+                },
+                "research": {
+                    "techs": [
+                        {"id": 1, "target_level": 23, "name": "Đao Thuật", "enabled": True},
+                    ]
+                },
+            }),
+            encoding="utf-8",
+        )
+        ok3, _msg3 = dash._load_unified_profile(v2_file)
+        assert ok3 is True
+        assert len(dash.res_tree.get_children()) == 1
         assert int(dash.res_tree.item("1", "values")[2]) == 23
     finally:
         dash.destroy()
@@ -357,22 +385,22 @@ def test_dashboard_thaophat_controls_and_profile_sync(tmp_path):
         dash.tp_min_morale_var.set("90")
 
         profile = dash._collect_unified_profile()
-        assert profile["thao_phat"]["target_infantry"] == "3000"
-        assert profile["thao_phat"]["target_cavalry"] == "1000"
-        assert profile["thao_phat"]["target_archers"] == "2000"
+        assert profile["thao_phat"]["target_infantry"] == 3000
+        assert profile["thao_phat"]["target_cavalry"] == 1000
+        assert profile["thao_phat"]["target_archers"] == 2000
         assert profile["thao_phat"]["auto_recruit"] is False
         assert profile["thao_phat"]["auto_morale"] is True
-        assert profile["thao_phat"]["min_morale"] == "90"
+        assert profile["thao_phat"]["min_morale"] == 90
 
         # Nạp lại profile khác
         new_data = {
             "thao_phat": {
-                "target_infantry": "4000",
-                "target_cavalry": "1500",
-                "target_archers": "500",
+                "target_infantry": 4000,
+                "target_cavalry": 1500,
+                "target_archers": 500,
                 "auto_recruit": True,
                 "auto_morale": False,
-                "min_morale": "85",
+                "min_morale": 85,
             }
         }
         loaded = dash._apply_unified_profile(new_data)
@@ -587,11 +615,11 @@ def test_dashboard_configurable_intervals_and_profile_sync(tmp_path):
 
         # 3. Thu thập và kiểm tra profile dictionary
         profile = dash._collect_unified_profile()
-        assert profile["thao_phat"]["interval"] == "8"
-        assert profile["goi_man"]["interval"] == "12"
-        assert profile["binh_man"]["interval"] == "25"
-        assert profile["building"]["interval"] == "18"
-        assert profile["research"]["interval"] == "45"
+        assert profile["thao_phat"]["interval"] == 8
+        assert profile["goi_man"]["interval"] == 12
+        assert profile["binh_man"]["interval"] == 25
+        assert profile["building"]["interval"] == 18
+        assert profile["research"]["interval"] == 45
 
         # 4. Lưu ra file và reset giao diện
         prof_file = tmp_path / "interval_profile.json"
@@ -710,24 +738,26 @@ def test_dashboard_bld_tree_tag_colors():
 def test_dashboard_even_upgrade_and_research_profile_sync():
     dash = safe_dashboard()
     try:
-        # Building tab không còn bld_even_var
-        assert not hasattr(dash, "bld_even_var")
+        # Building tab có bld_even_var (đồng bộ với Web/Profile v2)
+        assert hasattr(dash, "bld_even_var")
+        assert dash.bld_even_var.get() is False
+        dash.bld_even_var.set(True)
 
-        # Research tab vẫn giữ res_even_var
+        # Research tab giữ res_even_var
         dash.res_even_var.set(True)
 
         data = dash._collect_unified_profile()
-        assert "even_upgrade" not in data["building"]
-        assert data["research"].get("even_research") is True
+        assert data["building"]["even_upgrade"] is True
+        assert data["research"]["even_research"] is True
 
         # Đặt lại False rồi nạp lại từ data
+        dash.bld_even_var.set(False)
         dash.res_even_var.set(False)
+        assert dash.bld_even_var.get() is False
         assert dash.res_even_var.get() is False
 
-        # Tương thích ngược: Nạp profile cũ có chứa cả even_upgrade ở building
-        old_profile = dict(data)
-        old_profile["building"]["even_upgrade"] = True
-        dash._apply_unified_profile(old_profile)
+        dash._apply_unified_profile(data)
+        assert dash.bld_even_var.get() is True
         assert dash.res_even_var.get() is True
     finally:
         dash.destroy()
@@ -892,8 +922,8 @@ def test_dashboard_ditrai_ui_controls(monkeypatch):
         dash.dt_dest_x_var.set("123")
         dash.dt_dest_y_var.set("456")
         profile = dash._collect_unified_profile()
-        assert profile.get("ditrai", {}).get("dest_x") == "123"
-        assert profile.get("ditrai", {}).get("dest_y") == "456"
+        assert profile.get("ditrai", {}).get("dest_x") == 123
+        assert profile.get("ditrai", {}).get("dest_y") == 456
 
         dash.dt_dest_x_var.set("")
         dash.dt_dest_y_var.set("")
@@ -1227,7 +1257,8 @@ def test_dashboard_save_unified_profile_with_grouped_buildings(tmp_path, monkeyp
         import json
         saved_data = json.loads(saved_file.read_text(encoding="utf-8"))
         assert "building" in saved_data
-        plans = saved_data["building"]["plans"]
+        assert "plans" not in saved_data["building"]
+        plans = saved_data["building"]["cities"]["15230"]["plans"]
         assert len(plans) == 3
         # Đảm bảo các ô trong group_3 đều được lưu phẳng với đúng pid
         pids = [p["pid"] for p in plans]
@@ -1519,24 +1550,23 @@ def test_dashboard_battle_tab_controls_and_profile():
         prof = dash._collect_unified_profile()
         assert "combat" in prof
         assert prof["combat"]["auto_counter_formation"] is True
-        assert prof["combat"]["formation_window_seconds"] == "15"
+        assert prof["combat"]["formation_window_seconds"] == 15
         assert prof["combat"]["skip_confused_enemy"] is True
         assert prof["combat"]["leave_boss_last"] is True
         assert prof["combat"]["auto_cleanse_confusion"] is True
-        assert prof["combat"]["emergency_retreat_threshold"] == "0"
+        assert prof["combat"]["emergency_retreat_threshold"] == 0
 
         # 3. Nạp hồ sơ cấu hình tuỳ chỉnh và kiểm tra đồng bộ lên UI
         custom_cfg = {
             "combat": {
                 "auto_counter_formation": False,
-                "formation_window_seconds": "10",
-                "attack_action_mode": "fixed",
-                "action_combo_idx": 2,
+                "formation_window_seconds": 10,
+                "attack_action_mode": "fixed_10",
                 "skip_confused_enemy": False,
                 "leave_boss_last": False,
                 "auto_cleanse_confusion": False,
-                "emergency_retreat_threshold": "25",
-                "stratagem_combo_idx": 1,
+                "emergency_retreat_threshold": 25,
+                "stratagem_id": 93,
             }
         }
         loaded = dash._apply_unified_profile(custom_cfg)
@@ -1737,11 +1767,11 @@ def test_dashboard_resource_config_and_cities_profile_sync(tmp_path):
         # Đọc profile kiểm tra xem có lưu section resource và resource_cities không
         profile = json.loads(saved.read_text(encoding="utf-8"))
         assert "resource" in profile, "Profile thiếu section 'resource'"
-        assert profile["resource"]["gold_threshold"] == "50000000"
-        assert profile["resource"]["wood_pct"] == "60"
+        assert profile["resource"]["gold_threshold"] == 50000000
+        assert profile["resource"]["wood_pct"] == 60
         assert profile["resource"]["prefer_market_buy"] is True
         assert profile["resource"]["auto_sell_resource"] is True
-        assert profile["resource"]["sell_threshold_pct"] == "95"
+        assert profile["resource"]["sell_threshold_pct"] == 95
         assert set(profile["resource"]["resource_cities"]) == {15230, 15237}
 
         # 3. Reset giao diện về mặc định
@@ -1919,12 +1949,12 @@ def test_dashboard_goi_man_target_level_options():
         assert dash.gm_target_options[7] == (7, "Cấp 7 - Hung Nô")
         assert dash.gm_target_options[10] == (10, "Cấp 10 - Hổ Báo Kỵ")
 
-        # Chọn Cấp 7 - Hung Nô (index 7)
-        dash.gm_mode_combo.current(7)
+        # Chọn Cấp 7 - Hung Nô qua MultiSelectDropdown
+        dash.gm_target_dropdown.set_selected([7])
         assert dash._get_gm_target_type() == 7
 
-        # Chọn Vong Linh (index 0)
-        dash.gm_mode_combo.current(0)
+        # Chọn Vong Linh (301) qua MultiSelectDropdown
+        dash.gm_target_dropdown.set_selected([301])
         assert dash._get_gm_target_type() == 301
     finally:
         dash.destroy()
@@ -1951,16 +1981,22 @@ def test_dashboard_multiselect_dropdown_sync():
         assert dash.bm_mantypes_dropdown.get_selected() == [7, 8, 9, 10]
         assert "7,8,9,10" in dash.bm_mantypes_var.get()
 
-        # 3. Profile collect & apply sync
+        # 3. Profile collect & apply sync (binh_man lưu per-base trong bases[bid])
+        dash._loaded(dummy_roster())
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
+        dash.bm_mantypes_dropdown.set_selected([7, 8, 9, 10])
         profile = dash._collect_unified_profile()
         assert profile["goi_man"]["target_types"] == [val for val, _ in dash.gm_target_options]
-        assert profile["binh_man"]["target_types"] == [7, 8, 9, 10]
+        assert profile["binh_man"]["bases"]["15230"]["target_types"] == [7, 8, 9, 10]
 
         # Thay đổi dữ liệu và nạp lại
         dash._apply_unified_profile({
             "goi_man": {"target_types": [7, 8]},
-            "binh_man": {"target_types": [5, 6, 7]},
+            "binh_man": {"bases": {"15230": {"target_types": [5, 6, 7]}}},
         })
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
         assert set(dash.gm_target_dropdown.get_selected()) == {7, 8}
         assert set(dash.bm_mantypes_dropdown.get_selected()) == {5, 6, 7}
     finally:
@@ -2179,6 +2215,11 @@ def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_syn
         assert dash.bm_auto_morale_var.get() is True
         assert dash.bm_min_morale_var.get() == "95"
 
+        r = dummy_roster()
+        dash._loaded(r)
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
+
         # 3. Thay đổi giá trị và kiểm tra _collect_unified_profile
         dash.gm_target_inf_var.set("2000")
         dash.gm_target_cav_var.set("3000")
@@ -2195,19 +2236,20 @@ def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_syn
         dash.bm_min_morale_var.set("85")
 
         prof = dash._collect_unified_profile()
-        assert prof["goi_man"]["target_infantry"] == "2000"
-        assert prof["goi_man"]["target_cavalry"] == "3000"
-        assert prof["goi_man"]["target_archers"] == "1000"
+        assert prof["goi_man"]["target_infantry"] == 2000
+        assert prof["goi_man"]["target_cavalry"] == 3000
+        assert prof["goi_man"]["target_archers"] == 1000
         assert prof["goi_man"]["auto_recruit"] is False
         assert prof["goi_man"]["auto_morale"] is True
-        assert prof["goi_man"]["min_morale"] == "90"
+        assert prof["goi_man"]["min_morale"] == 90
 
-        assert prof["binh_man"]["target_infantry"] == "4000"
-        assert prof["binh_man"]["target_cavalry"] == "500"
-        assert prof["binh_man"]["target_archers"] == "2500"
-        assert prof["binh_man"]["auto_recruit"] is True
-        assert prof["binh_man"]["auto_morale"] is False
-        assert prof["binh_man"]["min_morale"] == "85"
+        b15230 = prof["binh_man"]["bases"]["15230"]
+        assert b15230["target_infantry"] == 4000
+        assert b15230["target_cavalry"] == 500
+        assert b15230["target_archers"] == 2500
+        assert b15230["auto_recruit"] is True
+        assert b15230["auto_morale"] is False
+        assert b15230["min_morale"] == 85
 
         # 4. Lưu profile ra file và nạp lại qua _apply_unified_profile
         prof_file = tmp_path / "army_profile.json"
@@ -2219,6 +2261,8 @@ def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_syn
 
         ok, msg = dash._load_unified_profile(prof_file)
         assert ok is True
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
         assert dash.gm_target_inf_var.get() == "2000"
         assert dash.gm_target_cav_var.get() == "3000"
         assert dash.gm_target_arc_var.get() == "1000"
@@ -2234,8 +2278,6 @@ def test_dashboard_binhman_and_goiman_army_provisioning_controls_and_profile_syn
         assert dash.bm_min_morale_var.get() == "85"
 
         # 5. Kiểm tra _create_goiman_task và _create_binhman_task nhận TargetArmy
-        r = dummy_roster()
-        dash._loaded(r)
         dash.gm_city_combo.current(0)
         dash._on_gm_city_selected()
         gm_task = dash._create_goiman_task()
@@ -2273,24 +2315,26 @@ def test_dashboard_multi_base_binhman_treeview_and_independent_configs(tmp_path)
         assert "15237" in children
         assert "-1085" in children
 
-        # 2. Cấu hình căn cứ 1 (ThànhChinh 15230): mode 2, radius 12, threshold 45, target_inf 5000
+        # 2. Cấu hình căn cứ 1 (ThànhChinh 15230): mode 2, radius 12, stamina_threshold 45, army_threshold 50, target_inf 5000
         dash.bm_bases_tree.selection_set("15230")
         dash._on_bm_bases_tree_select()
         dash.bm_mode_var.set(2)
         dash._on_bm_mode_changed()
         dash.bm_radius_var.set("12")
-        dash.bm_threshold_var.set("45")
+        dash.bm_stamina_threshold_var.set("45")
+        dash.bm_army_threshold_var.set("50")
         dash.bm_target_inf_var.set("5000")
         dash._save_bm_current_base_config()
 
-        # 3. Chuyển sang Doanh trại (-1085): mode 1, radius 8, threshold 20, target_inf 2000
+        # 3. Chuyển sang Doanh trại (-1085): mode 1, radius 8, stamina_threshold 20, army_threshold 25, target_inf 2000
         dash.bm_bases_tree.selection_set("-1085")
         dash._on_bm_bases_tree_select()
         assert dash._current_bm_base_id == -1085
         dash.bm_mode_var.set(1)
         dash._on_bm_mode_changed()
         dash.bm_radius_var.set("8")
-        dash.bm_threshold_var.set("20")
+        dash.bm_stamina_threshold_var.set("20")
+        dash.bm_army_threshold_var.set("25")
         dash.bm_target_inf_var.set("2000")
         dash._save_bm_current_base_config()
 
@@ -2300,7 +2344,8 @@ def test_dashboard_multi_base_binhman_treeview_and_independent_configs(tmp_path)
         assert dash._current_bm_base_id == 15230
         assert dash.bm_mode_var.get() == 2
         assert dash.bm_radius_var.get() == "12"
-        assert dash.bm_threshold_var.get() == "45"
+        assert dash.bm_stamina_threshold_var.get() == "45"
+        assert dash.bm_army_threshold_var.get() == "50"
         assert dash.bm_target_inf_var.get() == "5000"
 
         # 5. Kiểm tra nút chọn tất cả / bỏ tất cả căn cứ
@@ -2324,12 +2369,14 @@ def test_dashboard_multi_base_binhman_treeview_and_independent_configs(tmp_path)
         assert ok is True
         assert 15230 in dash.bm_base_configs
         assert -1085 in dash.bm_base_configs
-        assert str(dash.bm_base_configs[15230].radius) == "12"
-        assert str(dash.bm_base_configs[15230].threshold) == "45"
-        assert str(dash.bm_base_configs[15230].target_infantry) == "5000"
-        assert str(dash.bm_base_configs[-1085].radius) == "8"
-        assert str(dash.bm_base_configs[-1085].threshold) == "20"
-        assert str(dash.bm_base_configs[-1085].target_infantry) == "2000"
+        assert dash.bm_base_configs[15230].radius == 12
+        assert dash.bm_base_configs[15230].stamina_threshold == 45
+        assert dash.bm_base_configs[15230].army_threshold == 50
+        assert dash.bm_base_configs[15230].target_infantry == 5000
+        assert dash.bm_base_configs[-1085].radius == 8
+        assert dash.bm_base_configs[-1085].stamina_threshold == 20
+        assert dash.bm_base_configs[-1085].army_threshold == 25
+        assert dash.bm_base_configs[-1085].target_infantry == 2000
     finally:
         dash.destroy()
 
@@ -2380,9 +2427,9 @@ def test_dashboard_multi_base_binhman_new_base_safety_defaults():
         for b in r.bases:
             cfg = dash.bm_base_configs[b.id]
             assert cfg.enabled is False
-            assert cfg.target_infantry == "0"
-            assert cfg.target_cavalry == "0"
-            assert cfg.target_archers == "0"
+            assert cfg.target_infantry == 0
+            assert cfg.target_cavalry == 0
+            assert cfg.target_archers == 0
             # Generals: mặc định chọn tất cả võ tướng trong căn cứ đó
             vos = [g.id for g in r.generals_of(b.id) if g.role == "vo"]
             assert set(cfg.generals) == set(vos)
@@ -2391,40 +2438,68 @@ def test_dashboard_multi_base_binhman_new_base_safety_defaults():
 
 
 def test_dashboard_multi_base_binhman_legacy_backward_compatibility(tmp_path):
+    """Schema v2: bỏ qua các khóa phẳng cũ của binh_man (không có 'bases'), chỉ nạp đúng binh_man.bases."""
     dash = safe_dashboard()
     try:
         r = dummy_roster()
         dash._loaded(r)
 
-        # Giả lập file profile cũ không có trường 'bases'
+        # 1. File profile cũ không có trường 'bases' -> các khóa phẳng bị bỏ qua
         old_data = {
             "binh_man": {
                 "mode": 2,
-                "radius": "14",
-                "threshold": "55",
+                "radius": 14,
+                "threshold": 55,
                 "mantypes": "7,8",
                 "generals": [417506],
-                "target_infantry": "3000",
+                "target_infantry": 3000,
             }
         }
         prof_file = tmp_path / "old_profile.json"
         with open(prof_file, "w", encoding="utf-8") as f:
             json.dump(old_data, f)
 
-        # Xóa cấu hình hiện tại để test nạp profile cũ
-        dash.bm_base_configs.clear()
         ok, _msg = dash._load_unified_profile(prof_file)
         assert ok is True
+        cfg_default = dash.bm_base_configs[15230]
+        assert cfg_default.enabled is False
+        assert cfg_default.target_infantry == 0
 
-        # Tương thích ngược: hồ sơ cũ được tự động ánh xạ vào căn cứ đang hoạt động hoặc đầu tiên (15230)
+        # 2. File v2 có 'bases' nạp đúng cấu hình độc lập
+        v2_data = {
+            "version": 2,
+            "binh_man": {
+                "interval": 15,
+                "bases": {
+                    "15230": {
+                        "name": "ThanhChinh",
+                        "enabled": True,
+                        "mode": 2,
+                        "radius": 14,
+                        "stamina_threshold": 55,
+                        "army_threshold": 45,
+                        "target_types": [7, 8],
+                        "generals": [417506],
+                        "target_infantry": 3000,
+                    }
+                },
+            },
+        }
+        v2_file = tmp_path / "v2_bm_profile.json"
+        v2_file.write_text(json.dumps(v2_data), encoding="utf-8")
+
+        dash.bm_base_configs.clear()
+        ok2, _msg2 = dash._load_unified_profile(v2_file)
+        assert ok2 is True
         assert 15230 in dash.bm_base_configs
         cfg = dash.bm_base_configs[15230]
         assert cfg.enabled is True
         assert cfg.mode == 2
-        assert str(cfg.radius) == "14"
-        assert str(cfg.threshold) == "55"
+        assert cfg.radius == 14
+        assert cfg.stamina_threshold == 55
+        assert cfg.army_threshold == 45
         assert cfg.generals == [417506]
-        assert str(cfg.target_infantry) == "3000"
+        assert cfg.target_infantry == 3000
     finally:
         dash.destroy()
 
@@ -2506,23 +2581,19 @@ def test_dashboard_combat_log_and_manual_clear_buttons():
 
 
 def test_dashboard_crafting_ui_and_actions():
-    """Kiểm tra điều khiển Chế Tạo Quân Giới trên Tab Tổng quan (ADR-0031)."""
+    """Kiểm tra điều khiển Chế Tạo Quân Giới trên Tab Tổng quan (ADR-0031 / v2)."""
     dash = safe_dashboard()
     try:
         dash._loaded(dummy_roster())
         assert hasattr(dash, "craft_city_combo")
-        assert hasattr(dash, "craft_weapon_combo")
+        assert hasattr(dash, "craft_weapon_dropdown")
+        assert not hasattr(dash, "craft_weapon_combo")
         assert hasattr(dash, "craft_amount_var")
         assert hasattr(dash, "craft_interval_var")
         assert dash.craft_interval_var.get() == "5"
         assert hasattr(dash, "craft_enable_var")
         assert hasattr(dash, "craft_tree")
         assert dash.craft_tree.heading("interval")["text"] == "Chu kỳ (phút)"
-
-        # Kiểm tra danh sách vũ khí trong dropdown có 67 loại
-        vals = dash.craft_weapon_combo["values"]
-        assert len(vals) == 67
-        assert "101. Thấu giáp thương (Binh khí)" in vals[0]
 
         # Kiểm tra bảng danh sách thành
         children = dash.craft_tree.get_children()
@@ -2533,10 +2604,7 @@ def test_dashboard_crafting_ui_and_actions():
         dash._select_craft_city_by_id(first_cid)
 
         # Chỉnh cấu hình: chọn Cung nỗ (201), số lượng 2000, chu kỳ 15 phút, bật
-        for idx, item in enumerate(dash.craft_weapon_combo["values"]):
-            if item.startswith("201."):
-                dash.craft_weapon_combo.current(idx)
-                break
+        dash.craft_weapon_dropdown.set_selected([201])
         dash.craft_amount_var.set("2000")
         dash.craft_interval_var.set("15")
         dash.craft_enable_var.set(True)
@@ -2544,9 +2612,9 @@ def test_dashboard_crafting_ui_and_actions():
 
         assert first_cid in dash.craft_configs
         cfg = dash.craft_configs[first_cid]
-        assert cfg.weapon_id == 201
-        assert cfg.amount == "2000"
-        assert cfg.interval == "15"
+        assert cfg.weapon_ids == [201]
+        assert cfg.amount == 2000
+        assert cfg.interval == 15
         assert cfg.enabled is True
 
         # Kiểm tra hiển thị trên treeview
@@ -2560,7 +2628,7 @@ def test_dashboard_crafting_ui_and_actions():
 
 
 def test_dashboard_crafting_profile_sync(tmp_path):
-    """Kiểm tra nạp và lưu cấu hình Chế Tạo Quân Giới qua Unified Profile (ADR-0031)."""
+    """Kiểm tra nạp và lưu cấu hình Chế Tạo Quân Giới qua Unified Profile (ADR-0031 / v2)."""
     dash = safe_dashboard()
     try:
         dash._loaded(dummy_roster())
@@ -2569,16 +2637,16 @@ def test_dashboard_crafting_profile_sync(tmp_path):
         c2_id = 15237
         dash.craft_configs[c1_id] = CityCraftConfig(
             city_id=c1_id,
-            weapon_id=301,  # Ngư lân giáp
-            amount="5000",
-            interval="120",
+            weapon_ids=[301],  # Ngư lân giáp
+            amount=5000,
+            interval=120,
             enabled=True,
         )
         dash.craft_configs[c2_id] = CityCraftConfig(
             city_id=c2_id,
-            weapon_id=401,  # Tuyệt địa mã
-            amount="3000",
-            interval="90",
+            weapon_ids=[401],  # Tuyệt địa mã
+            amount=3000,
+            interval=90,
             enabled=False,
         )
         dash._sync_craft_ui_from_current_city()
@@ -2587,7 +2655,8 @@ def test_dashboard_crafting_profile_sync(tmp_path):
         assert "crafting" in prof_dict
         assert "cities" in prof_dict["crafting"]
         assert str(c1_id) in prof_dict["crafting"]["cities"]
-        assert prof_dict["crafting"]["cities"][str(c1_id)]["weapon_id"] == 301
+        assert prof_dict["crafting"]["cities"][str(c1_id)]["weapon_ids"] == [301]
+        assert "weapon_id" not in prof_dict["crafting"]["cities"][str(c1_id)]
         assert prof_dict["crafting"]["cities"][str(c1_id)]["enabled"] is True
 
         # Xóa cấu hình hiện tại và test nạp lại
@@ -2595,12 +2664,12 @@ def test_dashboard_crafting_profile_sync(tmp_path):
         sections = dash._apply_unified_profile(prof_dict)
         assert "Chế Tạo Quân Giới" in sections
         assert c1_id in dash.craft_configs
-        assert dash.craft_configs[c1_id].weapon_id == 301
-        assert dash.craft_configs[c1_id].amount == "5000"
+        assert dash.craft_configs[c1_id].weapon_ids == [301]
+        assert dash.craft_configs[c1_id].amount == 5000
         assert dash.craft_configs[c1_id].enabled is True
 
         assert c2_id in dash.craft_configs
-        assert dash.craft_configs[c2_id].weapon_id == 401
+        assert dash.craft_configs[c2_id].weapon_ids == [401]
         assert dash.craft_configs[c2_id].enabled is False
     finally:
         dash.destroy()
@@ -2634,7 +2703,7 @@ def test_dashboard_overview_two_columns_and_multi_crafting():
         assert cid in dash.craft_configs
         cfg = dash.craft_configs[cid]
         assert cfg.weapon_ids == [101, 201, 301]
-        assert cfg.weapon_id == 101
+        assert not hasattr(cfg, "weapon_id")
 
         # Kiểm tra hiển thị Treeview: báo '3 loại'
         row_vals = dash.craft_tree.item(str(cid), "values")
@@ -2716,14 +2785,14 @@ def test_notification_and_boss_capture_gui():
         # 2. _build_combat_config
         dash.bt_auto_capture_boss_var.set(True)
         dash.bt_capture_morale_var.set("55")
-        dash.notification_config.notify_telegram = True
+        dash.notification_config.telegram_enabled = True
         dash.notification_config.telegram_bot_token = "123:ABC"
 
         cfg = dash._build_combat_config()
         assert cfg.auto_capture_boss is True
         assert cfg.capture_boss_max_morale == 55
         assert cfg.notification_config is not None
-        assert cfg.notification_config.notify_telegram is True
+        assert cfg.notification_config.telegram_enabled is True
 
         # 3. Notification Settings Dialog
         dash._open_notification_settings_dialog()
@@ -2748,7 +2817,7 @@ def test_notification_and_boss_capture_gui():
             mock_dispatch.assert_called_once()
             call_kwargs = mock_dispatch.call_args.kwargs
             assert call_kwargs["boss_name"] == "[Thử Nghiệm] Tào Tháo"
-            assert call_kwargs["config"].notify_desktop_toast is True
+            assert call_kwargs["config"].desktop_enabled is True
 
         # Destroy dialog
         dash._notify_win.destroy()
@@ -2786,7 +2855,7 @@ def test_notification_and_boss_capture_gui():
         prof = dash._collect_unified_profile()
         assert "notifications" in prof
         assert prof["combat"]["auto_capture_boss"] is True
-        assert prof["combat"]["capture_boss_max_morale"] == "55"
+        assert prof["combat"]["capture_boss_max_morale"] == 55
         assert prof["notifications"]["telegram_bot_token"] == "123:ABC"
         assert prof["notifications"]["equipment_shortage_alert_enabled"] is False
         assert prof["notifications"]["boss_alert_enabled"] is False
@@ -3310,7 +3379,7 @@ def test_dashboard_explore_profile_save_load_and_model():
         assert profile["logistics"]["auto_explore"] is True
         assert profile["logistics"]["explore_use_whip"] is False
         assert profile["logistics"]["explore_use_coin"] is True
-        assert profile["logistics"]["explore_turns"] == "7"
+        assert profile["logistics"]["explore_turns"] == 7
 
         # Reset UI rồi nạp lại từ profile
         dash.aux_explore_var.set(False)
@@ -3332,12 +3401,12 @@ def test_dashboard_explore_profile_save_load_and_model():
             "auto_explore": True,
             "explore_use_whip": True,
             "explore_use_coin": True,
-            "explore_turns": "5",
+            "explore_turns": 5,
         })
         assert lp.auto_explore is True
         assert lp.explore_use_whip is True
         assert lp.explore_use_coin is False
-        assert lp.explore_turns == "5"
+        assert lp.explore_turns == 5
     finally:
         dash.destroy()
 
@@ -3742,14 +3811,14 @@ def test_dashboard_attack_action_combos_include_counterattack_14():
         # Kiểm tra _build_combat_config với Phản kích (14) và Tấn công phổ thông (1) không bị đụng chuỗi con "1"
         dash.bt_action_mode_combo.current(4)
         dash._on_bt_action_mode_changed()
-        assert dash.bt_action_mode_var.get() == "fixed"
+        assert dash.bt_action_mode_var.get() == "fixed_14"
         cfg_counter = dash._build_combat_config()
         assert cfg_counter.attack_action_mode == "fixed"
         assert cfg_counter.fixed_action_id == 14
 
         dash.bt_action_mode_combo.current(5)
         dash._on_bt_action_mode_changed()
-        assert dash.bt_action_mode_var.get() == "fixed"
+        assert dash.bt_action_mode_var.get() == "fixed_1"
         cfg_basic = dash._build_combat_config()
         assert cfg_basic.attack_action_mode == "fixed"
         assert cfg_basic.fixed_action_id == 1
@@ -3779,7 +3848,7 @@ def test_dashboard_binhman_goiman_attack_action_config_runtime_and_profile(tmp_p
         # 1. Gọi Man chọn "Cố định Phản kích (14)" (index 4)
         dash.gm_action_mode_combo.current(4)
         dash._on_gm_action_mode_changed()
-        assert dash.gm_action_mode_var.get() == "fixed"
+        assert dash.gm_action_mode_var.get() == "fixed_14"
 
         gm_task = dash._create_goiman_task()
         assert gm_task is not None
@@ -3834,11 +3903,9 @@ def test_dashboard_binhman_goiman_attack_action_config_runtime_and_profile(tmp_p
         ok, _msg = dash._load_unified_profile(prof_file)
         assert ok is True
         assert dash.gm_action_mode_combo.current() == 4
-        assert dash.gm_action_mode_var.get() == "fixed"
-        assert dash.bm_base_configs[15230].action_combo_idx == 4
-        assert dash.bm_base_configs[15230].attack_action_mode == "fixed"
-        assert dash.bm_base_configs[-1085].action_combo_idx == 3
-        assert dash.bm_base_configs[-1085].attack_action_mode == "fixed"
+        assert dash.gm_action_mode_var.get() == "fixed_14"
+        assert dash.bm_base_configs[15230].attack_action_mode == "fixed_14"
+        assert dash.bm_base_configs[-1085].attack_action_mode == "fixed_11"
 
         dash.bm_bases_tree.selection_set("15230")
         dash._on_bm_bases_tree_select()
@@ -4008,6 +4075,9 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
         assert dash.bm_min_tactician_stamina_var.get() == "30"
 
         # 2. Thay đổi và đồng bộ profile save/load
+        dash._loaded(dummy_roster())
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
         dash.gm_auto_swap_tactician_var.set(True)
         dash.gm_min_tactician_stamina_var.set("40")
         dash.bm_auto_swap_tactician_var.set(True)
@@ -4015,9 +4085,9 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
 
         prof = dash._collect_unified_profile()
         assert prof["goi_man"]["auto_swap_tactician"] is True
-        assert prof["goi_man"]["min_tactician_stamina"] == "40"
-        assert prof["binh_man"]["auto_swap_tactician"] is True
-        assert prof["binh_man"]["min_tactician_stamina"] == "35"
+        assert prof["goi_man"]["min_tactician_stamina"] == 40
+        assert prof["binh_man"]["bases"]["15230"]["auto_swap_tactician"] is True
+        assert prof["binh_man"]["bases"]["15230"]["min_tactician_stamina"] == 35
 
         pfile = tmp_path / "tac_swap_profile.json"
         dash._save_unified_profile(pfile)
@@ -4028,6 +4098,8 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
 
         ok, _ = dash._load_unified_profile(pfile)
         assert ok is True
+        dash.bm_bases_tree.selection_set("15230")
+        dash._on_bm_bases_tree_select()
         assert dash.gm_auto_swap_tactician_var.get() is True
         assert dash.gm_min_tactician_stamina_var.get() == "40"
         assert dash.bm_auto_swap_tactician_var.get() is True
@@ -4035,7 +4107,6 @@ def test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision(tmp
 
         # 3. Truyền vào GoiMan và BinhMan task
         r = dummy_roster()
-        dash._loaded(r)
         dash.gm_city_combo.current(0)
         dash._on_gm_city_selected()
         gm_task = dash._create_goiman_task()
@@ -4373,6 +4444,7 @@ def test_dashboard_civil_leveling_dialog_and_profile_roundtrip(tmp_path):
 
 
 def test_dashboard_loads_legacy_goi_dan_profile_json_and_saves_goi_man(tmp_path):
+    """Schema v2: bỏ qua khóa legacy goi_dan, chỉ nạp & lưu khóa chuẩn goi_man với số nguyên."""
     import json
 
     dash = safe_dashboard()
@@ -4385,11 +4457,11 @@ def test_dashboard_loads_legacy_goi_dan_profile_json_and_saves_goi_man(tmp_path)
                     "version": 1,
                     "goi_dan": {
                         "city_id": 15230,
-                        "radius": "13",
-                        "interval": "18",
+                        "radius": 13,
+                        "interval": 18,
                         "target_types": [8, 9],
                         "generals": [417506],
-                        "target_infantry": "2200",
+                        "target_infantry": 2200,
                         "even_troops": True,
                         "caller_enabled": True,
                         "caller_username": "alt_old",
@@ -4401,25 +4473,57 @@ def test_dashboard_loads_legacy_goi_dan_profile_json_and_saves_goi_man(tmp_path)
             ),
             encoding="utf-8",
         )
-        ok, msg = dash._load_unified_profile(legacy_file)
+        ok, _msg = dash._load_unified_profile(legacy_file)
         assert ok is True
-        assert "Gọi Man" in msg
+        # goi_dan bị bỏ qua hoàn toàn -> giữ giá trị mặc định
+        assert dash.gm_radius_var.get() == "5"
+        assert dash.gm_interval_var.get() == "10"
+        assert dash.gm_caller_user_var.get() == ""
+
+        # File v2 chuẩn goi_man nạp đúng và lưu ra goi_man kiểu số nguyên
+        v2_file = tmp_path / "auto_profile_v2.json"
+        v2_file.write_text(
+            json.dumps(
+                {
+                    "version": 2,
+                    "goi_man": {
+                        "city_id": 15230,
+                        "radius": 13,
+                        "interval": 18,
+                        "target_types": [8, 9],
+                        "generals": [417506],
+                        "target_infantry": 2200,
+                        "even_troops": True,
+                        "caller_enabled": True,
+                        "caller_username": "alt_v2",
+                        "scan_full_map": False,
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        ok2, msg2 = dash._load_unified_profile(v2_file)
+        assert ok2 is True
+        assert "Gọi Man" in msg2
         assert dash.gm_radius_var.get() == "13"
         assert dash.gm_interval_var.get() == "18"
         assert set(dash.gm_target_dropdown.get_selected()) == {8, 9}
         assert dash.gm_target_inf_var.get() == "2200"
         assert dash.gm_even_troops_var.get() is True
         assert dash.gm_caller_enabled_var.get() is True
-        assert dash.gm_caller_user_var.get() == "alt_old"
+        assert dash.gm_caller_user_var.get() == "alt_v2"
         assert dash.gm_scan_full_map_var.get() is False
 
         out_file = tmp_path / "auto_profile_saved.json"
         dash._save_unified_profile(out_file)
         saved = json.loads(out_file.read_text(encoding="utf-8"))
+        assert saved["version"] == 2
         assert "goi_man" in saved
         assert "goi_dan" not in saved
-        assert saved["goi_man"]["radius"] == "13"
-        assert saved["goi_man"]["caller_username"] == "alt_old"
+        assert saved["goi_man"]["radius"] == 13
+        assert saved["goi_man"]["caller_username"] == "alt_v2"
     finally:
         dash.destroy()
 

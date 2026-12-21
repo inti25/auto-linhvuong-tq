@@ -1054,16 +1054,16 @@
 
     if (!state.selectedBldCityId && bases.length) state.selectedBldCityId = bases[0].id;
     const curBldCid = state.selectedBldCityId;
-    const curCityCfg = bld.cities[String(curBldCid)] || { enabled: false, resource: false, plans: [] };
+    const curCityCfg = bld.cities[String(curBldCid)] || { enabled: false, plans: [] };
     const plans = curCityCfg.plans || [];
 
-    const boxNames = [
-      "1: Dân Sinh Bảo Nang",
-      "6: Dân Sinh Bảo Phiên",
-      "11: Dân Sinh Bảo Hạp",
-      "16: Dân Sinh Bảo Độc",
-      "24: Dân Sinh Bảo Đỉnh",
-      "35: Bạch Kim Tài Nguyên Lễ Hộp",
+    const boxOpts = state.meta?.box_options || [
+      { id: 1, label: "1: Dân Sinh Bảo Nang" },
+      { id: 6, label: "6: Dân Sinh Bảo Phiên" },
+      { id: 11, label: "11: Dân Sinh Bảo Hạp" },
+      { id: 16, label: "16: Dân Sinh Bảo Độc" },
+      { id: 24, label: "24: Dân Sinh Bảo Đỉnh" },
+      { id: 35, label: "35: Bạch Kim Tài Nguyên Lễ Hộp" },
     ];
     const mkOpts = (list, selId, lbl = "display_name") => list.map((x) => `<option value="${x.id}" ${String(x.id) === String(selId) ? "selected" : ""}>${esc(x[lbl])}</option>`).join("");
     const chestSel = state.chestType || state.meta?.chests?.[0]?.name || "";
@@ -1235,7 +1235,7 @@
                     return `<tr class="bld-base-row ${b.id === curBldCid ? "selected" : ""}" data-bid="${b.id}">
                       <td>${esc(b.name)}</td>
                       <td><input type="checkbox" class="base-bld-chk" data-bid="${b.id}" ${c.enabled ? "checked" : ""}/></td>
-                      <td><input type="checkbox" class="base-res-chk" data-bid="${b.id}" ${c.resource || rsrc.resource_cities.includes(b.id) ? "checked" : ""}/></td>
+                      <td><input type="checkbox" class="base-res-chk" data-bid="${b.id}" ${(rsrc.resource_cities || []).includes(b.id) ? "checked" : ""}/></td>
                       <td><input type="radio" name="nc-city" class="base-nc-rad" data-bid="${b.id}" ${isNc ? "checked" : ""}/></td>
                     </tr>`;
                   }).join("")}
@@ -1270,7 +1270,7 @@
             <div class="form-row">
               <label>Slots <select id="bld-slots">${[1, 2, 3].map((n) => `<option ${Number(bld.slots) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
               <label><input id="bld-speedup" type="checkbox" ${bld.auto_speedup ? "checked" : ""}/> Tăng tốc</label>
-              <select id="bld-spd-item">${["Ngân Bảo", "Coin", "Lệnh Bài"].map((x) => `<option ${bld.speedup_item === x ? "selected" : ""}>${x}</option>`).join("")}</select>
+              <select id="bld-spd-item">${["Ngân Bảo", "Coin"].map((x) => `<option ${bld.speedup_item === x ? "selected" : ""}>${x}</option>`).join("")}</select>
               <label title="Đặt ≤ 0 để Xây Xong Ngay (giảm 50% đến ≤1h rồi giảm 1h)">≤ <input id="bld-spd-hrs" type="text" value="${esc(bld.speedup_hours)}" style="width:48px;"/>h (≤0: ngay)</label>
               <label>Chu kỳ <input id="bld-interval" type="number" value="${esc(bld.interval)}" style="width:55px;"/>s</label>
               <label><input id="bld-even" type="checkbox" ${bld.even_upgrade ? "checked" : ""}/> Nâng đồng đều</label>
@@ -1341,7 +1341,10 @@
         <div>
           <div class="card">
             <div class="card-title">📦 Ngưỡng Tài Nguyên & Rương</div>
-            <div class="form-row"><label><input id="rsrc-open-bld" type="checkbox" ${bld.auto_open_box ? "checked" : ""}/> Mở khi thiếu lúc xây dựng</label></div>
+            <div class="form-row">
+              <label><input id="rsrc-open-bld" type="checkbox" ${bld.auto_open_box ? "checked" : ""}/> Mở khi thiếu lúc xây dựng</label>
+              <label><input id="rsrc-open-mon" type="checkbox" ${rsrc.auto_open_box ? "checked" : ""}/> Mở rương khi giám sát TN</label>
+            </div>
             <div class="form-grid" style="margin-bottom:8px;">
               <label>Vàng tối thiểu</label><input id="rsrc-gold" type="text" value="${esc(rsrc.gold_threshold)}"/>
               <label>Gỗ / Sắt / Đá / Thực (%)</label>
@@ -1351,8 +1354,8 @@
                 <input id="rsrc-stone" type="number" value="${esc(rsrc.stone_pct)}" style="width:54px;"/>
                 <input id="rsrc-food" type="number" value="${esc(rsrc.food_pct)}" style="width:54px;"/>
               </div>
-              <label>Rương Vàng</label><select id="rsrc-gbox">${boxNames.map((n, i) => `<option value="${i}" ${Number(rsrc.gold_box_idx) === i ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
-              <label>Rương TN</label><select id="rsrc-tnbox">${boxNames.map((n, i) => `<option value="${i}" ${Number(rsrc.tn_box_idx) === i ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+              <label>Rương Vàng</label><select id="rsrc-gbox">${boxOpts.map((b) => `<option value="${b.id}" ${Number(rsrc.gold_box_id) === b.id ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select>
+              <label>Rương TN</label><select id="rsrc-tnbox">${boxOpts.map((b) => `<option value="${b.id}" ${Number(rsrc.resource_box_id) === b.id ? "selected" : ""}>${esc(b.label)}</option>`).join("")}</select>
             </div>
             <div class="form-row">
               <label><input id="rsrc-prefer-market" type="checkbox" ${rsrc.prefer_market_buy ? "checked" : ""}/> 🏪 Ưu tiên mua ở chợ (Thành có Chợ)</label>
@@ -1519,11 +1522,10 @@
     root.querySelectorAll(".base-res-chk").forEach((chk) => {
       chk.onchange = () => {
         const bid = Number(chk.dataset.bid);
-        bld.cities[String(bid)] = { ...(bld.cities[String(bid)] || {}), resource: chk.checked };
         const set = new Set(rsrc.resource_cities || []);
         if (chk.checked) set.add(bid); else set.delete(bid);
-        rsrc.resource_cities = [...set];
-        scheduleProfileSave({ building: { cities: bld.cities }, resource: { resource_cities: rsrc.resource_cities } });
+        rsrc.resource_cities = [...set].sort((a, b) => a - b);
+        scheduleProfileSave({ resource: { resource_cities: rsrc.resource_cities } });
       };
     });
     root.querySelectorAll(".base-nc-rad").forEach((rad) => {
@@ -1538,8 +1540,8 @@
         slots: Number($("bld-slots").value),
         auto_speedup: $("bld-speedup").checked,
         speedup_item: $("bld-spd-item").value,
-        speedup_hours: $("bld-spd-hrs").value,
-        interval: $("bld-interval").value,
+        speedup_hours: Number($("bld-spd-hrs").value || 0),
+        interval: Number($("bld-interval").value || 20),
         even_upgrade: $("bld-even").checked,
         auto_comfort: $("aux-comfort").checked,
         auto_boost: $("aux-boost").checked,
@@ -1795,26 +1797,26 @@
     // Resource & Aux bindings
     const saveResCfg = () => scheduleProfileSave({
       resource: {
-        gold_threshold: $("rsrc-gold").value,
-        wood_pct: $("rsrc-wood").value,
-        iron_pct: $("rsrc-iron").value,
-        stone_pct: $("rsrc-stone").value,
-        food_pct: $("rsrc-food").value,
-        gold_box_idx: Number($("rsrc-gbox").value),
-        tn_box_idx: Number($("rsrc-tnbox").value),
-        auto_open_box: $("rsrc-open-bld").checked,
+        gold_threshold: Number(String($("rsrc-gold").value || "0").replace(/,/g, "").trim()) || 0,
+        wood_pct: Number($("rsrc-wood").value || 0),
+        iron_pct: Number($("rsrc-iron").value || 0),
+        stone_pct: Number($("rsrc-stone").value || 0),
+        food_pct: Number($("rsrc-food").value || 0),
+        gold_box_id: Number($("rsrc-gbox").value),
+        resource_box_id: Number($("rsrc-tnbox").value),
+        auto_open_box: Boolean($("rsrc-open-mon")?.checked),
         prefer_market_buy: Boolean($("rsrc-prefer-market")?.checked),
         auto_sell_resource: Boolean($("rsrc-auto-sell")?.checked),
-        sell_threshold_pct: String($("rsrc-sell-pct")?.value ?? "90"),
+        sell_threshold_pct: Number($("rsrc-sell-pct")?.value ?? 90),
       },
       logistics: {
         auto_daily_reward: $("aux-daily").checked,
         auto_explore: $("aux-explore").checked,
         explore_use_whip: $("aux-whip").checked,
         explore_use_coin: $("aux-coin").checked,
-        explore_turns: $("aux-turns").value,
-        amount: $("logi-amt").value,
-        transfer_interval: $("xfer-int").value,
+        explore_turns: Number($("aux-turns").value || 1),
+        amount: Number($("logi-amt").value || 1000),
+        transfer_interval: Number($("xfer-int").value || 60),
         tribute_enabled: $("aux-tribute").checked,
         tribute_building_gid: Number($("aux-tribute-gid").value),
         notify_general_visit: $("aux-general-visit").checked,
@@ -1822,10 +1824,13 @@
       training: {
         enabled: $("aux-training").checked,
       },
-      ditrai: { dest_x: $("dt-x").value, dest_y: $("dt-y").value },
+      ditrai: {
+        dest_x: $("dt-x").value.trim() === "" ? null : Number($("dt-x").value),
+        dest_y: $("dt-y").value.trim() === "" ? null : Number($("dt-y").value),
+      },
     });
     ["rsrc-gold", "rsrc-wood", "rsrc-iron", "rsrc-stone", "rsrc-food", "rsrc-gbox", "rsrc-tnbox",
-      "rsrc-prefer-market", "rsrc-auto-sell", "rsrc-sell-pct",
+      "rsrc-open-mon", "rsrc-prefer-market", "rsrc-auto-sell", "rsrc-sell-pct",
       "aux-daily", "aux-explore", "aux-whip", "aux-coin", "aux-turns", "logi-amt", "dt-x", "dt-y", "xfer-int", "aux-tribute", "aux-tribute-gid", "aux-general-visit", "aux-training"].forEach((id) => {
       if ($(id)) {
         $(id).onchange = () => {
@@ -2054,7 +2059,7 @@
       <div class="card">
         <div class="form-row">
           <label>Căn cứ <select id="tp-city">${bases.map((b) => `<option value="${b.id}" ${b.id === cid ? "selected" : ""}>${esc(b.display_name)}</option>`).join("")}</select></label>
-          <label>Chiến dịch <select id="tp-mission">${missions.map((m) => `<option value="${m.idx}" ${Number(tp.mission_idx) === m.idx ? "selected" : ""}>${esc(m.name)} (ID: ${m.id})</option>`).join("")}</select></label>
+          <label>Chiến dịch <select id="tp-mission">${missions.map((m) => `<option value="${m.id}" ${Number(tp.mission_id) === m.id ? "selected" : ""}>${esc(m.name)} (ID: ${m.id})</option>`).join("")}</select></label>
           <label>Bộ <input id="tp-inf" class="input-troops" type="number" value="${esc(tp.target_infantry)}"/></label>
           <label>Kỵ <input id="tp-cav" class="input-troops" type="number" value="${esc(tp.target_cavalry)}"/></label>
           <label>Cung <input id="tp-arc" class="input-troops" type="number" value="${esc(tp.target_archers)}"/></label>
@@ -2081,14 +2086,14 @@
     const syncTp = () => scheduleProfileSave({
       thao_phat: {
         city_id: Number($("tp-city").value),
-        mission_idx: Number($("tp-mission").value),
-        target_infantry: $("tp-inf").value,
-        target_cavalry: $("tp-cav").value,
-        target_archers: $("tp-arc").value,
+        mission_id: Number($("tp-mission").value),
+        target_infantry: Number($("tp-inf").value || 0),
+        target_cavalry: Number($("tp-cav").value || 0),
+        target_archers: Number($("tp-arc").value || 0),
         auto_recruit: $("tp-rec").checked,
         auto_morale: $("tp-mor").checked,
-        min_morale: $("tp-minm").value,
-        interval: $("tp-int").value,
+        min_morale: Number($("tp-minm").value || 0),
+        interval: Number($("tp-int").value || 10),
         generals: [...root.querySelectorAll(".tp-gen-chk:checked")].map((x) => Number(x.dataset.gid)),
       },
     });
@@ -2115,17 +2120,25 @@
     const curBase = bases.find((b) => b.id === bid) || null;
     const bcfg = bm.bases[String(bid)] || {
       name: curBase?.name || "",
-      enabled: false, mode: curBase?.is_camp === false ? 2 : 1, radius: "5", threshold: "30",
-      camp_id: String(bid || ""), parent_city_id: String(cities[0]?.id || ""),
-      target_types: [7, 8, 9, 10], generals: [], target_infantry: "0", target_cavalry: "0", target_archers: "0",
-      auto_recruit: true, auto_morale: true, min_morale: "95",
-      auto_swap_tactician: false, min_tactician_stamina: "30", action_combo_idx: 0,
+      enabled: false, mode: curBase?.is_camp === false ? 2 : 1, radius: 5,
+      camp_id: bid || null, parent_city_id: cities[0]?.id || null,
+      stamina_threshold: 30, army_threshold: 30,
+      target_types: [7, 8, 9, 10], generals: [], target_infantry: 0, target_cavalry: 0, target_archers: 0,
+      auto_recruit: true, auto_morale: true, min_morale: 95,
+      auto_swap_tactician: false, min_tactician_stamina: 30, attack_action_mode: "adaptive",
     };
     bm.bases[String(bid)] = bcfg;
     const allGens = snap.roster.generals || [];
     const gens = allGens.filter((g) => g.city_id === bid && g.role === "vo");
     const manOpts = state.meta?.man_targets || [];
-    const actOpts = state.meta?.attack_action_options || [];
+    const actModes = state.meta?.attack_action_modes || [
+      { id: "adaptive", label: "Tự thích ứng theo binh chủng" },
+      { id: "fixed_13", label: "Cố định Hỏa tiễn (13 - Cung)" },
+      { id: "fixed_10", label: "Cố định Đột kích (10 - Kỵ)" },
+      { id: "fixed_11", label: "Cố định Mãnh công (11 - Bộ)" },
+      { id: "fixed_14", label: "Cố định Phản kích (14)" },
+      { id: "fixed_1", label: "Tấn công phổ thông (1)" },
+    ];
     const isMode2 = Number(bcfg.mode) === 2;
     const selGenIds = new Set((bcfg.generals || []).map(Number));
     const selCount = gens.filter((g) => selGenIds.has(g.id)).length;
@@ -2183,10 +2196,10 @@
               <label>Doanh trại ID <input id="bm-camp-id" type="text" value="${esc(bcfg.camp_id || bid || "")}" style="width:90px;" ${isMode2 ? "disabled" : ""}/></label>
             </div>
             <div class="form-row">
-              <label>Thể lực an toàn (%) <input id="bm-stam-thresh" type="number" min="0" max="100" value="${esc(bcfg.stamina_threshold ?? bcfg.threshold ?? "30")}" style="width:55px;"/></label>
-              <label>Ngưỡng quân an toàn (%) <input id="bm-army-thresh" type="number" min="0" max="100" value="${esc(bcfg.army_threshold ?? bcfg.threshold ?? "30")}" style="width:55px;"/></label>
+              <label>Thể lực an toàn (%) <input id="bm-stam-thresh" type="number" min="0" max="100" value="${esc(bcfg.stamina_threshold ?? 30)}" style="width:55px;"/></label>
+              <label>Ngưỡng quân an toàn (%) <input id="bm-army-thresh" type="number" min="0" max="100" value="${esc(bcfg.army_threshold ?? 30)}" style="width:55px;"/></label>
               <label>Bán kính <input id="bm-rad" type="number" value="${esc(bcfg.radius)}" style="width:55px;"/></label>
-              <label>Chiêu tấn công <select id="bm-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(bcfg.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+              <label>Chiêu tấn công <select id="bm-act">${actModes.map((o) => `<option value="${esc(o.id)}" ${(bcfg.attack_action_mode || "adaptive") === o.id ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
             </div>
             <div class="form-row">
               <label>Bộ <input id="bm-inf" class="input-troops" type="number" value="${esc(bcfg.target_infantry)}"/></label>
@@ -2226,27 +2239,25 @@
 
     const syncBm = () => {
       bcfg.mode = Number(root.querySelector('input[name="bm-mode"]:checked')?.value || 1);
-      bcfg.parent_city_id = $("bm-parent").value;
-      bcfg.camp_id = $("bm-camp-id").value.trim();
-      bcfg.radius = $("bm-rad").value;
-      bcfg.stamina_threshold = $("bm-stam-thresh").value;
-      bcfg.army_threshold = $("bm-army-thresh").value;
-      bcfg.threshold = bcfg.army_threshold;
-      bcfg.action_combo_idx = Number($("bm-act").value);
-      bcfg.target_infantry = $("bm-inf").value;
-      bcfg.target_cavalry = $("bm-cav").value;
-      bcfg.target_archers = $("bm-arc").value;
+      bcfg.parent_city_id = $("bm-parent").value ? Number($("bm-parent").value) : null;
+      bcfg.camp_id = $("bm-camp-id").value.trim() ? Number($("bm-camp-id").value.trim()) : null;
+      bcfg.radius = Number($("bm-rad").value || 5);
+      bcfg.stamina_threshold = Number($("bm-stam-thresh").value || 0);
+      bcfg.army_threshold = Number($("bm-army-thresh").value || 0);
+      bcfg.attack_action_mode = $("bm-act").value || "adaptive";
+      bcfg.target_infantry = Number($("bm-inf").value || 0);
+      bcfg.target_cavalry = Number($("bm-cav").value || 0);
+      bcfg.target_archers = Number($("bm-arc").value || 0);
       bcfg.auto_recruit = $("bm-rec").checked;
       bcfg.even_troops = $("bm-even-troops").checked;
       bcfg.auto_morale = $("bm-mor").checked;
-      bcfg.min_morale = $("bm-minm").value;
+      bcfg.min_morale = Number($("bm-minm").value || 0);
       bcfg.auto_swap_tactician = $("bm-swap-tac").checked;
-      bcfg.min_tactician_stamina = $("bm-min-tac-stam").value;
+      bcfg.min_tactician_stamina = Number($("bm-min-tac-stam").value || 0);
       bcfg.target_types = [...root.querySelectorAll(".bm-mtype:checked")].map((x) => Number(x.value));
-      bcfg.mantypes = bcfg.target_types.join(",");
       bcfg.generals = [...root.querySelectorAll(".bm-gen-chk:checked")].map((x) => Number(x.dataset.gid));
       bm.current_base_id = bid;
-      bm.interval = $("bm-int").value;
+      bm.interval = Number($("bm-int").value || 15);
       const cnt = bcfg.generals.length;
       const lbl = $("bm-gen-count-lbl");
       if (lbl) lbl.textContent = `Đã chọn: ${cnt} tướng (${cnt > 0 ? Math.ceil(cnt / 3) : 0} đợt xuất kích)`;
@@ -2299,7 +2310,14 @@
     const cid = gm.city_id || cities[0]?.id || 0;
     const gens = (snap.roster.generals || []).filter((g) => g.city_id === cid && g.role === "vo");
     const manOpts = [{ id: 301, label: "301: Vong Linh (Bùa 268)" }, ...(state.meta?.man_targets || [])];
-    const actOpts = state.meta?.attack_action_options || [];
+    const actModes = state.meta?.attack_action_modes || [
+      { id: "adaptive", label: "Tự thích ứng theo binh chủng" },
+      { id: "fixed_13", label: "Cố định Hỏa tiễn (13 - Cung)" },
+      { id: "fixed_10", label: "Cố định Đột kích (10 - Kỵ)" },
+      { id: "fixed_11", label: "Cố định Mãnh công (11 - Bộ)" },
+      { id: "fixed_14", label: "Cố định Phản kích (14)" },
+      { id: "fixed_1", label: "Tấn công phổ thông (1)" },
+    ];
 
     root.innerHTML = `
       <div class="card">
@@ -2308,7 +2326,7 @@
           <label>Bán kính <input id="gm-rad" type="number" value="${esc(gm.radius)}" style="width:58px;" ${scanFullMap ? "disabled" : ""}/></label>
           <label><input id="gm-full-map" type="checkbox" ${scanFullMap ? "checked" : ""}/> Quét toàn bản đồ</label>
           <label>Chu kỳ <input id="gm-int" type="number" value="${esc(gm.interval)}" style="width:58px;"/>s</label>
-          <label>Chiêu <select id="gm-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(gm.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+          <label>Chiêu <select id="gm-act">${actModes.map((o) => `<option value="${esc(o.id)}" ${(gm.attack_action_mode || "adaptive") === o.id ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
           <button id="btn-tgl-gm" class="btn-success btn-sm">▶️ Bắt đầu Gọi Man</button>
           <button id="btn-gm-once" class="btn-sm">⚡ Chạy 1 Lượt</button>
         </div>
@@ -2367,24 +2385,22 @@
       scheduleProfileSave({
         goi_man: {
           city_id: Number($("gm-city").value),
-          radius: $("gm-rad").value,
-          interval: $("gm-int").value,
-          action_combo_idx: Number($("gm-act").value),
-          target_infantry: $("gm-inf").value,
-          target_cavalry: $("gm-cav").value,
-          target_archers: $("gm-arc").value,
+          radius: Number($("gm-rad").value || 5),
+          interval: Number($("gm-int").value || 10),
+          attack_action_mode: $("gm-act").value || "adaptive",
+          target_infantry: Number($("gm-inf").value || 0),
+          target_cavalry: Number($("gm-cav").value || 0),
+          target_archers: Number($("gm-arc").value || 0),
           auto_recruit: $("gm-rec").checked,
-          auto_recover: $("gm-rec").checked,
           even_troops: $("gm-even-troops").checked,
           auto_morale: $("gm-mor").checked,
-          min_morale: $("gm-minm").value,
+          min_morale: Number($("gm-minm").value || 0),
           auto_swap_tactician: $("gm-swap-tac").checked,
-          min_tactician_stamina: $("gm-min-tac-stam").value,
+          min_tactician_stamina: Number($("gm-min-tac-stam").value || 0),
           caller_enabled: $("gm-caller-en").checked,
           caller_username: ($("gm-caller-user").value || "").trim(),
           scan_full_map: $("gm-full-map").checked,
           target_types: types.length ? types : [301],
-          target_type: types[0] || 301,
           generals: [...root.querySelectorAll(".gm-gen-chk:checked")].map((x) => Number(x.dataset.gid)),
         },
       });
@@ -2670,7 +2686,7 @@
             <table><thead><tr><th>Bật</th><th>Thành</th><th>Quân Giới</th><th>Số lượng</th><th>Chu kỳ (phút)</th><th>Trạng thái</th></tr></thead>
             <tbody>${cities.map((c) => {
               const cfg = craftCities[String(c.id)] || {};
-              const wids = cfg.weapon_ids?.length ? cfg.weapon_ids : [cfg.weapon_id || 101];
+              const wids = cfg.weapon_ids?.length ? cfg.weapon_ids : [101];
               return `<tr class="cr-row row-clickable ${c.id === state.selectedCraftCityId ? "selected" : ""}" data-cid="${c.id}">
                 <td class="cr-tgl-cell" style="text-align:center;">${cfg.enabled ? "☑" : "☐"}</td>
                 <td>${esc(c.name)}</td>
@@ -2826,10 +2842,9 @@
         const finalWids = wids.length ? wids : [101];
         craftCities[String(state.selectedCraftCityId)] = {
           city_id: state.selectedCraftCityId,
-          weapon_id: finalWids[0],
           weapon_ids: finalWids,
-          amount: $("cr-amt").value,
-          interval: $("cr-int").value,
+          amount: Number($("cr-amt").value || 1000),
+          interval: Number($("cr-int").value || 5),
           enabled: $("cr-en").checked,
         };
         const sum = $("cr-sel-summary");
@@ -2843,7 +2858,7 @@
         tr.onclick = (e) => {
           const cid = Number(tr.dataset.cid);
           if (e.target.classList.contains("cr-tgl-cell")) {
-            const cur = craftCities[String(cid)] || { city_id: cid, weapon_id: 101, weapon_ids: [101], amount: "1000", interval: "5", enabled: false };
+            const cur = craftCities[String(cid)] || { city_id: cid, weapon_ids: [101], amount: 1000, interval: 5, enabled: false };
             cur.enabled = !cur.enabled;
             craftCities[String(cid)] = cur;
             scheduleProfileSave({ crafting: { cities: craftCities } });
@@ -2969,8 +2984,20 @@
     const cb = snap.profile.combat;
     const bs = snap.aux?.battle_state;
     const bid = snap.aux?.battle_id || state.battleIdInput || "0";
-    const actOpts = state.meta?.attack_action_options || [];
-    const stratOpts = ["0. Không dùng", "93. Phản khách vi chủ", "95. Cầm tặc cầm vương", "94. Quan môn tróc tặc"];
+    const actModes = state.meta?.attack_action_modes || [
+      { id: "adaptive", label: "Tự thích ứng theo binh chủng" },
+      { id: "fixed_13", label: "Cố định Hỏa tiễn (13 - Cung)" },
+      { id: "fixed_10", label: "Cố định Đột kích (10 - Kỵ)" },
+      { id: "fixed_11", label: "Cố định Mãnh công (11 - Bộ)" },
+      { id: "fixed_14", label: "Cố định Phản kích (14)" },
+      { id: "fixed_1", label: "Tấn công phổ thông (1)" },
+    ];
+    const stratOpts = state.meta?.first_round_stratagems || [
+      { id: 0, label: "0. Không dùng" },
+      { id: 93, label: "93. Phản khách vi chủ" },
+      { id: 95, label: "95. Cầm tặc cầm vương" },
+      { id: 94, label: "94. Quan môn tróc tặc" },
+    ];
     const basicForms = (state.meta?.formations || []).filter((f) => f.id >= 1 && f.id <= 5);
     const formOpts = basicForms.length ? basicForms : (state.meta?.formations || []);
     const manualStratOpts = (state.meta?.stratagems || []).filter((s) => s.id !== 0);
@@ -2992,9 +3019,9 @@
           <label><input id="cb-cleanse" type="checkbox" ${cb.auto_cleanse_confusion ? "checked" : ""}/> Tự giải Hỗn loạn (96)</label>
         </div>
         <div class="form-row">
-          <label>Chiêu tấn công <select id="cb-act">${actOpts.map((o, i) => `<option value="${i}" ${Number(cb.action_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+          <label>Chiêu tấn công <select id="cb-act">${actModes.map((o) => `<option value="${esc(o.id)}" ${(cb.attack_action_mode || "adaptive") === o.id ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
           <label><input id="cb-skip" type="checkbox" ${cb.skip_confused_enemy ? "checked" : ""}/> Bỏ qua địch hỗn loạn</label>
-          <label>Mưu kế Hiệp 1 <select id="cb-strat">${stratOpts.map((o, i) => `<option value="${i}" ${Number(cb.stratagem_combo_idx) === i ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+          <label>Mưu kế Hiệp 1 <select id="cb-strat">${stratOpts.map((s) => `<option value="${s.id}" ${Number(cb.stratagem_id || 0) === s.id ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></label>
           <label>Rút lui khẩn cấp (mưu 92 khi lính < %) <input id="cb-retreat" type="number" value="${esc(cb.emergency_retreat_threshold)}" style="width:65px;"/></label>
         </div>
         <div class="form-row" style="margin-bottom:0;">
@@ -3031,15 +3058,15 @@
     const syncCb = () => scheduleProfileSave({
       combat: {
         auto_counter_formation: $("cb-counter").checked,
-        formation_window_seconds: $("cb-win").value,
-        action_combo_idx: Number($("cb-act").value),
-        stratagem_combo_idx: Number($("cb-strat").value),
+        formation_window_seconds: Number($("cb-win").value || 15),
+        attack_action_mode: $("cb-act").value || "adaptive",
+        stratagem_id: Number($("cb-strat").value || 0),
         skip_confused_enemy: $("cb-skip").checked,
         leave_boss_last: $("cb-boss").checked,
         auto_cleanse_confusion: $("cb-cleanse").checked,
-        emergency_retreat_threshold: $("cb-retreat").value,
+        emergency_retreat_threshold: Number($("cb-retreat").value || 0),
         auto_capture_boss: $("cb-autocap").checked,
-        capture_boss_max_morale: $("cb-capmor").value,
+        capture_boss_max_morale: Number($("cb-capmor").value || 60),
       },
     });
     ["cb-counter", "cb-win", "cb-act", "cb-strat", "cb-skip", "cb-boss", "cb-cleanse", "cb-retreat", "cb-autocap", "cb-capmor"].forEach((id) => ($(id).onchange = syncCb));

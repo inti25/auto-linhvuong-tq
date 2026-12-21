@@ -5,7 +5,11 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable, Optional, Union
 
-from ..battle import parse_attack_action_combo
+from ..battle import (
+    attack_action_label_from_mode,
+    attack_action_mode_from_label,
+    normalize_attack_action_mode,
+)
 
 BG, CARD, FG, MUTED, ACCENT, SUCCESS, DANGER = (
     "#14161f",
@@ -59,32 +63,43 @@ def format_army_cells(
     return (army.infantry, army.cavalry, army.archers, army.total)
 
 
+def safe_int_var(var: Any, default: int = 0) -> int:
+    """Đọc số nguyên từ Tk variable (bỏ dấu phẩy/khoảng trắng); lỗi hoặc rỗng trả về default."""
+    if var is None:
+        return default
+    try:
+        s = str(var.get() or "").replace(",", "").strip()
+        return int(s) if s else default
+    except (ValueError, TypeError, tk.TclError):
+        return default
+
+
 def sync_action_mode_from_combo(var: tk.StringVar, combo: ttk.Combobox) -> str:
-    """Đồng bộ attack_action_mode từ giá trị đang chọn trên combobox Chiêu tấn công."""
-    mode_str, _ = parse_attack_action_combo(combo.get())
-    var.set(mode_str)
-    return mode_str
+    """Đồng bộ mã attack_action_mode chuẩn v2 từ giá trị đang chọn trên combobox."""
+    mode_code = attack_action_mode_from_label(combo.get())
+    var.set(mode_code)
+    return mode_code
 
 
 def apply_action_mode_widgets(
     var: Optional[tk.StringVar],
     combo: Optional[ttk.Combobox],
     action_mode: Optional[str] = None,
-    combo_idx: Optional[int] = None,
 ) -> None:
-    """Khôi phục combobox và StringVar Chiêu tấn công an toàn theo biên."""
-    if combo is not None and combo_idx is not None:
+    """Khôi phục combobox và StringVar Chiêu tấn công theo mã chuẩn v2."""
+    norm_mode = normalize_attack_action_mode(action_mode)
+    if combo is not None:
         try:
+            target_label = attack_action_label_from_mode(norm_mode)
             vals = list(combo["values"])
-            idx = int(combo_idx)
-            if 0 <= idx < len(vals):
-                combo.current(idx)
+            if target_label in vals:
+                combo.set(target_label)
             elif vals:
                 combo.current(0)
         except (ValueError, TypeError, tk.TclError):
             pass
-    if var is not None and action_mode is not None:
-        var.set(str(action_mode))
+    if var is not None:
+        var.set(norm_mode)
 
 
 class MultiSelectDropdown(ttk.Menubutton):
@@ -224,43 +239,3 @@ class MultiSelectDropdown(ttk.Menubutton):
         self._update_label()
         if self.command:
             self.command(self.get_selected())
-
-
-class _LegacyComboAdapter:
-    """Bộ chuyển đổi tương thích ngược cho code cũ hoặc test truy cập combobox."""
-
-    def __init__(self, dropdown: MultiSelectDropdown):
-        self._dropdown = dropdown
-        self.values = [lbl for _, lbl in dropdown.options]
-
-    def current(self, idx: Optional[int] = None):
-        if idx is None:
-            sel = self._dropdown.get_selected()
-            if not sel:
-                return 0
-            for i, (val, _) in enumerate(self._dropdown.options):
-                if val == sel[0]:
-                    return i
-            return 0
-        if 0 <= idx < len(self._dropdown.options):
-            val = self._dropdown.options[idx][0]
-            self._dropdown.set_selected([val])
-
-    def get(self) -> str:
-        sel = self._dropdown.get_selected()
-        if not sel:
-            return ""
-        opt_dict = dict(self._dropdown.options)
-        return opt_dict.get(sel[0], str(sel[0]))
-
-    def bind(self, sequence, func, add=None):
-        pass
-
-    def __getitem__(self, item):
-        if item == "values":
-            return self.values
-        return None
-
-    def __setitem__(self, item, val):
-        if item == "values":
-            self.values = val

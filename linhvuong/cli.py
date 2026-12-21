@@ -1,11 +1,13 @@
 """CLI: linhvuong <task> --config config.json
 
 Hỗ trợ đầy đủ các phân hệ tự động hóa:
-- Chiến đấu & Thao phạt: thao-phat, binh-man, goi-man
+- Chiến đấu & Thảo phạt: thao-phat, binh-man, goi-man
 - Xây dựng & Đại học: build (xay-dung), research (dai-hoc)
 - Hậu cần & Điều phối: logistics (hau-can)
 
 Mật khẩu lấy từ biến môi trường LINHVUONG_PASSWORD (ưu tiên) hoặc trường "password" trong config.
+Quy hoạch xây dựng và nghiên cứu được đọc duy nhất từ Hồ Sơ Tài Khoản Riêng Biệt
+(`auto_profile_{username}_{server_id}.json`, lược đồ v2) hoặc `--profile`.
 """
 
 import argparse
@@ -37,72 +39,50 @@ from .tasks.thao_phat import ThaoPhat
 def load_build_task(
     gateway: GatewayClient,
     cfg: dict,
-    plan_path_arg: Optional[str] = None,
     profile: Optional[Profile] = None,
 ) -> BuildingTask:
-    plan_path = plan_path_arg or cfg.get("build_plans_file")
-    plans = []
-    city_id = cfg.get("city_id", 0)
-    auto_boost = cfg.get("auto_boost", False)
-    auto_speedup = cfg.get("auto_speedup", False)
-    auto_comfort = cfg.get("auto_comfort", True)
-    auto_open_box = cfg.get("auto_open_box", False)
-    even_upgrade = cfg.get("even_upgrade", False)
-    max_slots = cfg.get("max_slots", 3)
+    plans: list[BuildingPlan] = []
+    city_id = int(cfg.get("city_id", 0) or 0)
+    auto_boost = bool(cfg.get("auto_boost", False))
+    auto_speedup = bool(cfg.get("auto_speedup", False))
+    auto_comfort = bool(cfg.get("auto_comfort", True))
+    auto_open_box = bool(cfg.get("auto_open_box", False))
+    even_upgrade = bool(cfg.get("even_upgrade", False))
+    max_slots = int(cfg.get("max_slots", 3) or 3)
     speedup_hours = 1.0
-    paytype = cfg.get("paytype", 1)
+    paytype = int(cfg.get("paytype", 2) or 2)
+    box_id = 24
+    max_boxes = 5
+    auto_fallback_box = True
 
     if profile and profile.building:
         b_prof = profile.building
         max_slots = b_prof.slots
         auto_boost = b_prof.auto_boost
         auto_speedup = b_prof.auto_speedup
-        try:
-            speedup_hours = float(b_prof.speedup_hours)
-        except (ValueError, TypeError):
-            speedup_hours = 1.0
+        speedup_hours = float(b_prof.speedup_hours)
         paytype = b_prof.speedup_paytype
         auto_comfort = b_prof.auto_comfort
         auto_open_box = b_prof.auto_open_box
+        max_boxes = b_prof.box_max
+        auto_fallback_box = b_prof.auto_fallback_box
         even_upgrade = b_prof.even_upgrade
+        box_id = int(profile.resource.resource_box_id)
 
         target_cid_str = str(city_id) if city_id else ""
         if target_cid_str and target_cid_str in b_prof.cities:
             cdata = b_prof.cities[target_cid_str]
             for p in cdata.plans:
-                plans.append(BuildingPlan.from_dict(p))
+                if p.get("enabled", True):
+                    plans.append(BuildingPlan.from_dict(p))
         elif b_prof.cities:
             for cid_str, cdata in b_prof.cities.items():
                 if cdata.enabled and cdata.plans:
                     city_id = int(cid_str)
                     for p in cdata.plans:
-                        plans.append(BuildingPlan.from_dict(p))
+                        if p.get("enabled", True):
+                            plans.append(BuildingPlan.from_dict(p))
                     break
-        elif b_prof.plans:
-            for p in b_prof.plans:
-                plans.append(BuildingPlan.from_dict(p))
-
-    if not plans:
-        if not plan_path:
-            for candidate in ("build_plans.json", "build_plans.example.json"):
-                if Path(candidate).exists():
-                    plan_path = candidate
-                    break
-
-        if plan_path and Path(plan_path).exists():
-            with open(plan_path, encoding="utf-8") as f:
-                data = json.load(f)
-            cities = data.get("cities", {})
-            target_cid_str = str(city_id) if city_id else ""
-            if target_cid_str and target_cid_str in cities:
-                cdata = cities[target_cid_str]
-                for p in cdata.get("plans", []):
-                    plans.append(BuildingPlan.from_dict(p))
-            elif cities:
-                first_cid, cdata = next(iter(cities.items()))
-                city_id = int(first_cid)
-                for p in cdata.get("plans", []):
-                    plans.append(BuildingPlan.from_dict(p))
 
     return BuildingTask(
         gateway=gateway,
@@ -115,6 +95,9 @@ def load_build_task(
         auto_comfort=auto_comfort,
         auto_boost=auto_boost,
         auto_open_box=auto_open_box,
+        box_id=box_id,
+        max_boxes_per_round=max_boxes,
+        auto_fallback_box=auto_fallback_box,
         even_upgrade=even_upgrade,
     )
 
@@ -122,14 +105,12 @@ def load_build_task(
 def load_research_task(
     gateway: GatewayClient,
     cfg: dict,
-    plan_path_arg: Optional[str] = None,
     profile: Optional[Profile] = None,
 ) -> ResearchTask:
-    plan_path = plan_path_arg or cfg.get("tech_plans_file")
-    plans = []
-    city_id = cfg.get("research_city_id", cfg.get("city_id", 0))
-    auto_art = cfg.get("auto_art_of_war", False)
-    even_research = cfg.get("even_research", False)
+    plans: list[TechPlan] = []
+    city_id = int(cfg.get("research_city_id", cfg.get("city_id", 0)) or 0)
+    auto_art = bool(cfg.get("auto_art_of_war", False))
+    even_research = bool(cfg.get("even_research", False))
 
     if profile and profile.research:
         r_prof = profile.research
@@ -141,30 +122,9 @@ def load_research_task(
             if p.get("enabled", True):
                 plans.append(
                     TechPlan(
-                        tech_id=int(p.get("id") or p.get("tech_id", 1)),
+                        tech_id=int(p["id"]),
                         target_level=int(p.get("target_level", 20)),
-                        name=p.get("name", ""),
-                    )
-                )
-
-    if not plans:
-        if not plan_path:
-            for candidate in ("tech_plans.json", "tech_plans.example.json"):
-                if Path(candidate).exists():
-                    plan_path = candidate
-                    break
-
-        if plan_path and Path(plan_path).exists():
-            with open(plan_path, encoding="utf-8") as f:
-                data = json.load(f)
-            city_id = data.get("research_city_id", city_id)
-            auto_art = data.get("auto_art_of_war", auto_art)
-            for p in data.get("plans", []):
-                plans.append(
-                    TechPlan(
-                        tech_id=int(p["tech_id"]),
-                        target_level=int(p["target_level"]),
-                        name=p.get("name", ""),
+                        name=str(p.get("name", "")),
                     )
                 )
 
@@ -201,15 +161,13 @@ def build_task(
     name: str,
     ctx: TaskContext,
     cfg: dict,
-    build_plans_path: Optional[str] = None,
-    tech_plans_path: Optional[str] = None,
     profile: Optional[Profile] = None,
 ):
     if name in ("build", "xay-dung"):
-        return load_build_task(ctx.gateway, cfg, build_plans_path, profile=profile)
+        return load_build_task(ctx.gateway, cfg, profile=profile)
 
     if name in ("research", "dai-hoc"):
-        return load_research_task(ctx.gateway, cfg, tech_plans_path, profile=profile)
+        return load_research_task(ctx.gateway, cfg, profile=profile)
 
     if name in ("logistics", "hau-can"):
         return load_logistics_task(ctx.gateway, cfg)
@@ -221,7 +179,7 @@ def build_task(
     )
     skip = cfg.get("skip_capital_radius", 0)
 
-    if name in ("goi-man", "goi-dan"):
+    if name == "goi-man":
         return GoiMan(
             ctx,
             skip_capital_radius=skip,
@@ -229,7 +187,7 @@ def build_task(
             target_type=cfg.get("target_type", 301),
             target_types=cfg.get("target_types"),
             city_id=cfg.get("city_id", 0),
-            auto_recover=cfg.get("auto_recover", False),
+            auto_recover=bool(cfg.get("auto_recruit", False)),
             refill_amount=cfg.get("refill_amount", 500),
             scan_full_map=bool(cfg.get("scan_full_map", False)),
             **common,
@@ -237,19 +195,21 @@ def build_task(
 
     types = cfg.get("man_types", [7])
     if name == "binh-man":
+        army_th = int(cfg.get("army_threshold", 0) or 0)
+        stamina_th = int(cfg.get("stamina_threshold", 0) or 0)
         return BinhMan(
             ctx,
             man_types=types,
             mode=cfg.get("mode"),
             city_id=cfg.get("city_id"),
-            return_threshold=cfg.get("return_threshold", 0),
-            stamina_threshold=cfg.get("stamina_threshold"),
-            army_threshold=cfg.get("army_threshold"),
+            return_threshold=army_th,
+            stamina_threshold=stamina_th,
+            army_threshold=army_th,
             skip_capital_radius=skip,
-            parent_city_id=cfg.get("parent_city_id") or cfg.get("base_city_id"),
+            parent_city_id=cfg.get("parent_city_id"),
             camp_id=cfg.get("camp_id"),
             max_step=cfg.get("max_step", 2),
-            auto_recover=cfg.get("auto_recover", False),
+            auto_recover=bool(cfg.get("auto_recruit", False)),
             **common,
         )
 
@@ -273,7 +233,6 @@ def main(argv=None) -> int:
         "task",
         choices=[
             "goi-man",
-            "goi-dan",
             "binh-man",
             "thao-phat",
             "build",
@@ -285,10 +244,8 @@ def main(argv=None) -> int:
         ],
         help="Nhiệm vụ cần thực hiện",
     )
-    ap.add_argument("--config", default="config.json", help="File cấu hình chính")
-    ap.add_argument("--profile", default=None, help="Hồ Sơ Cấu Hình tổng hợp (auto_profile.json)")
-    ap.add_argument("--build-plans", default=None, help="File cấu hình quy hoạch xây dựng (build_plans.json)")
-    ap.add_argument("--tech-plans", default=None, help="File cấu hình quy hoạch đại học (tech_plans.json)")
+    ap.add_argument("--config", default="config.json", help="File cấu hình đăng nhập CLI")
+    ap.add_argument("--profile", default=None, help="Hồ Sơ Tài Khoản Riêng Biệt (lược đồ v2)")
     ap.add_argument("--once", action="store_true", help="Chỉ chạy 1 lượt rồi thoát")
     ap.add_argument("--proxy", default=None, help="Proxy URL (http://, https://, socks5://)")
     ap.add_argument("--proxy-user", default=None, help="Tài khoản xác thực proxy (tùy chọn)")
@@ -299,20 +256,18 @@ def main(argv=None) -> int:
     with open(args.config, encoding="utf-8") as f:
         cfg = json.load(f)
 
-    username = cfg.get("username", "guest")
-    server_id = cfg.get("server", 0)
-    setup_logger(username=username, server_id=server_id, debug=args.debug, console=True)
+    username = cfg.get("username", "").strip()
+    server_id = int(cfg.get("server", 0) or 0)
+    setup_logger(username=username or "guest", server_id=server_id, debug=args.debug, console=True)
     logger = logging.getLogger(f"linhvuong.cli.{args.task}")
 
-    # Nạp Hồ Sơ Cấu Hình tổng hợp nếu có (ADR-0006 & ADR-0021)
+    # Nạp Hồ Sơ Tài Khoản Riêng Biệt (ADR-0006, ADR-0012, ADR-0061)
     profile = None
     prof_path = None
     if args.profile:
         prof_path = Path(args.profile)
-    else:
-        candidate_prof = ProfileStore.resolve_profile_path(username=username, server_id=server_id)
-        if candidate_prof.exists():
-            prof_path = candidate_prof
+    elif username and server_id > 0:
+        prof_path = ProfileStore.resolve_profile_path(username=username, server_id=server_id)
 
     if prof_path and prof_path.exists():
         try:
@@ -368,7 +323,7 @@ def main(argv=None) -> int:
         gateway, locks, delay=cfg.get("scan_delay", 0.2), step=cfg.get("scan_step", 5)
     )
     ctx = TaskContext(gateway, scanner, locks)
-    task = build_task(args.task, ctx, cfg, args.build_plans, args.tech_plans, profile=profile)
+    task = build_task(args.task, ctx, cfg, profile=profile)
 
     try:
         while True:

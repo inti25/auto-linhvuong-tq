@@ -87,7 +87,7 @@ def reset_equipment_shortage_alerts(
             _notified_equipment_keys.pop(k, None)
 
 
-@dataclass(init=False)
+@dataclass
 class NotificationConfig:
     desktop_enabled: bool = True
     sound_enabled: bool = True
@@ -112,115 +112,31 @@ class NotificationConfig:
             return 5
         return max(1, min(60, iv))
 
-    def __init__(
-        self,
-        desktop_enabled: Optional[bool] = None,
-        sound_enabled: Optional[bool] = None,
-        telegram_enabled: Optional[bool] = None,
-        telegram_bot_token: str = "",
-        telegram_chat_id: str = "",
-        notify_desktop_toast: Optional[bool] = None,
-        notify_sound: Optional[bool] = None,
-        notify_telegram: Optional[bool] = None,
-        web_enabled: Optional[bool] = None,
-        notify_web: Optional[bool] = None,
-        telegram_alert_captcha: Optional[bool] = None,
-        telegram_alert_disconnect: Optional[bool] = None,
-        telegram_alert_general_visit: Optional[bool] = None,
-        attack_alert_enabled: Optional[bool] = None,
-        attack_alert_pvp_only: Optional[bool] = None,
-        attack_check_interval_minutes: Optional[int] = None,
-        equipment_shortage_alert_enabled: Optional[bool] = None,
-        boss_alert_enabled: Optional[bool] = None,
-        **kwargs,
-    ):
-        d_val = notify_desktop_toast if notify_desktop_toast is not None else desktop_enabled
-        self.desktop_enabled = True if d_val is None else bool(d_val)
-
-        s_val = notify_sound if notify_sound is not None else sound_enabled
-        self.sound_enabled = True if s_val is None else bool(s_val)
-
-        w_val = notify_web if notify_web is not None else web_enabled
-        self.web_enabled = True if w_val is None else bool(w_val)
-
-        t_val = notify_telegram if notify_telegram is not None else telegram_enabled
-        self.telegram_enabled = False if t_val is None else bool(t_val)
-
-        self.telegram_alert_captcha = True if telegram_alert_captcha is None else bool(telegram_alert_captcha)
-        self.telegram_alert_disconnect = True if telegram_alert_disconnect is None else bool(telegram_alert_disconnect)
-        self.telegram_alert_general_visit = (
-            True if telegram_alert_general_visit is None else bool(telegram_alert_general_visit)
-        )
-        self.attack_alert_enabled = True if attack_alert_enabled is None else bool(attack_alert_enabled)
-        self.attack_alert_pvp_only = False if attack_alert_pvp_only is None else bool(attack_alert_pvp_only)
-        self.attack_check_interval_minutes = (
-            5 if attack_check_interval_minutes is None else self._parse_attack_interval(attack_check_interval_minutes)
-        )
-        self.equipment_shortage_alert_enabled = (
-            True if equipment_shortage_alert_enabled is None else bool(equipment_shortage_alert_enabled)
-        )
-        self.boss_alert_enabled = True if boss_alert_enabled is None else bool(boss_alert_enabled)
-
-        self.telegram_bot_token = str(kwargs.get("telegram_bot_token", telegram_bot_token)).strip()
-        self.telegram_chat_id = str(kwargs.get("telegram_chat_id", telegram_chat_id)).strip()
-
-    @property
-    def notify_desktop_toast(self) -> bool:
-        return self.desktop_enabled
-
-    @notify_desktop_toast.setter
-    def notify_desktop_toast(self, val: bool):
-        self.desktop_enabled = bool(val)
-
-    @property
-    def notify_sound(self) -> bool:
-        return self.sound_enabled
-
-    @notify_sound.setter
-    def notify_sound(self, val: bool):
-        self.sound_enabled = bool(val)
-
-    @property
-    def notify_telegram(self) -> bool:
-        return self.telegram_enabled
-
-    @notify_telegram.setter
-    def notify_telegram(self, val: bool):
-        self.telegram_enabled = bool(val)
-
-    @property
-    def notify_web(self) -> bool:
-        return self.web_enabled
-
-    @notify_web.setter
-    def notify_web(self, val: bool):
-        self.web_enabled = bool(val)
+    def __post_init__(self) -> None:
+        self.desktop_enabled = bool(self.desktop_enabled)
+        self.sound_enabled = bool(self.sound_enabled)
+        self.web_enabled = bool(self.web_enabled)
+        self.telegram_enabled = bool(self.telegram_enabled)
+        self.telegram_alert_captcha = bool(self.telegram_alert_captcha)
+        self.telegram_alert_disconnect = bool(self.telegram_alert_disconnect)
+        self.telegram_alert_general_visit = bool(self.telegram_alert_general_visit)
+        self.attack_alert_enabled = bool(self.attack_alert_enabled)
+        self.attack_alert_pvp_only = bool(self.attack_alert_pvp_only)
+        self.attack_check_interval_minutes = self._parse_attack_interval(self.attack_check_interval_minutes)
+        self.equipment_shortage_alert_enabled = bool(self.equipment_shortage_alert_enabled)
+        self.boss_alert_enabled = bool(self.boss_alert_enabled)
+        self.telegram_bot_token = str(self.telegram_bot_token or "").strip()
+        self.telegram_chat_id = str(self.telegram_chat_id or "").strip()
 
     @classmethod
     def from_dict(cls, data: dict) -> "NotificationConfig":
         if not isinstance(data, dict):
             return cls()
-        d_val = data.get("desktop_enabled")
-        if d_val is None:
-            d_val = data.get("notify_desktop_toast", True)
-
-        s_val = data.get("sound_enabled")
-        if s_val is None:
-            s_val = data.get("notify_sound", True)
-
-        w_val = data.get("web_enabled")
-        if w_val is None:
-            w_val = data.get("notify_web", True)
-
-        t_val = data.get("telegram_enabled")
-        if t_val is None:
-            t_val = data.get("notify_telegram", False)
-
         return cls(
-            desktop_enabled=bool(d_val),
-            sound_enabled=bool(s_val),
-            web_enabled=bool(w_val),
-            telegram_enabled=bool(t_val),
+            desktop_enabled=bool(data.get("desktop_enabled", True)),
+            sound_enabled=bool(data.get("sound_enabled", True)),
+            web_enabled=bool(data.get("web_enabled", True)),
+            telegram_enabled=bool(data.get("telegram_enabled", False)),
             telegram_alert_captcha=bool(data.get("telegram_alert_captcha", True)),
             telegram_alert_disconnect=bool(data.get("telegram_alert_disconnect", True)),
             telegram_alert_general_visit=bool(data.get("telegram_alert_general_visit", True)),
@@ -231,8 +147,8 @@ class NotificationConfig:
             ),
             equipment_shortage_alert_enabled=bool(data.get("equipment_shortage_alert_enabled", True)),
             boss_alert_enabled=bool(data.get("boss_alert_enabled", True)),
-            telegram_bot_token=str(data.get("telegram_bot_token", "")).strip(),
-            telegram_chat_id=str(data.get("telegram_chat_id", "")).strip(),
+            telegram_bot_token=str(data.get("telegram_bot_token", "") or "").strip(),
+            telegram_chat_id=str(data.get("telegram_chat_id", "") or "").strip(),
         )
 
     def to_dict(self) -> dict:
@@ -249,10 +165,6 @@ class NotificationConfig:
             "attack_check_interval_minutes": self.attack_check_interval_minutes,
             "equipment_shortage_alert_enabled": self.equipment_shortage_alert_enabled,
             "boss_alert_enabled": self.boss_alert_enabled,
-            "notify_desktop_toast": self.desktop_enabled,
-            "notify_sound": self.sound_enabled,
-            "notify_web": self.web_enabled,
-            "notify_telegram": self.telegram_enabled,
             "telegram_bot_token": self.telegram_bot_token,
             "telegram_chat_id": self.telegram_chat_id,
         }

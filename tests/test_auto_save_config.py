@@ -86,12 +86,12 @@ def test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(tmp_path, monke
         assert profile_file.exists()
 
         loaded = ProfileStore.load(profile_file)
-        assert loaded.thao_phat.target_infantry == "8500"
+        assert loaded.thao_phat.target_infantry == 8500
         assert loaded.thao_phat.auto_recruit is False
         assert loaded.combat.leave_boss_last is False
         assert loaded.nien_thu.speed_up_march is True
-        assert loaded.ditrai.dest_x == "321"
-        assert loaded.ditrai.dest_y == "654"
+        assert loaded.ditrai.dest_x == 321
+        assert loaded.ditrai.dest_y == 654
 
         # 2. Edit Combobox selection & MultiSelectDropdown
         dash.tp_mission_combo.current(2)
@@ -100,14 +100,19 @@ def test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(tmp_path, monke
 
         _wait_for_auto_save(dash, profile_file)
         loaded2 = ProfileStore.load(profile_file)
-        assert loaded2.thao_phat.mission_idx == 2
+        assert loaded2.thao_phat.mission_id == 2
         assert loaded2.goi_man.target_types == [8, 9]
 
-        # 3. Edit building / research queues via UI actions
+        # 3. Edit building / research queues + even_upgrade + tribute + separate auto_open_box flags
         dash.bld_target_lvl_var.set("25")
         first_bld = dash.bld_tree.get_children("")[0]
         dash.bld_tree.selection_set(first_bld)
         dash._set_bld_target_lvl()
+        dash.bld_even_var.set(True)
+        dash.bld_open_box_var.set(True)
+        dash.res_open_box_var.set(False)
+        dash.aux_tribute_var.set(True)
+        dash.aux_tribute_bld_combo.current(1)
 
         dash._select_all_res(True)
         dash.res_target_lvl_var.set("18")
@@ -115,7 +120,13 @@ def test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(tmp_path, monke
 
         _wait_for_auto_save(dash, profile_file)
         loaded3 = ProfileStore.load(profile_file)
-        assert any(p.get("target_level") == 25 and p.get("enabled") for p in loaded3.building.plans)
+        assert loaded3.building.even_upgrade is True
+        assert loaded3.building.auto_open_box is True
+        assert loaded3.resource.auto_open_box is False
+        assert loaded3.logistics.tribute_enabled is True
+        assert loaded3.logistics.tribute_building_gid == 2
+        cur_city_plans = loaded3.building.cities[str(dash._current_bld_city_id)].plans
+        assert any(p.get("target_level") == 25 and p.get("enabled") for p in cur_city_plans)
         assert all(t.get("enabled") and t.get("target_level") == 18 for t in loaded3.research.techs)
     finally:
         dash.destroy()
@@ -141,11 +152,11 @@ def test_auto_save_flushes_pending_changes_on_destroy(tmp_path, monkeypatch):
 
     assert profile_file.exists()
     loaded = ProfileStore.load(profile_file)
-    assert loaded.resource.gold_threshold == "999999"
+    assert loaded.resource.gold_threshold == 999999
     assert loaded.resource.prefer_market_buy is True
     assert loaded.resource.auto_sell_resource is True
-    assert loaded.resource.sell_threshold_pct == "93"
-    assert loaded.crafting.cities["15230"].amount == "4321"
+    assert loaded.resource.sell_threshold_pct == 93
+    assert loaded.crafting.cities["15230"].amount == 4321
     assert loaded.crafting.cities["15230"].enabled is True
 
 
@@ -165,9 +176,9 @@ def test_auto_save_binh_man_base_switch_preserves_and_saves_both_bases(tmp_path,
 
         _wait_for_auto_save(dash, profile_file)
         loaded = ProfileStore.load(profile_file)
-        assert loaded.binh_man.bases["-1085"].radius == "14"
+        assert loaded.binh_man.bases["-1085"].radius == 14
         assert loaded.binh_man.bases["-1085"].auto_recruit is False
-        assert loaded.binh_man.bases["15230"].radius == "9"
+        assert loaded.binh_man.bases["15230"].radius == 9
     finally:
         dash.destroy()
 
@@ -189,7 +200,7 @@ def test_auto_save_respects_loaded_custom_profile_path(tmp_path, monkeypatch):
         _wait_for_auto_save(dash, custom_file)
 
         data = json.loads(custom_file.read_text(encoding="utf-8"))
-        assert data["combat"]["formation_window_seconds"] == "22"
+        assert data["combat"]["formation_window_seconds"] == 22
         assert not (tmp_path / "custom_acc.json").exists()
     finally:
         dash.destroy()
@@ -216,8 +227,8 @@ def test_auto_save_survives_load_without_overwriting_saved_data(tmp_path, monkey
         dash2.update()
         assert dash2._auto_save_dirty is False
         loaded = ProfileStore.load(profile_file)
-        assert loaded.thao_phat.min_morale == "88"
-        assert loaded.goi_man.radius == "12"
+        assert loaded.thao_phat.min_morale == 88
+        assert loaded.goi_man.radius == 12
     finally:
         dash2.destroy()
 

@@ -134,7 +134,7 @@ def test_web_app_auth_profile_sync_logs_and_websocket(tmp_path, monkeypatch):
 
         loaded_prof = ProfileStore.load(tmp_path / "auto_profile_webplayer_53.json")
         assert loaded_prof.building.slots == 2
-        assert loaded_prof.building.interval == "25"
+        assert loaded_prof.building.interval == 25
 
         # 6. WebSocket realtime kết nối được khi có cookie phiên hợp lệ
         with client.websocket_connect("/ws") as ws:
@@ -934,9 +934,8 @@ def test_stratagem_combo_idx_matches_desktop(tmp_path, monkeypatch):
     _mock_offline(monkeypatch)
     wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
     sess = wm.login_account(server_id=53, username="strat", password="pw")
-    expected = {0: 0, 1: 93, 2: 95, 3: 94}
-    for idx, sid in expected.items():
-        sess.profile.combat.stratagem_combo_idx = idx
+    for sid in (0, 93, 95, 94):
+        sess.profile.combat.stratagem_id = sid
         assert sess._build_combat_config().offensive_stratagem_id == sid
     wm.graceful_shutdown()
 
@@ -947,10 +946,11 @@ def test_transfer_loop_stops_when_garrison_lacks_troops_or_orders_empty(tmp_path
     _mock_offline(monkeypatch)
     wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
     sess = wm.login_account(server_id=53, username="xfer", password="pw")
+    sess.roster.cities.append(City(id=1002, name="Hứa Xương", type="Thành", pos_x=15, pos_y=25))
     sess.update_profile({
         "logistics": {
             "transfer_orders": [{"from_city_id": 1001, "to_city_id": 1002, "army_id": 108, "amount": 500}],
-            "transfer_interval": "3",
+            "transfer_interval": 3,
         }
     })
 
@@ -2235,14 +2235,14 @@ def test_resource_monitor_market_buy_sell_and_web_profile_roundtrip(tmp_path, mo
     sess = AccountSession("mktmon @ S53", requests.Session(), 53, "mktmon", data_dir=tmp_path)
     sess.roster = _fake_roster()
     sess.profile.resource.resource_cities = [1001]
-    sess.profile.resource.gold_threshold = "1000"
-    sess.profile.resource.wood_pct = "70"
-    sess.profile.resource.iron_pct = "70"
-    sess.profile.resource.stone_pct = "70"
-    sess.profile.resource.food_pct = "70"
+    sess.profile.resource.gold_threshold = 1000
+    sess.profile.resource.wood_pct = 70.0
+    sess.profile.resource.iron_pct = 70.0
+    sess.profile.resource.stone_pct = 70.0
+    sess.profile.resource.food_pct = 70.0
     sess.profile.resource.prefer_market_buy = True
     sess.profile.resource.auto_sell_resource = True
-    sess.profile.resource.sell_threshold_pct = "90"
+    sess.profile.resource.sell_threshold_pct = 90.0
 
     calls = []
 
@@ -2311,7 +2311,7 @@ def test_resource_monitor_market_buy_sell_and_web_profile_roundtrip(tmp_path, mo
         rsrc = r_put.json()["profile"]["resource"]
         assert rsrc["prefer_market_buy"] is True
         assert rsrc["auto_sell_resource"] is True
-        assert rsrc["sell_threshold_pct"] == "88"
+        assert rsrc["sell_threshold_pct"] == 88
     wm.graceful_shutdown()
 
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
@@ -2355,7 +2355,7 @@ def test_runtime_and_web_goiman_helper_caller_vault_reuse_and_validation(tmp_pat
         # 2. Chuyển sang Man Thường [1, 2] nhưng chưa có mật khẩu/phiên -> start trả 400
         assert client.put(
             "/api/accounts/mainuser%20%40%20S53/profile",
-            json={"goi_man": {"target_types": [1, 2], "target_type": 1}},
+            json={"goi_man": {"target_types": [1, 2]}},
         ).status_code == 200
         r_nopwd = client.post("/api/accounts/mainuser%20%40%20S53/tasks/goiman/start")
         assert r_nopwd.status_code == 400
@@ -2474,12 +2474,12 @@ def test_runtime_and_web_even_troops_forwarding_and_provision(tmp_path, monkeypa
 
         r_put_legacy = client.put(
             "/api/accounts/evenuser%20%40%20S53/profile",
-            json={"goi_dan": {"radius": "11"}},
+            json={"goi_dan": {"radius": 11}},
         )
         assert r_put_legacy.status_code == 200
-        assert r_put_legacy.json()["profile"]["goi_man"]["radius"] == "11"
+        assert r_put_legacy.json()["profile"]["goi_man"]["radius"] == 5
         assert "goi_dan" not in r_put_legacy.json()["profile"]
-        assert rt_mod._normalize_auto_start_tasks(["goidan", "binhman"]) == ["goiman", "binhman"]
+        assert rt_mod._normalize_auto_start_tasks(["goidan", "binhman"]) == ["binhman"]
 
     wm.graceful_shutdown()
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
@@ -2567,8 +2567,8 @@ def test_runtime_and_web_binhman_split_thresholds(tmp_path, monkeypatch):
                             "enabled": True,
                             "mode": 2,
                             "generals": [1],
-                            "stamina_threshold": "25",
-                            "army_threshold": "65",
+                            "stamina_threshold": 25,
+                            "army_threshold": 65,
                         }
                     }
                 }
@@ -2576,8 +2576,8 @@ def test_runtime_and_web_binhman_split_thresholds(tmp_path, monkeypatch):
         )
         assert r_put.status_code == 200
         b1001 = r_put.json()["profile"]["binh_man"]["bases"]["1001"]
-        assert b1001["stamina_threshold"] == "25"
-        assert b1001["army_threshold"] == "65"
+        assert b1001["stamina_threshold"] == 25
+        assert b1001["army_threshold"] == 65
 
         tasks = sess._create_binhman_tasks()
         assert len(tasks) == 1
@@ -2686,11 +2686,11 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
         assert r.status_code == 200
         notif = r.json()["profile"]["notifications"]
         assert notif["telegram_enabled"] is True
-        assert notif["notify_telegram"] is True
+        assert "notify_telegram" not in notif
         assert notif["web_enabled"] is False
-        assert notif["notify_web"] is False
+        assert "notify_web" not in notif
         assert notif["sound_enabled"] is False
-        assert notif["notify_sound"] is False
+        assert "notify_sound" not in notif
         assert notif["equipment_shortage_alert_enabled"] is False
         assert notif["boss_alert_enabled"] is False
         assert notif["telegram_bot_token"] == "bot-token-xyz"
@@ -2709,15 +2709,15 @@ def test_web_profile_update_saves_telegram_and_notification_toggles(tmp_path, mo
         assert disk_prof.notifications.equipment_shortage_alert_enabled is False
         assert disk_prof.notifications.boss_alert_enabled is False
 
-        # Tương thích ngược khi patch dùng khóa alias notify_telegram
+        # Bỏ qua hoàn toàn alias cũ notify_telegram (không còn fallback)
         r2 = client.put(
             f"/api/accounts/{sess.account_key}/profile",
             json={"notifications": {"notify_telegram": False}},
         )
         assert r2.status_code == 200
         notif2 = r2.json()["profile"]["notifications"]
-        assert notif2["telegram_enabled"] is False
-        assert notif2["notify_telegram"] is False
+        assert notif2["telegram_enabled"] is True
+        assert "notify_telegram" not in notif2
 
     wm.graceful_shutdown()
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
@@ -3239,7 +3239,7 @@ def test_legacy_save_files_backward_compat_profile_import_and_auto_restore(tmp_p
     vault = CredentialVault(data_dir=tmp_path, master_key="test-master-key")
     vault.set_entry("legacyuser @ S53", "secret-pw", auto_resume=True)
 
-    # 2. Khởi tạo WorkspaceManager & chạy auto_restore_on_startup -> chỉ start_goiman đúng 1 lần
+    # 2. Khởi tạo WorkspaceManager & chạy auto_restore_on_startup -> không còn migrate alias cũ goi_dan / goidan
     start_calls = []
     monkeypatch.setattr(
         rt_mod.AccountSession,
@@ -3250,46 +3250,46 @@ def test_legacy_save_files_backward_compat_profile_import_and_auto_restore(tmp_p
     wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False, vault_key="test-master-key")
     restore_res = wm.auto_restore_on_startup()
     assert restore_res["restored_accounts"] == ["legacyuser @ S53"]
-    assert restore_res["resumed_tasks"]["legacyuser @ S53"] == ["goiman"]
-    assert start_calls == ["legacyuser @ S53"]
+    assert restore_res["resumed_tasks"].get("legacyuser @ S53", []) == []
+    assert start_calls == []
 
     sess = wm.get_session("legacyuser @ S53")
-    assert sess.profile.goi_man.city_id == 1001
-    assert sess.profile.goi_man.radius == "12"
-    assert sess.profile.goi_man.interval == "14"
-    assert sess.profile.goi_man.target_types == [7, 8]
-    assert sess.profile.goi_man.generals == [1]
-    assert sess.profile.goi_man.target_infantry == "1500"
-    assert sess.profile.goi_man.even_troops is True
-    assert sess.profile.goi_man.auto_swap_tactician is True
-    assert sess.profile.goi_man.min_tactician_stamina == "40"
-    assert sess.profile.goi_man.caller_username == "helper_old"
-    assert sess.profile.goi_man.scan_full_map is False
+    # Khóa legacy goi_dan bị bỏ qua hoàn toàn (giữ mặc định v2)
+    assert sess.profile.goi_man.radius == 5
+    assert sess.profile.goi_man.interval == 10
+    assert sess.profile.goi_man.target_types == [301]
+    assert sess.profile.goi_man.target_infantry == 0
+    assert sess.profile.goi_man.caller_username == ""
 
-    # Kiểm tra resume_tasks trực tiếp với ["goiman", "goidan"] cũng không chạy trùng
+    # resume_tasks chỉ chấp nhận tên chuẩn goiman, bỏ qua goidan
     start_calls.clear()
     assert sess.resume_tasks(["goiman", "goidan"]) == ["goiman"]
     assert start_calls == ["legacyuser @ S53"]
 
-    # Kiểm tra gui_settings.json đã chuẩn hóa auto_start_tasks sang ["goiman"]
-    saved_settings = json.loads(settings_path(tmp_path).read_text(encoding="utf-8"))
-    assert saved_settings["accounts"]["legacyuser @ S53"]["auto_start_tasks"] == ["goiman"]
-
-    # 3. Kiểm tra Web POST /profile/import với JSON bản cũ ("goi_dan")
+    # 3. Web POST /profile/import bỏ qua khóa legacy "goi_dan" và nhận khóa chuẩn "goi_man"
     app = create_app(workspace=wm, host="127.0.0.1", allow_no_auth=True, auto_restore=False)
     with TestClient(app) as client:
+        r_imp_legacy = client.post(
+            "/api/accounts/legacyuser%20%40%20S53/profile/import",
+            json={"goi_dan": {"city_id": 1001, "radius": 18, "target_types": [9, 10], "generals": [1]}},
+        )
+        assert r_imp_legacy.status_code == 200
+        assert r_imp_legacy.json()["profile"]["goi_man"]["radius"] == 5
+        assert "goi_dan" not in r_imp_legacy.json()["profile"]
+
         r_imp = client.post(
             "/api/accounts/legacyuser%20%40%20S53/profile/import",
-            json={"goi_dan": {"city_id": 1001, "radius": "18", "target_types": [9, 10], "generals": [1]}},
+            json={"goi_man": {"city_id": 1001, "radius": 18, "target_types": [9, 10], "generals": [1]}},
         )
         assert r_imp.status_code == 200
         imp_prof = r_imp.json()["profile"]
-        assert imp_prof["goi_man"]["radius"] == "18"
+        assert imp_prof["goi_man"]["radius"] == 18
         assert imp_prof["goi_man"]["target_types"] == [9, 10]
         assert "goi_dan" not in imp_prof
 
     persisted_prof = json.loads((tmp_path / "auto_profile_legacyuser_53.json").read_text(encoding="utf-8"))
-    assert persisted_prof["goi_man"]["radius"] == "18"
+    assert persisted_prof["version"] == 2
+    assert persisted_prof["goi_man"]["radius"] == 18
     assert "goi_dan" not in persisted_prof
 
     wm.graceful_shutdown()
@@ -3307,14 +3307,14 @@ def test_resource_monitor_s58_market_buy_sell_and_web_profile_roundtrip(tmp_path
     sess = AccountSession("mktmon @ S58", requests.Session(), 58, "mktmon", data_dir=tmp_path)
     sess.roster = _fake_roster()
     sess.profile.resource.resource_cities = [1001]
-    sess.profile.resource.gold_threshold = "1000"
-    sess.profile.resource.wood_pct = "70"
-    sess.profile.resource.iron_pct = "70"
-    sess.profile.resource.stone_pct = "70"
-    sess.profile.resource.food_pct = "70"
+    sess.profile.resource.gold_threshold = 1000
+    sess.profile.resource.wood_pct = 70.0
+    sess.profile.resource.iron_pct = 70.0
+    sess.profile.resource.stone_pct = 70.0
+    sess.profile.resource.food_pct = 70.0
     sess.profile.resource.prefer_market_buy = True
     sess.profile.resource.auto_sell_resource = True
-    sess.profile.resource.sell_threshold_pct = "90"
+    sess.profile.resource.sell_threshold_pct = 90.0
 
     calls = []
     done_ev = threading.Event()
@@ -3377,7 +3377,7 @@ def test_resource_monitor_s58_market_buy_sell_and_web_profile_roundtrip(tmp_path
         rsrc = r_put.json()["profile"]["resource"]
         assert rsrc["prefer_market_buy"] is True
         assert rsrc["auto_sell_resource"] is True
-        assert rsrc["sell_threshold_pct"] == "88"
+        assert rsrc["sell_threshold_pct"] == 88
     wm.graceful_shutdown()
 
     app_js = (Path(__file__).resolve().parent.parent / "linhvuong" / "web" / "static" / "app.js").read_text(encoding="utf-8")
@@ -3396,8 +3396,8 @@ def test_resource_monitor_uses_s58_city_and_resource_info(tmp_path):
     sess.roster = Roster(cities=[City(id=401, name="ThienCo")])
     sess.profile.resource.resource_cities = [401]
     sess.profile.resource.gold_threshold = 10000
-    sess.profile.resource.gold_box_idx = 4
-    sess.profile.resource.tn_box_idx = 4
+    sess.profile.resource.gold_box_id = 24
+    sess.profile.resource.resource_box_id = 24
     sess.profile.resource.wood_pct = 70.0
     sess.profile.resource.iron_pct = 70.0
     sess.profile.resource.stone_pct = 70.0
