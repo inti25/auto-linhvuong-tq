@@ -422,12 +422,15 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 | `Common.ashx?id=15` | `lType=2, tid=10129` | `{"ret":0,"generals":[[4880,"吴沛祖","",0,2,0,1,80,110,110,11,11,13,0,4006]]}` |
 | `Common.ashx?id=16` | `tid=10129` | `{"ret":0,"list":[[308,"雷霆战甲",4,447380],[208,"破风弓",2,519180],[108,"百胜长刀",1,521659],[351,"龙飞战甲",4,14294]]}` |
 | `Common.ashx?id=38` (Sổ lệnh Chợ) | `stab=1\|2, type=1\|2\|3\|4, tid=10129` (`stab=1`: top 10 đơn bán rẻ nhất; `stab=2`: đơn đang treo bán của thành `tid`; `type`: `1=Thực, 2=Gỗ, 3=Đá, 4=Sắt`) | Trả boolean `false` khi trống; `stab=1`: `{"infos":[{"seqno":"80","seller":"10544","count":"32968","price":"500"},...]}`; `stab=2`: `{"infos":[{"seqno":"89","city":"11082","count":"5","price":"500","type":"4","time":"..."}]}` |
-| `Common.ashx?id=40` | `tid=10129` | `{"ret":0,"come":[],"goto":[],"battle":[]}` |
+| `Common.ashx?id=40` | `tid=10129` | `{"ret":0,"come":[],"goto":[],"battle":[]}` *(trên S53 khi có quân quay về: `come` chứa mảng 14 phần tử với `row[0]=3`, `row[12]=remain_sec`)* |
+| `Common.ashx?id=41` (Tổng hợp cảnh báo tấn công) | `lCityCampID=0` | `{"ret":0,"infos":[[21936,"Sylveon",[0,0],[0,0],[0,0],[0,0],[10,86],[0,0],[0,0]],...]}` *(9 cột/dòng; khớp đủ 7/7 căn cứ; `row[2]=[số_đợt_đánh, giây_sớm_nhất]`, `row[6]=[số_đoàn_quay_về, giây_sớm_nhất]`, `row[9]` chưa có trên S53 nên `is_fighting=false` — đã test live trên `sg53`)* |
 | `Common.ashx?id=126` | `lStatID=1` | `{"ret":0,"list":[[2949,357,0,"宋宪"]]}` |
 | `Common.ashx?id=140` | `lAction=0/1/2, lParam=0/2` | `action=1`: `{"ret":0,"left":86400,"bonus":"遇名士司马徽...</br>获得：破匣剪×1"}` / `action=2`: `{"ret":0,"left":0,"bonus":""}` |
 | `Common.ashx?id=141` (Trạng thái Đào Tạo Tướng) | `lType=1\|2, tid=10129` (`1`: Tụ Hiền Lâu/Văn quan, `2`: Điểm Tướng Đài/Võ tướng; dùng `tid` chọn Thành cho `hero`) | `{"ret":0,"slots":2,"hero":[[6330,2050,"I_01"],...],"list":[[1,86398,6351,2050,"I_10"]]}` (`slots`/`list` dùng chung toàn tài khoản) |
 | `Common.ashx?id=142` | `{}` | `{"ret":0,"curr":[0,0,0,0],"list":[]}` |
+| `Common.ashx?id=149` (Trạng thái Quân Giới Khố) | `{}` | Rảnh: `{"ret":0,"p":[824,3340],"q":[0,0,0,0]}` / Đang nâng: `{"ret":0,"p":[824,3340],"q":[151,2,1,600]}` *(`p=[rate_per_1000, batch_per_10min]`, `q=[src_gid, src_amount, dst_amount, remain_sec]` — đã test live trên `sg53`)* |
 | `OPT.ashx?id=4` | `lType=1, tid=10129` | `{"ret":0}` |
+| `OPT.ashx?id=5` (Luyện Văn — Thái thú / Quân sư) | `lGeneralID, lType=0\|1\|2, lFollowGeneralID=0, lCityID` | `{"ret":0}` *(đã test live trên `sg53`: `lType=1` bổ nhiệm đè trực tiếp lên slot đang có người rảnh trả `{"ret":0}` không cần `lType=0` trước; `lType=0` bãi nhiệm trả `{"ret":0}`; `lType=2` và đổi người đang bận chưa kích hoạt live)* |
 | `OPT.ashx?id=6` | `lGeneralID=4880, lSoldierType=1, lAmount=10, tid=10129` | `{"ret":42}` *(thiếu trang bị mặc định của tướng)* |
 | `OPT.ashx?id=9` (Mua tài nguyên Chợ) | `tid, buyinprice, count, buyincount, seqno, seller, countprice` *(đơn giá)*, `type3` (`1..4`) | `{"ret":0}` thành công; `26` đơn đã hết/bị mua; `73` đơn hàng đang giao dịch (`RET_ORDER_BUSY`, không phải Captcha); `232` thành chưa có Chợ |
 | `OPT.ashx?id=29` (Giá TB Chợ hôm qua) | `type=1\|2\|3\|4` | Số nguyên thô (`64` Thực, `480` Gỗ, `499` Đá, `521` Sắt, hoặc `-1` nếu chưa có) |
@@ -452,6 +455,7 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 | `OPT.ashx?id=17` (Hủy trang bị) | `lEquipID` | `{"ret":0}` xóa vĩnh viễn trang bị khỏi kho |
 | `OPT.ashx?id=177` (Mở ô đào tạo tướng) | `lType=1\|2` | **TRÁNH GỌI TỰ ĐỘNG**: tiêu tốn `slots * 50` Nguyên bảo để mở khóa ô tiếp theo |
 | `OPT.ashx?id=178` (Đào tạo tướng) | `lType=1\|2, lPos=1..5, lHeroID=..., tid=10129` | `{"ret":0,"exp":1930}` (xuyên thành, cả khi tướng bận `status!=0`, hồi 24h); ô đang bận/chưa mở: `{"ret":1,"errMsg":"操作失败，请稍后再试"}`; sai ID: `{"ret":20,"errMsg":"人物ID不存在"}` |
+| `OPT.ashx?id=186` (Nâng cấp Quân Giới Khố) | `ArmyEquipGID=151, Amount=2` *(sau `POST /api/city/current` + cookie `tid`/`cid`)* | Thành công: `{"ret":0}`; đang bận: `{"ret":48,"errMsg":"升级队列已满"}`; số lượng quá nhỏ (`Amount=1`, `floor(1*824/1000)=0`): `{"ret":1,"errMsg":"操作失败，请稍后再试"}` *(không phải `321` — đã test live trên `sg53`, non-idempotent)* |
 
 ---
 
@@ -489,13 +493,13 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 
 ---
 
-## 5. Endpoint từ nhánh `main` đang chờ kiểm chứng trực tiếp trên `sg58`
+## 5. Endpoint từ nhánh `main` — Trạng thái kiểm chứng trên backend S58+ (`sg53`)
 
-Các endpoint sau được hợp nhất từ nhánh `main` (v2.1.0) và chưa được bắt gói trực tiếp trên `sg58.dipan.com`; cần kiểm chứng khi chạy live:
+Các endpoint hợp nhất từ nhánh `main` (v2.1.0) đã được kiểm chứng trực tiếp trên **`sg53.dipan.com`** (chạy cùng backend REST S58+) ngày `2026-12-21` với tài khoản `quilia` (`uid=4954`):
 
-| Endpoint | Chức năng | Ghi chú tương thích S58 |
+| Endpoint | Chức năng | Trạng thái & Kết quả thực tế |
 | :--- | :--- | :--- |
-| `Common.ashx?id=41` | Tổng hợp cảnh báo quân tấn công (`lCityCampID=0`) | Nếu S58 trả `ret=1`, `IncomingAttackMonitor` tự chốt `_summary_api_unsupported = True` và fallback sang gọi `Common.ashx?id=40` (`tid=<base_id>`) cho từng Căn Cứ |
-| `Common.ashx?id=149` | Truy vấn danh sách quân giới / kho nâng cấp tại Quân Giới Khố | Chờ kiểm chứng schema phản hồi thực tế trên `sg58` |
-| `OPT.ashx?id=186` | Thực thi nâng cấp quân giới tại Quân Giới Khố | Đã đánh dấu non-idempotent trong `NON_IDEMPOTENT_APIS` (không retry khi lỗi mạng/502) |
-| `OPT.ashx?id=5` (`lType=0\|1\|2`) | Luyện Văn — bổ nhiệm / bãi nhiệm Thái thú & Quân sư | Chờ kiểm chứng live trên `sg58` (đặc biệt hành vi khi đương nhiệm bận hoặc đổi chức vụ) |
+| `Common.ashx?id=41` | Tổng hợp cảnh báo quân tấn công (`lCityCampID=0`) | **Đã xác minh live (`sg53`)**: trả `ret=0`, 9 cột/dòng, khớp đủ 7/7 căn cứ với `fetch_roster` (không kích hoạt fallback `id=40`). Lưu ý: khi chưa có đợt đánh, mảng `infos` dài 9 phần tử (không có `row[9]` cờ giao chiến). |
+| `Common.ashx?id=149` | Truy vấn trạng thái Quân Giới Khố | **Đã xác minh live (`sg53`)**: rảnh `{"ret":0,"p":[824,3340],"q":[0,0,0,0]}`; đang nâng `{"ret":0,"p":[824,3340],"q":[151,2,1,600]}` — khớp 100% schema `ArmyEquipmentUpgrader`. |
+| `OPT.ashx?id=186` | Thực thi nâng cấp quân giới tại Quân Giới Khố | **Đã xác minh live (`sg53`)**: `Amount=2` (`151 → 154`) trả `ret=0` (600s); khi bận trả `{"ret":48,"errMsg":"升级队列已满"}`; khi `Amount=1` (sản lượng 0) trả `{"ret":1,"errMsg":"操作失败，请稍后再试"}` (không phải `321`). Giữ đánh dấu non-idempotent trong `NON_IDEMPOTENT_APIS`. |
+| `OPT.ashx?id=5` (`lType=0\|1\|2`) | Luyện Văn — bổ nhiệm / bãi nhiệm Thái thú & Quân sư | **Đã xác minh live (`sg53`, `lType=0\|1`)**: bổ nhiệm đè trực tiếp `lType=1` lên slot đang có người rảnh trả `{"ret":0}` (không cần `lType=0` trước); bãi nhiệm `lType=0` trả `{"ret":0}`; đã hoàn nguyên chính xác. *Còn lại `lType=2` và đổi đương nhiệm đang bận chưa test trực tiếp.* |

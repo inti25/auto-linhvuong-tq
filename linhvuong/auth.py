@@ -1,7 +1,7 @@
 """Đăng nhập Linh Vương (dùng chung cho CLI và GUI)."""
 
 import time
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote, urlsplit
 
 import requests
@@ -114,6 +114,37 @@ def apply_proxy_to_session(
     return normalized
 
 
+def _has_sg_session_cookie(cookies: Any, server_id: int) -> bool:
+    if cookies is None:
+        return False
+    marker = f"sg{server_id}"
+    try:
+        for c in cookies:
+            name = getattr(c, "name", "")
+            value = getattr(c, "value", "")
+            domain = getattr(c, "domain", "")
+            if name in ("ASP.NET_SessionId", "uid", "blcx_session") and value and marker in domain:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _has_passport_cookie(cookies: Any) -> bool:
+    if cookies is None:
+        return False
+    try:
+        for c in cookies:
+            name = getattr(c, "name", "")
+            value = getattr(c, "value", "")
+            domain = getattr(c, "domain", "")
+            if name in ("dipan_3g", "sg_tag", "5show_user_id") and value and "dipan.com" in domain:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def login(
     session: requests.Session,
     server_id: int,
@@ -168,28 +199,40 @@ def login(
             raise LoginError(f"Đăng nhập thất bại: Sai tài khoản hoặc mật khẩu (HTTP {resp.status_code}).")
 
         login_url_server = f"http://sg{server_id}.dipan.com/login"
-        for attempt in range(3):
+        final_url = None
+        redirected_off_server = False
+        max_login_attempts = 5
+        for attempt in range(max_login_attempts):
             get_resp = session.get(login_url_server, timeout=30)
             status = getattr(get_resp, "status_code", 200)
-            if status in (502, 503, 504) and attempt < 2:
-                # Nếu redirect 302 từ /login đã kịp gán cookie ASP.NET_SessionId trên sg<id>.dipan.com thì không cần gọi lại /login
-                has_sg_session = False
-                if cookies is not None:
-                    try:
-                        for c in cookies:
-                            if getattr(c, "name", "") in ("ASP.NET_SessionId", "uid") and f"sg{server_id}" in getattr(c, "domain", ""):
-                                has_sg_session = True
-                                break
-                    except Exception:
-                        pass
-                if not has_sg_session:
-                    time.sleep(0.5 * (attempt + 1))
-                    continue
             if status == 403:
                 raise LoginError(
                     f"Máy chủ game sg{server_id}.dipan.com từ chối kết nối (HTTP 403 Forbidden)."
                 )
+            final_url = getattr(get_resp, "url", None)
+            has_sg_session = _has_sg_session_cookie(cookies, server_id)
+            has_passport = _has_passport_cookie(cookies)
+            redirected_off_server = (
+                isinstance(final_url, str)
+                and bool(final_url.strip())
+                and (f"sg{server_id}.dipan.com" not in final_url.lower())
+            )
+            if (
+                attempt < max_login_attempts - 1
+                and not has_sg_session
+                and (status in (502, 503, 504) or redirected_off_server or has_passport)
+            ):
+                time.sleep(min(2.0, 0.75 * (attempt + 1)))
+                continue
             break
+
+        if not _has_sg_session_cookie(cookies, server_id) and (
+            redirected_off_server or _has_passport_cookie(cookies)
+        ):
+            raise LoginError(
+                f"Máy chủ game sg{server_id}.dipan.com không cấp phiên đăng nhập sau khi xác thực "
+                f"(URL cuối: {final_url}). Vui lòng thử lại."
+            )
     except LoginError:
         raise
     except requests.exceptions.ProxyError as e:

@@ -184,3 +184,58 @@ def test_login_captcha_required_error():
     with pytest.raises(LoginError) as exc_info:
         login(session, 57, "inti00", "anypass")
     assert "Captcha" in str(exc_info.value)
+
+
+def test_login_retries_when_server_redirects_without_session_cookie():
+    session = requests.Session()
+
+    def fake_post(*args, **kwargs):
+        session.cookies.set("dipan_3g", "token123", domain=".dipan.com")
+        resp = MagicMock()
+        resp.text = "登录成功"
+        return resp
+
+    resp_redirect = MagicMock()
+    resp_redirect.status_code = 200
+    resp_redirect.url = "http://sg.dipan.com"
+
+    def fake_get(url, timeout=30):
+        if session.get.call_count == 1:
+            return resp_redirect
+        session.cookies.set("uid", "1234", domain="sg53.dipan.com")
+        resp_ok = MagicMock()
+        resp_ok.status_code = 200
+        resp_ok.url = "http://sg53.dipan.com/city.html"
+        return resp_ok
+
+    session.post = MagicMock(side_effect=fake_post)
+    session.get = MagicMock(side_effect=fake_get)
+
+    with patch("linhvuong.auth.time.sleep"):
+        login(session, 53, "testuser", "testpass")
+
+    assert session.get.call_count == 2
+
+
+def test_login_raises_when_server_never_issues_session_cookie():
+    session = requests.Session()
+
+    def fake_post(*args, **kwargs):
+        session.cookies.set("dipan_3g", "token123", domain=".dipan.com")
+        resp = MagicMock()
+        resp.text = "登录成功"
+        return resp
+
+    resp_redirect = MagicMock()
+    resp_redirect.status_code = 200
+    resp_redirect.url = "http://sg.dipan.com"
+
+    session.post = MagicMock(side_effect=fake_post)
+    session.get = MagicMock(return_value=resp_redirect)
+
+    with patch("linhvuong.auth.time.sleep"), pytest.raises(LoginError) as exc_info:
+        login(session, 53, "testuser", "testpass")
+
+    assert session.get.call_count == 5
+    assert "sg53.dipan.com" in str(exc_info.value)
+    assert "http://sg.dipan.com" in str(exc_info.value)
