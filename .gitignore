@@ -64,7 +64,7 @@ test-results/
 # Logs
 *.log
 logs/
-
+*.key
 # OS files
 .DS_Store
 Thumbs.db
