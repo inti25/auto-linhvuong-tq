@@ -1,17 +1,17 @@
 # Graph Report - auto-linhvuong-tq  (2026-12-21)
 
 ## Corpus Check
-- 297 files · ~425,568 words
+- 297 files · ~427,037 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 11 file(s) not represented in the graph (top: (none) 3, .spec 2, .example 1)
 
 ## Summary
-- 5332 nodes · 15230 edges · 264 communities (194 shown, 70 thin omitted)
-- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 1877 edges (avg confidence: 0.88)
+- 5340 nodes · 15217 edges · 288 communities (200 shown, 88 thin omitted)
+- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 1844 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `28229d8f`
+- Built from commit: `3c4c3c73`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -19,7 +19,7 @@
 - CaptchaRequired
 - test_dashboard_gui.py
 - create_app
-- .append_log
+- test_world_map_index.py
 - Web Dashboard Frontend App
 - Roster Management & Tactician Swap
 - Workspace Manager & Web Auth
@@ -31,29 +31,29 @@
 - TargetLocks
 - Market Auto-Trade & Resource Cycle
 - atomic_write_text
-- armament.py
+- ArmamentDialogMixin
 - GoiMan
-- Dynamic Proxy Pool & Failover
+- ProxyPool
 - Binh Man Combat Runner
 - World Map Index & Grid Search
 - Vault Security & Data Paths
 - Structured Logging & Retention
 - GoiManMixin
-- .check_once
+- test_attack_monitor.py
 - Equipment Inventory Dialog UI
 - _BinhManRunnable
 - Building Queue Dashboard UI
 - Tech Research Task & Plans
 - General
 - ArmyUpgradeMixin
-- ._handle_captcha
+- ArmyEquipmentUpgrader
 - ._emit
 - Core Architecture ADRs (0021–0038)
 - AccountSession
-- ArmyWeaponTransferTask
+- armament.py
 - CaptchaRequired
 - Core Agent Workflow Skills
-- linhvuong/enhance.py
+- run_enhance_batch
 - Camp Relocation (Di Trai)
 - Tactician Selection Dialog UI
 - Game Login & Session Auth
@@ -63,9 +63,10 @@
 - BattleEngine
 - Add Points Dialog Dashboard
 - Init Dashboard
+- linhvuong/enhance.py
 - Engine Module
 - server.py
-- Web App
+- HelperCallerError
 - runtime.py
 - ThaoPhatExecutor
 - Overview Dashboard
@@ -75,11 +76,11 @@
 - Wayfinder Skill
 - run_batch_open_chest
 - Research Dashboard
-- ProfileStore
+- test_auto_save_config.py
 - base.py
 - Profile
 - ._emit
-- BattleState
+- serialize_battle_state
 - .call
 - _plan_branch_morale_transfers
 - test_scan.py
@@ -92,11 +93,11 @@
 - DestTileRotator
 - MoraleTrainer (linhvuong/tasks/morale.py)
 - NotificationConfig
-- coords_from_mid
+- test_coords.py
 - Improve Codebase Architecture Skill
 - Wizard Skill
 - ._pull_man_to_city
-- test_battle.py
+- BattleTroop
 - Writing For Agents Skill
 - test_desktop_internal_aux_general_visit_collect_apply_and_check
 - ._request
@@ -106,7 +107,7 @@
 - NienThuTask
 - Multi Account Gui Tests
 - Resp
-- AttackSnapshot
+- ProxyEndpoint
 - Locks Tests
 - run_check
 - .__init__
@@ -114,19 +115,19 @@
 - Battle Dashboard
 - Teach Skill
 - Release
-- BasePeer
-- validate_loop_bounds
+- generals.py
+- CivilLevelingDialogMixin
 - ADR 0042: Web Desktop Parity
-- DefensiveBattle
+- CraftingMixin
 - test_assign_combat_orders_falls_back_to_normal_attack_when_unit_skill_rejected
 - Gui Module: Account Login
 - ADR 0001: No License Gate
 - IncomingAttack
-- test_resource_monitor_switches_city_and_skips_failed_reads
-- TrainingHallState
+- ._handle_captcha
+- send_desktop_toast
 - Roster
 - .test_goiman_caller_login
-- test_resource_monitor_uses_s58_city_and_resource_info
+- ._check_general_visit_once
 - Release: On
 - ADR 0041: General Armament Sync
 - ADR 0042: Web Desktop Parity:
@@ -136,10 +137,11 @@
 - test_nien_thu.py
 - .from_dict
 - ADR 0013: Live State Sync
+- test_armament.py
 - Codebase Design Skill
 - Prototype Skill
 - Glossary: Luyện Văn
-- .track_battle
+- .assign_combat_orders
 - Battle Tests: Session Post
 - ADR 0002: Proxy Support And
 - ADR 0010: Automated Resource Box
@@ -181,8 +183,9 @@
 - ADR 0044: Auto Swap Tactician
 - Quan Gioi Mechanics: Binh Khí
 - Web Index
-- AccountCard
+- test_binh_man_city_partial_provision_trains_morale_and_waits_for_100pct_before_marching
 - RenameDialogMixin
+- profile.py
 - Qrcode Asset
 - MoraleTrainer
 - ADR 0004: Decouple Building And
@@ -190,7 +193,9 @@
 - ADR 0044: Auto Swap Tactician (180)
 - Release: Publish Release
 - Linhvuong Asset
+- ._apply_logistics_profile_dict
 - Linhvuong Menu Asset
+- fetch_enhance_materials
 - Code Review Skill
 - Codebase Design Skill: Interface
 - Diagnosing Bugs Skill
@@ -211,13 +216,16 @@
 - Writing For Agents Skill: Interface
 - Release: Draft
 - Glossary: Căn Cứ Thành
+- DataDirLock
 - ThaoPhatMixin
 - test_goi_man_vong_linh_retries_scanning_with_delay_after_call
-- _worker_thread
+- ._change_formation_preserving_plan
 - Wizard Skill (211)
 - ADR 0045: Daily General Training
 - ADR 0046: Market Auto Trade
 - ._log
+- MultiSelectDropdown
+- .name
 - Server 58+ API Reference & Captured Samples
 - Git Guardrails Claude Skill: Pre
 - Git Guardrails Claude Skill: Block
@@ -227,6 +235,8 @@
 - Wait What Skill (225)
 - ADR 0055: Army Equipment Upgrade
 - Domain Glossary Terms
+- format_duration_hms
+- ._save_bm_current_base_config
 - ADR 0036: Boss Man Classification
 - ADR 0050: Incoming Attack Monitoring
 - ADR 0054: Fail Safe Military
@@ -239,27 +249,39 @@
 - Glossary: Thám Bảo Common
 - Pyproject
 - _FullFakeServer
-- roster
+- test_fetch_roster_marks_unreliable_armies_when_c76_fails
 - CaptchaRequired
 - EquipmentItem
 - 3. Sample Request & Response (Captured Live trên Server 58)
 - 0057: Từ điển Việt hóa nội bộ chọn lọc cho Trang bị tướng và Thuật ngữ game
+- ._refresh_au_tree
 - 3.1. Tài khoản, Thành trì & Công trình
-- IncomingAttackMonitor
+- DiTraiMixin
+- fetch_enhance_resources
 - InternalAuxMixin
 - Quyết Định Kiến Trúc
 - NienThuMixin
 - _FakeSession
+- test_runtime_and_dashboard_share_goiman_dest_rotator_across_task_creations
 - test_equip_dialog_execution_assign_and_unequip
 - HelperCallerSession
+- _apply
+- linhvuong/__init__.py
 - _FakeChatClient
+- fetch_armament
+- get_upgrade_pair
+- NoCacheStaticFiles
+- test_gateway_triggers_proxy_failover_on_proxy_error
+- ._run_binhman_once
+- test_track_battle_boss_alert_format_and_deduplication
+- test_fetch_roster_resolves_tacticians_for_zero_troop_martial_generals
 
 ## God Nodes (most connected - your core abstractions)
 1. `GatewayClient` - 359 edges
-2. `AccountSession` - 215 edges
+2. `AccountSession` - 210 edges
 3. `CaptchaRequired` - 158 edges
 4. `Roster` - 152 edges
-5. `create_app()` - 138 edges
+5. `create_app()` - 140 edges
 6. `mid_from_coords()` - 119 edges
 7. `GoiMan` - 114 edges
 8. `resolve_dashboard_symbol()` - 113 edges
@@ -275,8 +297,8 @@
   docs/adr/0059-server58-rest-gateway-rewrite.md → linhvuong/dashboard/armament_dialog.py
 - `v2.1.0 `main` → `s58` Merge Boundary` --references--> `RenameDialogMixin`  [INFERRED]
   docs/adr/0059-server58-rest-gateway-rewrite.md → linhvuong/dashboard/rename_dialog.py
-- `5. Endpoint từ nhánh `main` — Trạng thái kiểm chứng trên backend S58+ (`sg53`)` --references--> `ArmyEquipmentUpgrader`  [INFERRED]
-  docs/api/server58-reference.md → linhvuong/tasks/army_upgrade.py
+- `Quyết Định Kiến Trúc` --references--> `LogisticsProfile`  [INFERRED]
+  docs/adr/0060-general-visit-notification-s58.md → linhvuong/profile.py
 
 ## Import Cycles
 - None detected.
@@ -304,47 +326,47 @@
 - **Pre-Sortie Troop, Tactician, and Morale Preparation Pipeline** — docs_adr_0044_auto_swap_tactician_by_stamina_local_origin_swap_scope, docs_adr_0048_even_troop_distribution_prep_pipeline_ordering, docs_adr_0049_partial_troop_provisioning_and_population_calling_buy_recruits_partial, docs_adr_0054_fail_safe_military_api_error_handling_business_layer_failsafe_and_ui [INFERRED 0.95]
 - **Writing Explore-Exploit Pipeline** — agents_skills_writing_fragments_skill_doc, agents_skills_writing_beats_skill_doc, agents_skills_writing_shape_skill_doc [INFERRED 0.95]
 
-## Communities (264 total, 70 thin omitted)
+## Communities (288 total, 88 thin omitted)
 
 ### Community 0 - "CaptchaRequired"
 Cohesion: 0.06
-Nodes (16): attack_action_label_from_mode(), parse_attack_action_combo(), BuildingAutoRunner, ResearchAutoRunner, format_army_cells(), safe_int_var(), load_app_image(), load_coffee_qr_image() (+8 more)
+Nodes (14): attack_action_mode_from_label(), ResearchAutoRunner, format_army_cells(), resolve_dashboard_symbol(), safe_int_var(), load_app_image(), load_coffee_qr_image(), set_app_icon() (+6 more)
 
 ### Community 1 - "test_dashboard_gui.py"
 Cohesion: 0.04
-Nodes (72): dummy_roster(), safe_dashboard(), test_add_points_dialog_filters_and_locks_inputs_on_add_all(), test_armament_dialog_lists_vo_generals_and_marks_mismatch(), test_building_task_respects_resource_city_checkbox(), test_dashboard_append_text_buffer_batch_pruning(), test_dashboard_attack_action_combos_include_counterattack_14(), test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision() (+64 more)
+Nodes (78): dummy_roster(), safe_dashboard(), test_add_points_dialog_filters_and_locks_inputs_on_add_all(), test_armament_dialog_lists_vo_generals_and_marks_mismatch(), test_building_task_respects_resource_city_checkbox(), test_dashboard_append_text_buffer_batch_pruning(), test_dashboard_attack_action_combos_include_counterattack_14(), test_dashboard_auto_swap_tactician_controls_profile_and_manual_provision() (+70 more)
 
 ### Community 2 - "create_app"
-Cohesion: 0.03
-Nodes (80): create_app(), account_relogin(), add_points_run(), add_points_stop(), armament_compare(), armament_run(), _do(), armament_snapshots() (+72 more)
+Cohesion: 0.04
+Nodes (79): create_app(), account_relogin(), add_points_run(), add_points_stop(), armament_compare(), armament_run(), _do(), armament_snapshots() (+71 more)
 
-### Community 4 - ".append_log"
-Cohesion: 0.08
-Nodes (7): _worker(), _on_log(), _worker(), _worker(), _worker(), _worker(), _safe_int()
+### Community 4 - "test_world_map_index.py"
+Cohesion: 0.09
+Nodes (12): coords_from_mid(), atomic_write_text(), ensure_data_dir(), settings_path(), world_map_index_path(), build_world_grid(), get_world_map_index(), reset_world_map_index() (+4 more)
 
 ### Community 5 - "Web Dashboard Frontend App"
 Cohesion: 0.08
-Nodes (86): ADR-0016, ADR-0038, ADR-0039, ADR-0043, api(), appendLogToDom(), applyUpdatedAccountMeta(), autoSplitProxyInput() (+78 more)
+Nodes (87): ADR-0016, ADR-0038, ADR-0039, ADR-0043, api(), appendLogToDom(), applyUpdatedAccountMeta(), autoSplitProxyInput() (+79 more)
 
 ### Community 6 - "Roster Management & Tactician Swap"
-Cohesion: 0.05
-Nodes (31): civil_priority_tier(), collect_reward_targets(), general_stamina_percent(), reward_money_needed(), RewardTarget, FakeGateway, _make_city(), _make_gen() (+23 more)
+Cohesion: 0.06
+Nodes (29): auto_swap_low_stamina_tacticians(), AutoSwapTacticianSummary, civil_priority_tier(), general_stamina_percent(), FakeGateway, _make_city(), _make_gen(), test_add_points_generals_add_all_steps_down_10_3_1_max_and_pair() (+21 more)
 
 ### Community 7 - "Workspace Manager & Web Auth"
-Cohesion: 0.07
-Nodes (47): reset_notified_bosses(), WorkspaceManager, WebAdminAuth, _mock_offline(), test_runtime_and_web_army_upgrade_lifecycle(), test_runtime_army_upgrade_locked_and_captcha_stops(), test_runtime_and_web_attack_check_endpoint(), test_account_session_general_visit_integration_and_throttle() (+39 more)
+Cohesion: 0.08
+Nodes (44): WorkspaceManager, WebAdminAuth, _mock_offline(), test_runtime_and_web_army_upgrade_lifecycle(), test_runtime_army_upgrade_locked_and_captcha_stops(), test_runtime_and_web_attack_check_endpoint(), _fake_roster(), _mock_offline() (+36 more)
 
 ### Community 8 - "test_i18n.py"
-Cohesion: 0.08
-Nodes (19): build_rename_plan(), format_numbered_general_name(), general_name_width(), get_item_zh_name(), _raise_if_tactician_captcha(), reward_all_generals(), reward_general(), RewardSummary (+11 more)
+Cohesion: 0.12
+Nodes (13): get_item_zh_name(), get_equipment_vi_name(), get_equipment_zh_name(), _lookup_term(), matches_equipment_query(), strip_vi_accents(), translate_game_term(), translate_npc_troop_name() (+5 more)
 
 ### Community 9 - "Gateway Client & Building Task"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (61): load_build_task(), GatewayClient, BuildingPlan, BuildingTask, sort_even(), test_engine_prunes_city_not_found_from_building_task_list(), FakeServer, test_building_task_aborts_open_box_when_city_switch_fails() (+53 more)
 
 ### Community 10 - "Civil Official Auto-Leveling"
-Cohesion: 0.06
-Nodes (31): CivilLevelingDialogMixin, _worker(), _finish(), _worker(), set_city_official(), CityCivilLevelingConfig, CivilLevelingProfile, _candidate_sort_key() (+23 more)
+Cohesion: 0.09
+Nodes (26): set_city_official(), CityCivilLevelingConfig, CivilLevelingProfile, _candidate_sort_key(), CityCivilLevelingResult, CityCivilSlotResult, CivilLevelingSummary, CivilLevelingTask (+18 more)
 
 ### Community 11 - "test_thao_phat.py"
 Cohesion: 0.05
@@ -352,59 +374,55 @@ Nodes (35): ThaoPhatAutoRunner, test_base_task_runner_and_thao_phat_wait_cycle()
 
 ### Community 12 - "TargetArmy"
 Cohesion: 0.06
-Nodes (45): Army, has_equipment_shortage(), has_population_shortage(), TargetArmy, FakeServer, make_provisioner(), _simulate_game_morale(), test_adjust_troops_and_balance_troops_never_treat_none_army_as_zero() (+37 more)
+Nodes (46): Army, has_equipment_shortage(), has_population_shortage(), TargetArmy, FakeServer, make_provisioner(), _simulate_game_morale(), test_adjust_troops_and_balance_troops_never_treat_none_army_as_zero() (+38 more)
 
 ### Community 13 - "TargetLocks"
-Cohesion: 0.09
-Nodes (29): TargetLocks, Scanner, attack(), TaskContext, fake_ctx(), test_goi_man_invalidates_stale_map_cache_after_calling_npc(), ctx_for(), FakeServer (+21 more)
+Cohesion: 0.07
+Nodes (27): TargetLocks, Scanner, fetch_point(), attack(), ctx_for(), FakeServer, man(), Resp (+19 more)
 
 ### Community 14 - "Market Auto-Trade & Resource Cycle"
 Cohesion: 0.06
 Nodes (32): buy_market_order(), buy_resource_from_market(), _call_s58_city_read_checked(), _check_chest_captcha_ret(), _check_market_captcha_ret(), choose_sell_price(), CityMarketCache, compute_price_bounds() (+24 more)
 
 ### Community 15 - "atomic_write_text"
-Cohesion: 0.22
-Nodes (7): Chuẩn hóa lược đồ lưu trữ v2 và loại bỏ hoàn toàn fallback cũ, Consequences, Considered Options, Context, Decision, Status, atomic_write_text()
+Cohesion: 0.29
+Nodes (6): Chuẩn hóa lược đồ lưu trữ v2 và loại bỏ hoàn toàn fallback cũ, Consequences, Considered Options, Context, Decision, Status
 
-### Community 16 - "armament.py"
-Cohesion: 0.06
-Nodes (34): armament_matches(), ArmamentSnapshot, ArmamentSyncSummary, describe_armament(), _emit(), _error_text(), fetch_armament(), fetch_general_armament_state() (+26 more)
+### Community 16 - "ArmamentDialogMixin"
+Cohesion: 0.16
+Nodes (4): ArmamentDialogMixin, _worker(), _on_close(), _worker()
 
 ### Community 17 - "GoiMan"
 Cohesion: 0.09
-Nodes (60): mid_from_coords(), HelperCallerLoginError, ctx_for(), FakeServer, man(), test_find_empty_mids_near_s58_excludes_infos_and_npc_not_city_user_id(), test_find_empty_mids_near_supports_negative_coordinates(), test_goi_man_attacks_multiple_batches_for_more_than_3_generals() (+52 more)
+Nodes (66): mid_from_coords(), HelperCallerLoginError, GoiMan, ctx_for(), FakeServer, man(), _ring_mids(), test_find_empty_mids_near_s58_excludes_infos_and_npc_not_city_user_id() (+58 more)
 
-### Community 18 - "Dynamic Proxy Pool & Failover"
-Cohesion: 0.07
-Nodes (16): run_test(), ProxyEndpoint, ProxyPool, test_gateway_proxy_failover_capped(), test_gateway_triggers_proxy_failover_on_proxy_error(), test_proxy_endpoint_from_line_lenient_parsing(), test_proxy_pool_check_all_sorts_by_latency(), test_proxy_pool_check_endpoint() (+8 more)
+### Community 18 - "ProxyPool"
+Cohesion: 0.13
+Nodes (8): run_test(), ProxyPool, test_proxy_pool_fetch_from_url(), test_proxy_pool_fetch_from_url_json_payload(), test_proxy_pool_load_from_json_nested_data(), test_proxy_pool_load_from_json_proxyscrape_format_and_prefiltering(), test_proxy_pool_load_from_text(), test_proxy_pool_load_from_text_auto_detects_json()
 
 ### Community 19 - "Binh Man Combat Runner"
-Cohesion: 0.08
-Nodes (52): BinhMan, ctx_for(), FakeServer, man(), Resp, test_binh_man_active_battle_tracked_even_when_stamina_below_threshold(), test_binh_man_attacks_multiple_batches_for_more_than_3_generals(), test_binh_man_auto_swap_tactician_before_attack_without_target_army() (+44 more)
+Cohesion: 0.12
+Nodes (40): BinhMan, ctx_for(), FakeServer, man(), test_binh_man_active_battle_tracked_even_when_stamina_below_threshold(), test_binh_man_attacks_multiple_batches_for_more_than_3_generals(), test_binh_man_auto_swap_tactician_before_attack_without_target_army(), test_binh_man_camp_retreat_wait_skips_morale_and_auto_morale_false_unchanged() (+32 more)
 
 ### Community 20 - "World Map Index & Grid Search"
 Cohesion: 0.07
 Nodes (11): _check_map_captcha(), chunk_has_activity(), extract_wild_man_targets(), snap_coords_to_chunk_mid(), _wait_delay(), WorldMapIndex, _FakeSession, _make_gateway() (+3 more)
 
 ### Community 21 - "Vault Security & Data Paths"
-Cohesion: 0.07
-Nodes (19): list_log_files(), ensure_data_dir(), get_data_dir(), logs_dir(), runtime_state_path(), settings_path(), vault_key_path(), vault_path() (+11 more)
+Cohesion: 0.08
+Nodes (17): get_data_dir(), logs_dir(), runtime_state_path(), vault_key_path(), vault_path(), web_auth_path(), AuthStartupInfo, _derive_fernet_key() (+9 more)
 
 ### Community 22 - "Structured Logging & Retention"
-Cohesion: 0.07
-Nodes (9): ExecutableTask, clean_old_logs(), get_log_file_path(), get_logger(), read_log_tail(), _resolve_log_dir(), SanitizingFilter, setup_logger() (+1 more)
+Cohesion: 0.08
+Nodes (12): clean_old_logs(), get_log_file_path(), get_logger(), list_log_files(), open_logs_directory(), read_log_tail(), _resolve_log_dir(), SanitizingFilter (+4 more)
 
-### Community 23 - "GoiManMixin"
-Cohesion: 0.06
-Nodes (11): CraftingMixin, _set_done(), _set_pending(), _worker(), _update_ui(), GoiManMixin, _worker(), MultiSelectDropdown (+3 more)
-
-### Community 24 - ".check_once"
-Cohesion: 0.35
-Nodes (7): _check_captcha(), _extract_battle_attacker_names(), _infer_battle_is_pvp(), parse_alarm_summary(), parse_base_incoming(), _safe_int(), test_parse_alarm_summary_and_base_incoming_real_s53_shape()
+### Community 24 - "test_attack_monitor.py"
+Cohesion: 0.10
+Nodes (17): AttackAlertEvent, AttackSnapshot, _check_captcha(), DefensiveBattle, _extract_battle_attacker_names(), IncomingAttackMonitor, _infer_battle_is_pvp(), parse_alarm_summary() (+9 more)
 
 ### Community 25 - "Equipment Inventory Dialog UI"
-Cohesion: 0.06
-Nodes (7): _worker(), EquipDialogMixin, _worker(), _worker(), fetch_equipment_inventory(), _index_roster_generals(), _build_general_lookup()
+Cohesion: 0.07
+Nodes (4): EquipDialogMixin, _worker(), _worker(), fetch_equipment_inventory()
 
 ### Community 27 - "Building Queue Dashboard UI"
 Cohesion: 0.08
@@ -415,136 +433,132 @@ Cohesion: 0.10
 Nodes (22): load_research_task(), ResearchTask, TechPlan, test_research_task_caches_univ_no_dup_switch_and_busy_skip(), FakeServer, Resp, test_get_current_tech_levels_requires_city_switch(), test_research_task_all_completed() (+14 more)
 
 ### Community 29 - "General"
-Cohesion: 0.10
-Nodes (23): add_points_generals(), AddPointsSummary, _allocate_max_for_general(), _allocate_pair_for_general(), _assign_civil_generals(), _assign_standard_targets(), _assign_tacticians_for_city(), attrib_name() (+15 more)
+Cohesion: 0.07
+Nodes (29): add_points_generals(), AddPointsSummary, _allocate_max_for_general(), _allocate_pair_for_general(), _assign_civil_generals(), _assign_standard_targets(), _assign_tacticians_for_city(), attrib_name() (+21 more)
 
-### Community 30 - "ArmyUpgradeMixin"
-Cohesion: 0.12
-Nodes (11): ArmyUpgradeMixin, _worker(), _ui(), _ui(), _worker(), _ui(), _worker(), _ui() (+3 more)
-
-### Community 31 - "._handle_captcha"
-Cohesion: 0.11
-Nodes (7): _worker(), _loop(), _loop(), _worker(), _game_today_str(), ArmyEquipmentUpgrader, test_upgrader_fetch_status_fail_closed_and_captcha()
+### Community 31 - "ArmyEquipmentUpgrader"
+Cohesion: 0.13
+Nodes (6): _worker(), _loop(), _safe_int(), ArmyEquipmentUpgrader, test_upgrader_cookie_context_and_upgrade_once(), test_upgrader_fetch_status_fail_closed_and_captcha()
 
 ### Community 32 - "._emit"
-Cohesion: 0.07
-Nodes (21): EnhanceProgress, _worker(), _on_prog(), _worker(), _worker(), _worker(), _worker(), _on_prog() (+13 more)
+Cohesion: 0.09
+Nodes (18): EnhanceProgress, _worker(), _on_prog(), _worker(), _worker(), _on_prog(), _worker(), _worker() (+10 more)
 
 ### Community 33 - "Core Architecture ADRs (0021–0038)"
 Cohesion: 0.05
 Nodes (41): ADR 0021: Headless ProfileStore & Consolidated AutomationEngine, AutomationEngine (linhvuong/engine.py), linhvuong/cli.py (--profile), linhvuong/dashboard.py (Thin Adapter), ProfileStore (linhvuong/profile.py), ADR 0023: 24/7 Performance & Stability Optimizations, BuildingTask _fetch_c77 3s Cache, GatewayClient HTTPAdapter Pool (pool_maxsize=32) (+33 more)
 
 ### Community 34 - "AccountSession"
-Cohesion: 0.08
-Nodes (7): AccountSession, _find_univ(), _worker(), test_account_session_start_tasks_ignore_stale_cities_in_profile(), test_aux_countdown_ticks_in_snapshot_and_app_js_has_ticker(), test_resource_monitor_reads_city_id6_gold_and_list_resources(), test_s58_boost_and_building_list_use_rest_apis()
+Cohesion: 0.06
+Nodes (11): AccountSession, _worker(), _find_univ(), _worker(), _worker(), _worker(), _worker(), _worker() (+3 more)
 
-### Community 35 - "ArmyWeaponTransferTask"
-Cohesion: 0.09
-Nodes (14): _worker(), _reset(), ArmyWeaponTransferTask, _return_carriers_to_origin(), _check_captcha_ret(), get_weapon_category_mask(), Resp, test_army_get_incoming_move_duration_parses_s58_and_legacy_come() (+6 more)
+### Community 35 - "armament.py"
+Cohesion: 0.15
+Nodes (14): armament_matches(), ArmamentSnapshot, ArmamentSyncSummary, _emit(), _error_text(), fetch_general_armament_state(), merge_armament(), normalize_scopes() (+6 more)
 
 ### Community 36 - "CaptchaRequired"
 Cohesion: 0.14
-Nodes (17): _worker(), compute_next_training_check_seconds(), _dedup_positive_ids(), fetch_training_state(), _format_ret_message(), resolve_training_city_id(), run_training_cycle(), start_general_training() (+9 more)
+Nodes (15): compute_next_training_check_seconds(), _dedup_positive_ids(), fetch_training_state(), _format_ret_message(), run_training_cycle(), start_general_training(), _to_int(), TrainAttemptResult (+7 more)
 
 ### Community 37 - "Core Agent Workflow Skills"
 Cohesion: 0.07
 Nodes (24): Phase Boundaries Guide, Phase Boundary, Smart Zone, ask-matt Skill, chief-of-staff Skill, claude-handoff Skill, code-review Skill, Fowler Code Smell Baseline (+16 more)
 
-### Community 38 - "linhvuong/enhance.py"
-Cohesion: 0.04
-Nodes (46): _calc_pct(), call_destroy_equipment(), call_enhance_high(), call_enhance_low(), DestroySummary, _emit(), _emit_progress(), EnhanceConfig (+38 more)
+### Community 38 - "run_enhance_batch"
+Cohesion: 0.11
+Nodes (15): call_enhance_high(), EnhanceConfig, level_after_low_failure(), pick_next_enhance_item(), run_enhance_batch(), should_use_protect(), FakeGateway, test_call_enhance_high_formats_alliance_required_error_ret_27() (+7 more)
 
 ### Community 39 - "Camp Relocation (Di Trai)"
-Cohesion: 0.07
-Nodes (16): DiTraiMixin, finalize(), chebyshev_distance(), DiTrai, test_chebyshev_distance(), ctx_for(), FakeServer, Resp (+8 more)
+Cohesion: 0.10
+Nodes (14): chebyshev_distance(), DiTrai, test_chebyshev_distance(), ctx_for(), FakeServer, Resp, test_di_trai_advance_to_destination_multi_step(), test_di_trai_insufficient_resources() (+6 more)
 
 ### Community 41 - "Game Login & Session Auth"
-Cohesion: 0.11
-Nodes (28): apply_proxy_to_session(), _has_passport_cookie(), _has_sg_session_cookie(), login(), LoginError, normalize_proxy_url(), parse_server_id(), auto_relogin() (+20 more)
+Cohesion: 0.12
+Nodes (25): apply_proxy_to_session(), login(), LoginError, normalize_proxy_url(), parse_server_id(), test_apply_proxy_to_session(), test_login_captcha_required_error(), test_login_invalid_credentials_error() (+17 more)
 
 ### Community 42 - "LogisticsTask"
-Cohesion: 0.11
-Nodes (18): load_logistics_task(), _loop(), _run(), ArmyTransferOrder, get_transfer_weapon_name(), LogisticsTask, _to_int(), FakeServer (+10 more)
+Cohesion: 0.06
+Nodes (32): load_logistics_task(), _worker(), _loop(), _reset(), _run(), ArmyTransferOrder, ArmyWeaponTransferTask, _return_carriers_to_origin() (+24 more)
 
 ### Community 43 - "Equipment Enhancement Dashboard UI"
-Cohesion: 0.07
-Nodes (16): EnhanceMixin, _worker(), _apply(), _worker(), _apply(), _worker(), _apply(), _confirm() (+8 more)
+Cohesion: 0.12
+Nodes (15): EnhanceMixin, _worker(), _apply(), _worker(), _apply(), _worker(), _apply(), _confirm() (+7 more)
 
 ### Community 44 - "ArmyProvisioner"
-Cohesion: 0.06
-Nodes (19): _worker(), _worker(), _worker(), auto_swap_low_stamina_tacticians(), AutoSwapTacticianSummary, parse_stamina_threshold(), BaseBinhManConfig, _worker() (+11 more)
+Cohesion: 0.05
+Nodes (15): _worker(), _worker(), _worker(), BaseBinhManConfig, _worker(), _worker(), ArmyProvisioner, _apply_transfer() (+7 more)
+
+### Community 45 - "BattleEngine"
+Cohesion: 0.10
+Nodes (4): BattleEngine, BattleReport, GeneralBattleStats, test_battle_track_forwards_on_web_event_to_boss_alert()
 
 ### Community 46 - "Add Points Dialog Dashboard"
-Cohesion: 0.15
-Nodes (3): AddPointsDialogMixin, _worker(), _worker()
+Cohesion: 0.13
+Nodes (5): AddPointsDialogMixin, _worker(), _worker(), is_max_add_mode(), get_metadata()
 
 ### Community 47 - "Init Dashboard"
-Cohesion: 0.09
-Nodes (6): Dashboard, _do_append(), run_relogin(), auto_relogin(), _on_proxy_failover(), _do_append()
+Cohesion: 0.07
+Nodes (7): Dashboard, _do_append(), run_relogin(), auto_relogin(), _on_proxy_failover(), _do_append(), _loop()
+
+### Community 48 - "linhvuong/enhance.py"
+Cohesion: 0.10
+Nodes (16): _calc_pct(), call_destroy_equipment(), call_enhance_low(), DestroySummary, _emit(), _emit_progress(), EnhanceSummary, fetch_warehouse_equipment() (+8 more)
 
 ### Community 49 - "Engine Module"
 Cohesion: 0.07
 Nodes (14): AutomationEngine, TaskRunnerThread, TaskStatus, DummyOnceTask, DummyStepTask, test_engine_captcha_pause_and_resume(), test_engine_list_tasks(), test_engine_multi_task_list_completion() (+6 more)
 
 ### Community 50 - "server.py"
-Cohesion: 0.12
-Nodes (8): DataDirLock, DataDirLockedError, is_loopback_host(), build_parser(), _ensure_utf8_stdio(), main(), test_data_dir_lock_prevents_concurrent_access(), test_systemd_unit_execstart_no_bash_default_expansion_and_env_parser()
-
-### Community 51 - "Web App"
-Cohesion: 0.11
-Nodes (11): is_max_add_mode(), HelperCallerCaptchaRequired, HelperCallerError, AccountConfigRequest, AdminLoginRequest, AdminPasswordChangeRequest, AutoStartUpdateRequest, GameLoginRequest (+3 more)
+Cohesion: 0.19
+Nodes (5): is_loopback_host(), build_parser(), _ensure_utf8_stdio(), main(), test_systemd_unit_execstart_no_bash_default_expansion_and_env_parser()
 
 ### Community 52 - "runtime.py"
-Cohesion: 0.08
-Nodes (14): resolve_combat_action_mode(), run_check(), gateway_city_context(), clear_general_visit_alerts(), dispatch_attack_alert(), dispatch_boss_alert(), _format_attack_forces(), sync_general_visit_alerts() (+6 more)
+Cohesion: 0.09
+Nodes (14): run_check(), run_check(), gateway_city_context(), clear_general_visit_alerts(), sync_general_visit_alerts(), check_general_visits(), compute_initial_loop_direction(), GeneralVisit (+6 more)
 
 ### Community 53 - "ThaoPhatExecutor"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (3): _worker(), ThaoPhatExecutor, ThaoPhatResult
+
+### Community 55 - "Overview Dashboard"
+Cohesion: 0.08
+Nodes (5): OverviewMixin, _worker(), _worker_thread(), _on_prog(), _on_step()
 
 ### Community 56 - "Glossary: Bình Man &"
 Cohesion: 0.06
 Nodes (31): Bắt sống BOSS & Tự Động Bắt Sống BOSS Bằng Coin, Bình Man & Bình Man Đa Căn Cứ, Cảnh Báo Quân Tấn Công (Incoming Attack Alert), Cường Hóa Trang Bị (Cấp 1-15), Danh Mục Công Trình (GID 1-69), Động Cơ Tác Chiến, Mưu Kế & Cửa Sổ Đổi Trận Cuối Hiệp, DS kiến trúc & Tăng tốc (OPT.ashx?id=69), Ngưỡng Tài Nguyên, Ưu Tiên Mua Chợ & Treo Đơn Bán (+23 more)
 
 ### Community 57 - "test_army_upgrade.py"
-Cohesion: 0.11
-Nodes (15): calculate_upgrade_batch(), _get_gateway_cookie_lock(), get_upgrade_pair(), get_upgrade_weapon_name(), _host_matches(), _parse_armory_state(), preview_upgrade_amount(), _restore_city_cookies() (+7 more)
+Cohesion: 0.14
+Nodes (8): call_read_api(), _raise_if_captcha_response(), calculate_upgrade_batch(), _parse_armory_state(), preview_upgrade_amount(), _to_int(), UpgradeCalculation, test_calculate_upgrade_batch_and_preview()
 
 ### Community 58 - "Security Module"
-Cohesion: 0.16
-Nodes (3): CredentialVault, VaultError, test_credential_vault_encrypt_decrypt_and_wrong_key()
+Cohesion: 0.13
+Nodes (5): normalize_auto_start_tasks(), _parse_server_int(), CredentialVault, VaultError, test_credential_vault_encrypt_decrypt_and_wrong_key()
 
 ### Community 59 - "Wayfinder Skill"
 Cohesion: 0.08
 Nodes (30): Dependency Injection & SDK-Style Interfaces, Mock at System Boundaries Only, When to Mock Guidelines, TDD Anti-Patterns (Implementation-Coupled, Tautological, Horizontal Slicing), Pre-Agreed Public Seam, TDD Skill (Test-Driven Development), Vertical Slices (Tracer Bullet Loop), Good and Bad Tests Reference (+22 more)
 
 ### Community 60 - "run_batch_open_chest"
-Cohesion: 0.09
-Nodes (13): _worker(), chest_needs_city_switch(), open_single_chest(), run_batch_open_chest(), _drain_queue(), _emit_turn_log(), _worker(), _run_server_bulk_open() (+5 more)
+Cohesion: 0.06
+Nodes (18): _extract_loop_info(), _worker(), chest_needs_city_switch(), open_single_chest(), run_batch_open_chest(), _drain_queue(), _emit_turn_log(), _worker() (+10 more)
 
-### Community 61 - "Research Dashboard"
-Cohesion: 0.11
-Nodes (3): on_test(), ResearchMixin, resolve_dashboard_symbol()
-
-### Community 62 - "ProfileStore"
-Cohesion: 0.16
-Nodes (19): build_task(), main(), ProfileStore, _create_dash(), _dummy_roster(), test_auto_save_binh_man_base_switch_preserves_and_saves_both_bases(), test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(), test_auto_save_flushes_pending_changes_on_destroy() (+11 more)
+### Community 62 - "test_auto_save_config.py"
+Cohesion: 0.41
+Nodes (11): _create_dash(), _dummy_roster(), test_auto_save_binh_man_base_switch_preserves_and_saves_both_bases(), test_auto_save_debounce_on_var_combo_dropdown_and_tree_edits(), test_auto_save_flushes_pending_changes_on_destroy(), test_auto_save_not_triggered_on_init_or_roster_load(), test_auto_save_respects_loaded_custom_profile_path(), test_auto_save_survives_load_without_overwriting_saved_data() (+3 more)
 
 ### Community 63 - "base.py"
-Cohesion: 0.05
-Nodes (24): BOSS flag & 0x20 Classification (linhvuong/battle.py), attack_action_mode_from_label(), call_read_api(), call_read_fn(), _raise_if_captcha_response(), world_map_index_path(), inspect_general_statuses(), ThaoPhat (+16 more)
+Cohesion: 0.06
+Nodes (24): BOSS flag & 0x20 Classification (linhvuong/battle.py), parse_attack_action_combo(), resolve_combat_action_mode(), call_read_fn(), BasePeer, inspect_general_statuses(), TaskContext, ThaoPhat (+16 more)
 
 ### Community 64 - "Profile"
-Cohesion: 0.17
-Nodes (18): BaseSyncResult, CityBuildingConfig, EquipProfile, NienThuProfile, Profile, TrainingProfile, test_profile_army_upgrade_roundtrip_and_base_sync(), test_cli_main_with_profile_v2() (+10 more)
+Cohesion: 0.10
+Nodes (29): build_task(), main(), auto_relogin(), ArmyUpgradeProfile, BinhManProfile, CityBuildingConfig, EquipProfile, GoiManProfile (+21 more)
 
 ### Community 65 - "._emit"
 Cohesion: 0.11
-Nodes (10): _on_failover(), _set_status(), _worker(), _worker(), _loop(), _on_ann(), _on_sync(), _loop() (+2 more)
-
-### Community 66 - "BattleState"
-Cohesion: 0.14
-Nodes (10): BattleState, serialize_battle_state(), test_battle_1047_woguo_escort_jialao_flag_16_not_identified_as_boss(), test_binh_man_pos_11_regular_troop_and_bujiang_not_identified_as_boss(), test_parse_battle_state_live_data(), test_pick_counter_formation_prioritizes_assigned_target_and_supports_defender(), test_user_id_identification_attacker_and_defender(), test_auto_capture_boss_fallback_when_insufficient_yuanbao() (+2 more)
+Nodes (10): _set_status(), _worker(), _loop(), _worker(), _loop(), _on_ann(), _on_sync(), _loop() (+2 more)
 
 ### Community 67 - ".call"
 Cohesion: 0.12
@@ -563,40 +577,36 @@ Cohesion: 0.18
 Nodes (3): ProfileSyncMixin, _bm_dd_cmd(), _gm_dd_cmd()
 
 ### Community 71 - "BinhManAutoRunner"
-Cohesion: 0.09
-Nodes (7): BaseTaskRunner, BinhManAutoRunner, GoiManAutoRunner, test_binh_man_multi_base_runs_concurrently(), test_binh_man_runner_single_task_backward_compatibility(), test_binh_man_runner_stops_all_workers_on_captcha(), test_goi_man_runner_stops_on_call_failed_236_and_90()
+Cohesion: 0.06
+Nodes (17): v2.1.0 `main` → `s58` Merge Boundary, BaseTaskRunner, BinhManAutoRunner, BuildingAutoRunner, GoiManAutoRunner, _fetch_all_equipment_rows(), _raise_if_tactician_captcha(), CaptchaRequired (+9 more)
 
 ### Community 72 - "MultiAccountApp"
-Cohesion: 0.07
-Nodes (13): AccountEntry, AccountRegistry, AccountRegistryStore, normalize_auto_start_tasks(), _parse_server_int(), MultiAccountApp, _resolve_settings_file(), main() (+5 more)
-
-### Community 73 - "BinhManMixin"
-Cohesion: 0.09
-Nodes (5): BinhManMixin, _int_var(), _worker(), apply_action_mode_widgets(), sync_action_mode_from_combo()
+Cohesion: 0.06
+Nodes (12): AccountEntry, AccountRegistry, AccountRegistryStore, AccountCard, MultiAccountApp, _resolve_settings_file(), main(), test_coffee_dialog_has_no_error_label_in_frozen_mode() (+4 more)
 
 ### Community 74 - "Docker Compose"
 Cohesion: 0.08
 Nodes (23): command.md - Lệnh Đóng Gói PyInstaller Desktop, PyInstaller Build LinhVuong.exe, LINHVUONG_DATA_DIR, LINHVUONG_WEB_HOST, LINHVUONG_WEB_PASSWORD, LINHVUONG_WEB_PORT, LINHVUONG_WEB_USERNAME, build (+15 more)
 
 ### Community 75 - "test_battle.py"
-Cohesion: 0.15
-Nodes (14): CombatConfig, _mk_10v10_enemy(), _mk_10v10_our(), test_assign_combat_orders_caches_normal_attack_fallback_for_no_tactician_general(), test_assign_combat_orders_ignores_allied_player_troops_and_covers_targets(), test_assign_combat_orders_logs_warning_and_reconciles_mid_bout_when_opt54_fails_initially(), test_assign_combat_orders_retries_transient_opt54_failure_in_10v10(), test_change_formation_skips_when_common_12_fails_never_caches_zero() (+6 more)
+Cohesion: 0.10
+Nodes (23): BattleState, CombatConfig, _mk_10v10_enemy(), _mk_10v10_our(), test_assign_combat_orders_caches_normal_attack_fallback_for_no_tactician_general(), test_assign_combat_orders_ignores_allied_player_troops_and_covers_targets(), test_assign_combat_orders_logs_warning_and_reconciles_mid_bout_when_opt54_fails_initially(), test_assign_combat_orders_retries_transient_opt54_failure_in_10v10() (+15 more)
 
 ### Community 76 - "DestTileRotator"
-Cohesion: 0.17
-Nodes (6): DestTileRotator, _ring_mids(), test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles(), test_dest_rotator_isolates_history_per_city_id(), test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate(), test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1()
+Cohesion: 0.16
+Nodes (5): DestTileRotator, test_dest_rotator_expands_to_ring2_when_ring1_has_fewer_than_two_empty_tiles(), test_dest_rotator_isolates_history_per_city_id(), test_dest_rotator_ring1_cycle_no_repeat_and_no_consecutive_duplicate(), test_dest_rotator_ring1_with_two_or_more_tiles_stays_in_ring1()
 
 ### Community 77 - "MoraleTrainer (linhvuong/tasks/morale.py)"
 Cohesion: 0.09
 Nodes (24): ADR 0022: Concurrent Multi-City Morale Training, MoraleTrainer (linhvuong/tasks/morale.py), Overview Tab Multi-City Morale UI, Adaptive Waiting in MoraleTrainer, ADR 0024: Binh Man Two Modes & Isolated Goi Man, BinhMan Two Combat Modes (MODE_CAMP=1, MODE_CITY=2), GoiMan Summoning & Round-Robin Fallback, ADR 0026: Multi-Wave Expeditions (Max 3 Generals/Wave) (+16 more)
 
 ### Community 78 - "NotificationConfig"
-Cohesion: 0.08
-Nodes (24): on_save(), _worker(), _worker(), dispatch_equipment_shortage_alert(), _worker(), dispatch_general_visit_alert(), _worker(), _worker() (+16 more)
+Cohesion: 0.11
+Nodes (15): on_save(), on_test(), dispatch_equipment_shortage_alert(), NotificationConfig, reset_equipment_shortage_alerts(), reset_notified_bosses(), EquipmentShortageItem, test_notification_config_attack_fields_backward_compat() (+7 more)
 
-### Community 79 - "coords_from_mid"
-Cohesion: 0.12
-Nodes (8): coords_from_mid(), fetch_point(), test_bottom_right_corner_is_last_mid(), test_live_point_270_208_is_mid_589151(), test_mid_decodes_to_known_coords(), test_origin_is_mid_861985(), test_roundtrip_for_sample_points(), test_top_left_corner_is_mid_1()
+### Community 79 - "test_coords.py"
+Cohesion: 0.25
+Nodes (6): test_bottom_right_corner_is_last_mid(), test_live_point_270_208_is_mid_589151(), test_mid_decodes_to_known_coords(), test_origin_is_mid_861985(), test_roundtrip_for_sample_points(), test_top_left_corner_is_mid_1()
 
 ### Community 80 - "Improve Codebase Architecture Skill"
 Cohesion: 0.11
@@ -606,13 +616,9 @@ Nodes (15): Before/After Diagram Patterns, Architecture HTML Report Format, Deep
 Cohesion: 0.22
 Nodes (18): ask(), ask_secret(), banner(), _clear(), _existing(), finish(), note(), open_url() (+10 more)
 
-### Community 82 - "._pull_man_to_city"
-Cohesion: 0.09
-Nodes (4): Target, GoiMan, test_goi_man_fallback_empty_tiles_respect_map_bounds(), test_goi_man_helper_origins_does_not_cache_empty_on_transient_error()
-
-### Community 83 - "test_battle.py"
-Cohesion: 0.09
-Nodes (12): BattleTroop, test_attack_action_adaptive_to_unit_type(), test_auto_cleanse_confusion_stratagem(), test_boss_isolation_switches_to_defend(), test_boss_man_detection_ashigaru_taisho_and_tribal_bosses(), test_current_user_id_uses_gateway_get_user_id_and_handles_cookie_conflict(), test_pick_counter_formation_leaves_boss_last(), test_track_battle_boss_alert_format_and_deduplication() (+4 more)
+### Community 83 - "BattleTroop"
+Cohesion: 0.11
+Nodes (11): BattleTroop, test_attack_action_adaptive_to_unit_type(), test_battle_1047_woguo_escort_jialao_flag_16_not_identified_as_boss(), test_binh_man_pos_11_regular_troop_and_bujiang_not_identified_as_boss(), test_boss_man_detection_ashigaru_taisho_and_tribal_bosses(), test_troop_from_raw_common_monsters_not_identified_as_boss(), test_troop_from_raw_man_monsters_at_pos_19_not_identified_as_boss(), test_troop_from_raw_real_server_mixed_troops_soldier_count() (+3 more)
 
 ### Community 84 - "Writing For Agents Skill"
 Cohesion: 0.12
@@ -622,13 +628,9 @@ Nodes (19): Beat-by-Beat Choose-Your-Own-Adventure Journey, Writing-Beats Skill 
 Cohesion: 0.18
 Nodes (4): _city(), test_desktop_internal_aux_general_visit_collect_apply_and_check(), __init__(), test_select_general_visit_city_prefers_visit_building_and_skips_camps()
 
-### Community 87 - "ArmoryState"
-Cohesion: 0.24
-Nodes (3): format_duration_hms(), ArmoryState, get_upgrade_dst_name()
-
 ### Community 88 - "TrainingDialogMixin"
-Cohesion: 0.15
-Nodes (6): _dedup_ids(), _format_hms(), TrainingDialogMixin, _run(), _update_ui(), _apply_ui()
+Cohesion: 0.14
+Nodes (7): _dedup_ids(), _format_hms(), TrainingDialogMixin, _run(), _update_ui(), _worker(), _apply_ui()
 
 ### Community 90 - "NienThuTask"
 Cohesion: 0.18
@@ -639,20 +641,24 @@ Cohesion: 0.22
 Nodes (14): safe_multi_account_app(), temp_settings(), test_account_login_success_creates_dashboard_and_persists_settings(), test_multi_account_app_adds_new_account(), test_multi_account_app_batch_controls(), test_multi_account_app_coffee_button_and_dialog(), test_multi_account_app_delete_account_removes_from_settings(), test_multi_account_app_loads_saved_accounts() (+6 more)
 
 ### Community 92 - "Resp"
-Cohesion: 0.10
-Nodes (15): Resp, test_fetch_roster_parses_stat123_and_skill_point_with_short_row_fallback(), get(), test_fetch_roster_resolves_tacticians_for_zero_troop_martial_generals(), get(), post(), test_fetch_roster_retries_c76_3_times_and_preserves_stale_display_army(), get() (+7 more)
+Cohesion: 0.09
+Nodes (26): FakeSession, Resp, roster(), test_camp_generals_are_not_attached_to_cities(), test_camps_are_tracked_with_generals(), test_city_shows_its_civil_and_martial_generals(), test_city_without_generals_is_empty(), test_civil_general_has_no_army() (+18 more)
+
+### Community 93 - "ProxyEndpoint"
+Cohesion: 0.11
+Nodes (7): ProxyEndpoint, test_gateway_proxy_failover_capped(), test_proxy_endpoint_from_line_lenient_parsing(), test_proxy_pool_check_all_sorts_by_latency(), test_proxy_pool_check_endpoint(), test_proxy_pool_check_endpoint_rejects_403_and_auto_falls_back(), test_proxy_pool_failover_and_auto_refetch()
 
 ### Community 94 - "Locks Tests"
-Cohesion: 0.21
+Cohesion: 0.28
 Nodes (10): LockReason, FakeClock, make(), test_claimed_lock_expires_after_300_seconds(), test_lock_with_owner_and_is_locked_by_other(), test_longer_lock_is_not_shortened_by_new_claim(), test_other_targets_are_independent(), test_prune_expired_locks() (+2 more)
 
 ### Community 96 - ".__init__"
-Cohesion: 0.31
-Nodes (3): dispatch_system_alert(), reset_system_alert(), auto_relogin()
+Cohesion: 0.17
+Nodes (5): dispatch_system_alert(), reset_system_alert(), auto_relogin(), _on_log(), _on_failover()
 
 ### Community 97 - "world_chat.py"
-Cohesion: 0.17
-Nodes (5): NienThuAnnouncement, parse_nien_thu_announcement(), WorldChatClient, test_parse_nien_thu_announcement_ignores_unrelated_system_messages(), test_parse_nien_thu_announcement_maps_all_16_states()
+Cohesion: 0.15
+Nodes (6): NienThuAnnouncement, parse_nien_thu_announcement(), WorldChatClient, test_parse_nien_thu_announcement_ignores_unrelated_system_messages(), test_parse_nien_thu_announcement_maps_all_16_states(), test_world_chat_client_fetches_latest_nien_thu_from_notify_history()
 
 ### Community 101 - "Teach Skill"
 Cohesion: 0.19
@@ -662,21 +668,21 @@ Nodes (13): Canonical Teaching Glossary, GLOSSARY.md Format Specification, Learn
 Cohesion: 0.15
 Nodes (13): with, cache, draft, fetch-depth, files, generate_release_notes, if-no-files-found, name (+5 more)
 
-### Community 103 - "BasePeer"
-Cohesion: 0.13
-Nodes (6): _make_peers_fn(), _get_peers(), BasePeer, test_binh_man_dynamic_peers_origin_update(), _make_peers_fn(), _get_peers()
+### Community 103 - "generals.py"
+Cohesion: 0.09
+Nodes (13): attack_action_label_from_mode(), _make_peers_fn(), _get_peers(), build_rename_plan(), collect_reward_targets(), format_numbered_general_name(), parse_stamina_threshold(), RenameSummary (+5 more)
 
-### Community 104 - "validate_loop_bounds"
-Cohesion: 0.25
-Nodes (4): _extract_loop_info(), compute_initial_loop_direction(), validate_loop_bounds(), test_continuous_loop_bounds_validation_and_plan_from_dict()
+### Community 104 - "CivilLevelingDialogMixin"
+Cohesion: 0.16
+Nodes (5): CivilLevelingDialogMixin, _worker(), _finish(), _worker(), parse_target_level()
 
 ### Community 105 - "ADR 0042: Web Desktop Parity"
 Cohesion: 0.18
 Nodes (12): AccountSession (linhvuong/runtime.py), FastAPI Web App (linhvuong/web/app.py), LogisticsProfile Transfer Loop and Daily City Tribute, Headless Enhancement Core (linhvuong/enhance.py), Fail-Closed Protection, Micro-Delay, and On-Demand Exclusion, parse_equipment_level (int(row[7]) + 1), Rolling 24-Hour Slot Cooldown Scheduler, Lazy CityMarketCache (City.ashx?id=5 gid 11/64) (+4 more)
 
-### Community 106 - "DefensiveBattle"
-Cohesion: 0.29
-Nodes (3): AttackAlertEvent, DefensiveBattle, _TrackedMarch
+### Community 106 - "CraftingMixin"
+Cohesion: 0.17
+Nodes (6): CraftingMixin, _set_done(), _set_pending(), _worker(), _update_ui(), CityCraftConfig
 
 ### Community 107 - "test_assign_combat_orders_falls_back_to_normal_attack_when_unit_skill_rejected"
 Cohesion: 0.18
@@ -686,9 +692,25 @@ Nodes (5): test_assign_combat_orders_falls_back_to_normal_attack_when_unit_skill
 Cohesion: 0.20
 Nodes (7): Manual Captcha Pause and Alert, ZMan, linhvuong/tasks/, ZBuild.exe, Interactive Priority Queue, Roster (Unified City & Camp Manager), Greedy Chebyshev Relocation (ret=39 Avoidance)
 
+### Community 110 - "IncomingAttack"
+Cohesion: 0.23
+Nodes (4): IncomingAttack, dispatch_attack_alert(), _format_attack_forces(), test_dispatch_attack_alert_formats_html_log_and_web_event()
+
+### Community 111 - "._handle_captcha"
+Cohesion: 0.11
+Nodes (3): _worker(), _worker(), _game_today_str()
+
+### Community 112 - "send_desktop_toast"
+Cohesion: 0.15
+Nodes (11): _worker(), _worker(), _worker(), dispatch_general_visit_alert(), _worker(), _worker(), play_alert_sound(), send_desktop_toast() (+3 more)
+
 ### Community 113 - "Roster"
-Cohesion: 0.07
-Nodes (27): City, General, Roster, test_dashboard_army_upgrade_subtab_and_profile_roundtrip(), _sample_roster(), test_account_session_reload_roster_prunes_stale_cities_and_saves_json(), dummy_roster(), safe_dashboard() (+19 more)
+Cohesion: 0.05
+Nodes (26): find_general_base(), _index_roster_generals(), City, General, preserve_stale_armies(), Roster, serialize_roster(), _build_general_lookup() (+18 more)
+
+### Community 115 - "._check_general_visit_once"
+Cohesion: 0.14
+Nodes (3): test_account_session_general_visit_integration_and_throttle(), test_resource_monitor_reads_city_id6_gold_and_list_resources(), test_resource_monitor_uses_s58_city_and_resource_info()
 
 ### Community 116 - "Release: On"
 Cohesion: 0.20
@@ -719,12 +741,16 @@ Cohesion: 0.15
 Nodes (14): attack_nien_thu(), _check_captcha(), find_nien_thu_in_state(), get_npc_city_expedition(), has_ngoc_tho_jade(), NienThuTarget, NpcCityExpedition, scan_all_states_for_nien_thu() (+6 more)
 
 ### Community 124 - ".from_dict"
-Cohesion: 0.09
-Nodes (21): normalize_attack_action_mode(), ArmyUpgradeProfile, BinhManProfile, BuildingProfile, CraftProfile, DiTraiProfile, GoiManProfile, _normalize_bases() (+13 more)
+Cohesion: 0.14
+Nodes (12): normalize_attack_action_mode(), CombatProfile, LogisticsProfile, _normalize_box_id(), _parse_int_list(), ResearchProfile, ResourceProfile, ThaoPhatProfile (+4 more)
 
 ### Community 125 - "ADR 0013: Live State Sync"
 Cohesion: 0.22
 Nodes (6): BuildingTask.run_once, on_sync_data Callback (Zero-Overhead Sync), ResearchTask.run_once, bld_tree (4-Column Building Treeview), res_tree (4-Column Research Treeview), Deferred Single-Box Opening & Queue Restart
+
+### Community 126 - "test_armament.py"
+Cohesion: 0.23
+Nodes (13): parse_armament(), FakeGateway, _gen(), _resp(), _roster(), test_matches_respects_scope_and_formation(), test_merge_keeps_unselected_scopes(), test_parse_armament_extracts_slots_and_formation() (+5 more)
 
 ### Community 127 - "Codebase Design Skill"
 Cohesion: 0.25
@@ -737,10 +763,6 @@ Nodes (5): Logic Prototype, Prototype Skill, PrototypeSwitcher Floating Bar, UI 
 ### Community 129 - "Glossary: Luyện Văn"
 Cohesion: 0.36
 Nodes (8): Đào Tạo Tướng (Common.ashx?id=141 / OPT.ashx?id=178), Luyện Văn, Mưu sĩ (special_status = 3) & Tự Động Đổi Mưu Sĩ, Quân sư (special_status = 2), Thái thú (special_status = 1), Tự Động Trang Bị & Ưu Tiên Chỉ Số Trang Bị, Văn quan (loại 1), Võ tướng (loại 2)
-
-### Community 130 - ".track_battle"
-Cohesion: 0.13
-Nodes (6): _log(), _needs_mid_bout_recheck(), _try_switch_formations(), BattleReport, GeneralBattleStats, sleep_fn()
 
 ### Community 132 - "Battle Tests: Session Post"
 Cohesion: 0.32
@@ -767,8 +789,8 @@ Cohesion: 0.29
 Nodes (7): An Dân & Tăng Nhân Khẩu (OPT.ashx?id=4), Động Cơ Điều Phối Tác Vụ (AutomationEngine), Biên Chế Quân Tự Động, Định Mức Biên Chế & Biên Chế Từng Phần, Chu Kỳ Lặp & Độ Trễ Ngẫu Nhiên, Tác Vụ Tự Động Hóa (ExecutableTask), Luyện Sĩ Khí & Luyện Sĩ Khí Đa Thành (OPT.ashx?id=47), San Đều Quân (OPT.ashx?id=39)
 
 ### Community 140 - "Resp"
-Cohesion: 0.10
-Nodes (12): Resp, test_building_task_returns_city_not_found_and_runner_prunes_dead_city(), get(), test_building_task_shared_c77_miss_requeries_own_city_before_fallback(), get(), post(), test_run_batch_open_chest_bulk_aborts_on_8108_out_of_stock(), post() (+4 more)
+Cohesion: 0.12
+Nodes (10): Resp, test_building_task_returns_city_not_found_and_runner_prunes_dead_city(), get(), test_building_task_shared_c77_miss_requeries_own_city_before_fallback(), get(), post(), test_run_batch_open_chest_bulk_aborts_on_8108_out_of_stock(), post() (+2 more)
 
 ### Community 141 - "Ask Matt Skill"
 Cohesion: 0.33
@@ -898,9 +920,17 @@ Nodes (6): Binh Khí (mask = 1, 20 loại), Chiến Mã (mask = 8, 18 loại), C
 Cohesion: 0.33
 Nodes (6): Bảng Điều Khiển Web (Web Dashboard) & Phiên Quản Trị Web, admin-login-view (Đăng nhập Phiên Quản Trị Web), /static/app.js, index.html - Web Dashboard SPA, /static/styles.css, deploy/ubuntu/nginx-linhvuong.conf (WebSocket /ws)
 
+### Community 173 - "test_binh_man_city_partial_provision_trains_morale_and_waits_for_100pct_before_marching"
+Cohesion: 0.12
+Nodes (12): Resp, test_binh_man_city_partial_provision_trains_morale_and_waits_for_100pct_before_marching(), get(), post(), _make_server(), get(), post(), get() (+4 more)
+
 ### Community 174 - "RenameDialogMixin"
-Cohesion: 0.11
-Nodes (8): RenameDialogMixin, _worker(), _worker(), rename_general(), rename_generals(), RenameSummary, sanitize_general_name(), validate_general_name()
+Cohesion: 0.10
+Nodes (8): RenameDialogMixin, _worker(), _worker(), general_name_width(), rename_general(), rename_generals(), sanitize_general_name(), validate_general_name()
+
+### Community 175 - "profile.py"
+Cohesion: 0.15
+Nodes (8): BaseSyncResult, BuildingProfile, CraftProfile, DiTraiProfile, _normalize_bases(), _normalize_speedup_item(), _prune_id_dict(), _to_float()
 
 ### Community 176 - "Qrcode Asset"
 Cohesion: 0.53
@@ -933,6 +963,10 @@ Nodes (5): Linh Vuong Auto Application Icon, Dark Navy Rounded-Square Icon Frame
 ### Community 185 - "Linhvuong Menu Asset"
 Cohesion: 0.50
 Nodes (5): Dark Navy Rounded-Corner Background, Golden Ornamental Swirl Crest with Red Accents, Green and Orange Foreground Character or Emblem, Linh Vuong Menu Icon (linhvuong_menu.png), Linh Vuong Menu UI Button / Image Template
+
+### Community 186 - "fetch_enhance_materials"
+Cohesion: 0.17
+Nodes (7): fetch_enhance_materials(), MaterialEntry, MaterialGroup, MaterialPool, rollback_materials(), select_materials_for_attempt(), test_fetch_enhance_materials_and_selection_prevent_duplicates_and_rollback()
 
 ### Community 187 - "Code Review Skill"
 Cohesion: 0.50
@@ -1006,13 +1040,17 @@ Nodes (4): default, description, type, draft
 Cohesion: 0.50
 Nodes (4): Căn Cứ (Thành & Doanh trại), Di trại, Di Trại Độc Lập & Lách Vật Cản, Doanh trại (ID âm / lTentID), Thành (ID dương)
 
-### Community 209 - "test_goi_man_vong_linh_retries_scanning_with_delay_after_call"
-Cohesion: 0.16
-Nodes (7): Resp, test_goi_man_partial_provision_trains_morale_and_waits_for_100pct_even_with_zero_threshold(), get(), post(), test_goi_man_vong_linh_retries_scanning_with_delay_after_call(), custom_get(), delayed_map_view()
+### Community 207 - "DataDirLock"
+Cohesion: 0.22
+Nodes (3): DataDirLock, DataDirLockedError, test_data_dir_lock_prevents_concurrent_access()
 
-### Community 210 - "_worker_thread"
-Cohesion: 0.25
-Nodes (3): _worker_thread(), _on_prog(), _on_step()
+### Community 209 - "test_goi_man_vong_linh_retries_scanning_with_delay_after_call"
+Cohesion: 0.18
+Nodes (6): Resp, get(), post(), test_goi_man_vong_linh_retries_scanning_with_delay_after_call(), custom_get(), delayed_map_view()
+
+### Community 210 - "._change_formation_preserving_plan"
+Cohesion: 0.15
+Nodes (3): _log(), _try_switch_formations(), sleep_fn()
 
 ### Community 211 - "Wizard Skill (211)"
 Cohesion: 0.67
@@ -1027,28 +1065,32 @@ Cohesion: 0.67
 Nodes (3): ADR 0019: Deferred Box Opening and Default Uncheck Queue, ADR 0046: Market Auto-Trade Resources, Sell-Surplus -> Gold -> Market-Buy -> Chest-Fallback Cycle
 
 ### Community 215 - "._log"
-Cohesion: 0.05
-Nodes (7): is_speedup_supported_building(), parse_boost_remaining_time(), parse_remaining_seconds(), _instant_speedup_server(), test_parse_boost_remaining_time_various_formats(), test_process_speedup_instant_when_hours_not_positive(), test_process_speedup_positive_hours_does_not_use_one_hour_item()
+Cohesion: 0.07
+Nodes (5): is_speedup_supported_building(), _instant_speedup_server(), test_process_speedup_instant_when_hours_not_positive(), test_process_speedup_positive_hours_does_not_use_one_hour_item(), test_process_speedup_skips_non_speeduppable_buildings_and_avoids_ret_1_spam()
+
+### Community 216 - "MultiSelectDropdown"
+Cohesion: 0.33
+Nodes (3): MultiSelectDropdown, _make_cat_toggle(), _fn()
+
+### Community 217 - ".name"
+Cohesion: 0.21
+Nodes (7): _has_passport_cookie(), _has_sg_session_cookie(), _get_gateway_cookie_lock(), _host_matches(), _restore_city_cookies(), _set_city_cookies(), _snapshot_city_cookies()
 
 ### Community 218 - "Server 58+ API Reference & Captured Samples"
 Cohesion: 0.25
 Nodes (6): ADR 0059: Rewrite for Server 58+ REST Gateway Architecture and Drop S1–S57 Dual-Protocol, 1. Kiến trúc & Quy tắc chung, 2. Bảng ánh xạ Endpoint (S1–S57 cũ vs Server 58+), 4. Bảng mã lỗi đặc trưng Server 58+, 5. Endpoint từ nhánh `main` — Trạng thái kiểm chứng trên backend S58+ (`sg53`), Server 58+ API Reference & Captured Samples
 
-### Community 242 - "_FullFakeServer"
-Cohesion: 0.24
-Nodes (4): _FakeServer, _FullFakeServer, _Resp, test_world_chat_client_fetches_latest_nien_thu_from_notify_history()
+### Community 228 - "format_duration_hms"
+Cohesion: 0.30
+Nodes (6): _worker(), _ui(), _worker(), _worker(), _worker(), format_duration_hms()
 
-### Community 243 - "roster"
-Cohesion: 0.17
-Nodes (13): FakeSession, roster(), test_camp_generals_are_not_attached_to_cities(), test_camps_are_tracked_with_generals(), test_city_shows_its_civil_and_martial_generals(), test_city_without_generals_is_empty(), test_civil_general_has_no_army(), test_fetch_roster_marks_unreliable_armies_when_c76_fails() (+5 more)
+### Community 242 - "_FullFakeServer"
+Cohesion: 0.28
+Nodes (3): _FakeServer, _FullFakeServer, _Resp
 
 ### Community 244 - "CaptchaRequired"
 Cohesion: 0.09
-Nodes (15): v2.1.0 `main` → `s58` Merge Boundary, CaptchaRequired, get_required_workshop_gids(), get_weapon_name(), WeaponCrafter, test_craft_once_captcha(), test_craft_once_insufficient_resources(), test_craft_once_missing_workshop() (+7 more)
-
-### Community 245 - "EquipmentItem"
-Cohesion: 0.09
-Nodes (5): equip_priority_label(), equip_priority_options(), EquipmentItem, normalize_equip_priority(), test_equipment_item_stat_parsing_and_log_label()
+Nodes (14): get_required_workshop_gids(), get_weapon_name(), WeaponCrafter, test_craft_once_captcha(), test_craft_once_insufficient_resources(), test_craft_once_missing_workshop(), test_craft_once_success(), mock_call() (+6 more)
 
 ### Community 246 - "3. Sample Request & Response (Captured Live trên Server 58)"
 Cohesion: 0.10
@@ -1058,49 +1100,53 @@ Nodes (21): 3.2. Thành nội, Tài nguyên & Hành chính, 3.3. Võ tướng, Q
 Cohesion: 0.50
 Nodes (3): 0057: Từ điển Việt hóa nội bộ chọn lọc cho Trang bị tướng và Thuật ngữ game, Consequences, Considered Options
 
+### Community 248 - "._refresh_au_tree"
+Cohesion: 0.29
+Nodes (4): _ui(), _ui(), _ui(), _ui()
+
 ### Community 249 - "3.1. Tài khoản, Thành trì & Công trình"
 Cohesion: 0.29
 Nodes (7): 3.1. Tài khoản, Thành trì & Công trình, `GET /api/building/list?userId=95&cityTentId=10129`, `GET /api/city/list?userId=95`, `GET /api/city/pagebuilding?userId=95&cityTentId=10129`, `GET /api/user/info`, `POST /api/building/update`, `POST /api/city/current`
 
-### Community 250 - "IncomingAttackMonitor"
-Cohesion: 0.16
-Nodes (6): IncomingAttackMonitor, _loop(), test_monitor_falls_back_to_id40_when_id41_returns_ret1(), test_monitor_next_check_delay_and_captcha(), test_monitor_pvp_filter_dedup_urgent_escalation_and_battle(), fake_call()
-
-### Community 253 - "InternalAuxMixin"
-Cohesion: 0.06
-Nodes (6): InternalAuxMixin, run_check(), _worker(), _apply(), _apply(), _apply()
+### Community 252 - "fetch_enhance_resources"
+Cohesion: 0.22
+Nodes (5): EnhanceResources, fetch_enhance_resources(), _sync_resources_best_effort(), RawResp, test_fetch_enhance_resources_with_gateway_relaxed_json_and_captcha()
 
 ### Community 254 - "Quyết Định Kiến Trúc"
-Cohesion: 0.40
-Nodes (4): ADR 0060: Thông Báo Danh Tướng Viếng Thăm Tại Tửu Quán & Quán Trọ (Server 58), Bối Cảnh & Vấn Đề, Quyết Định Kiến Trúc, LogisticsProfile
+Cohesion: 0.50
+Nodes (3): ADR 0060: Thông Báo Danh Tướng Viếng Thăm Tại Tửu Quán & Quán Trọ (Server 58), Bối Cảnh & Vấn Đề, Quyết Định Kiến Trúc
 
 ### Community 256 - "_FakeSession"
 Cohesion: 0.20
 Nodes (3): _FakeSession, _Resp, test_gateway_map_view_cache_and_invalidation()
 
 ### Community 258 - "test_equip_dialog_execution_assign_and_unequip"
-Cohesion: 0.20
-Nodes (3): test_dashboard_enhance_tab_load_filter_enhance_and_destroy_guard(), test_equip_dialog_execution_assign_and_unequip(), fake_opt()
+Cohesion: 0.15
+Nodes (5): test_dashboard_enhance_tab_load_filter_enhance_and_destroy_guard(), test_equip_dialog_execution_assign_and_unequip(), fake_gw_call(), test_equip_dialog_filters_sorting_and_quick_select(), fake_opt()
+
+### Community 260 - "_apply"
+Cohesion: 0.25
+Nodes (3): _worker(), _apply(), _apply()
 
 ## Knowledge Gaps
-- **186 isolated node(s):** `linhvuong`, `ADR-0016`, `ADR-0038`, `ADR-0039`, `ADR-0043` (+181 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1781 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **70 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **186 isolated node(s):** `ADR-0038`, `ADR-0039`, `ADR-0016`, `ADR-0043`, `linhvuong` (+181 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1783 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **88 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `GatewayClient` connect `Gateway Client & Building Task` to `CaptchaRequired`, `_FakeSession`, `test_dashboard_gui.py`, `.city_context`, `HelperCallerSession`, `test_i18n.py`, `Civil Official Auto-Leveling`, `test_thao_phat.py`, `Resp`, `TargetLocks`, `Market Auto-Trade & Resource Cycle`, `TargetArmy`, `armament.py`, `GoiMan`, `Dynamic Proxy Pool & Failover`, `Binh Man Combat Runner`, `World Map Index & Grid Search`, `Structured Logging & Retention`, `Equipment Inventory Dialog UI`, `Tech Research Task & Plans`, `General`, `._handle_captcha`, `AccountSession`, `ArmyWeaponTransferTask`, `CaptchaRequired`, `linhvuong/enhance.py`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `ArmyProvisioner`, `BattleEngine`, `RenameDialogMixin`, `Init Dashboard`, `MoraleTrainer`, `Engine Module`, `Web App`, `runtime.py`, `ThaoPhatExecutor`, `.get_user_id`, `test_army_upgrade.py`, `run_batch_open_chest`, `ProfileStore`, `base.py`, `.call`, `test_scan.py`, `test_battle.py`, `._request`, `._log`, `Server 58+ API Reference & Captured Samples`, `NienThuTask`, `Resp`, `.__init__`, `.test_goiman_caller_login`, `_FullFakeServer`, `CaptchaRequired`, `roster`, `test_nien_thu.py`, `._mount_pool`?**
-  _High betweenness centrality (0.153) - this node is a cross-community bridge._
+- **Why does `GatewayClient` connect `Gateway Client & Building Task` to `CaptchaRequired`, `_FakeSession`, `test_dashboard_gui.py`, `.city_context`, `HelperCallerSession`, `test_world_map_index.py`, `Roster Management & Tactician Swap`, `fetch_armament`, `Civil Official Auto-Leveling`, `test_thao_phat.py`, `Resp`, `TargetLocks`, `Market Auto-Trade & Resource Cycle`, `test_gateway_triggers_proxy_failover_on_proxy_error`, `test_fetch_roster_resolves_tacticians_for_zero_troop_martial_generals`, `GoiMan`, `ProxyPool`, `Binh Man Combat Runner`, `TargetArmy`, `World Map Index & Grid Search`, `Structured Logging & Retention`, `Equipment Inventory Dialog UI`, `Tech Research Task & Plans`, `General`, `ArmyEquipmentUpgrader`, `AccountSession`, `armament.py`, `CaptchaRequired`, `run_enhance_batch`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `ArmyProvisioner`, `BattleEngine`, `RenameDialogMixin`, `Init Dashboard`, `linhvuong/enhance.py`, `MoraleTrainer`, `Engine Module`, `runtime.py`, `ThaoPhatExecutor`, `.get_user_id`, `test_army_upgrade.py`, `fetch_enhance_materials`, `run_batch_open_chest`, `base.py`, `Profile`, `.call`, `test_scan.py`, `BinhManAutoRunner`, `test_battle.py`, `._request`, `._log`, `Server 58+ API Reference & Captured Samples`, `NienThuTask`, `Resp`, `ProxyEndpoint`, `.__init__`, `world_chat.py`, `generals.py`, `.test_goiman_caller_login`, `test_fetch_roster_marks_unreliable_armies_when_c76_fails`, `CaptchaRequired`, `test_nien_thu.py`, `._mount_pool`, `fetch_enhance_resources`?**
+  _High betweenness centrality (0.128) - this node is a cross-community bridge._
 - **Are the 81 inferred relationships involving `GatewayClient` (e.g. with `ADR 0059: Rewrite for Server 58+ REST Gateway Architecture and Drop S1–S57 Dual-Protocol` and `fetch_armament()`) actually correct?**
   _`GatewayClient` has 81 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `linhvuong`, `ADR-0016`, `ADR-0038` to the rest of the system?**
+- **What connects `ADR-0038`, `ADR-0039`, `ADR-0016` to the rest of the system?**
   _186 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `CaptchaRequired` be split into smaller, more focused modules?**
-  _Cohesion score 0.05801980198019802 - nodes in this community are weakly interconnected._
-- **Why does `CaptchaRequired` connect `CaptchaRequired` to `CaptchaRequired`, `Roster Management & Tactician Swap`, `Workspace Manager & Web Auth`, `test_i18n.py`, `Gateway Client & Building Task`, `Civil Official Auto-Leveling`, `TargetArmy`, `TargetLocks`, `Market Auto-Trade & Resource Cycle`, `armament.py`, `GoiMan`, `Binh Man Combat Runner`, `World Map Index & Grid Search`, `.check_once`, `_BinhManRunnable`, `Tech Research Task & Plans`, `ArmyUpgradeMixin`, `._handle_captcha`, `AccountSession`, `ArmyWeaponTransferTask`, `CaptchaRequired`, `linhvuong/enhance.py`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `Equipment Enhancement Dashboard UI`, `ArmyProvisioner`, `Init Dashboard`, `Engine Module`, `MoraleTrainer`, `Web App`, `runtime.py`, `test_army_upgrade.py`, `ProfileStore`, `base.py`, `.call`, `BinhManAutoRunner`, `._pull_man_to_city`, `._log`, `TrainingDialogMixin`, `IncomingAttackMonitor`, `test_nien_thu.py`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
-- **Are the 51 inferred relationships involving `AccountSession` (e.g. with `IncomingAttackMonitor` and `BattleState`) actually correct?**
-  _`AccountSession` has 51 INFERRED edges - model-reasoned connections that need verification._
+  _Cohesion score 0.0636193531141406 - nodes in this community are weakly interconnected._
+- **Why does `CaptchaRequired` connect `BinhManAutoRunner` to `CaptchaRequired`, `test_world_map_index.py`, `Roster Management & Tactician Swap`, `Workspace Manager & Web Auth`, `Gateway Client & Building Task`, `Civil Official Auto-Leveling`, `TargetArmy`, `TargetLocks`, `Market Auto-Trade & Resource Cycle`, `GoiMan`, `Binh Man Combat Runner`, `World Map Index & Grid Search`, `test_attack_monitor.py`, `_BinhManRunnable`, `Tech Research Task & Plans`, `ArmyUpgradeMixin`, `ArmyEquipmentUpgrader`, `AccountSession`, `armament.py`, `CaptchaRequired`, `run_enhance_batch`, `Camp Relocation (Di Trai)`, `LogisticsTask`, `Equipment Enhancement Dashboard UI`, `ArmyProvisioner`, `Init Dashboard`, `linhvuong/enhance.py`, `Engine Module`, `MoraleTrainer`, `runtime.py`, `.get_user_id`, `test_army_upgrade.py`, `fetch_enhance_materials`, `run_batch_open_chest`, `base.py`, `Profile`, `.call`, `._pull_man_to_city`, `._log`, `TrainingDialogMixin`, `generals.py`, `CaptchaRequired`, `test_nien_thu.py`, `fetch_enhance_resources`?**
+  _High betweenness centrality (0.069) - this node is a cross-community bridge._
+- **Are the 46 inferred relationships involving `AccountSession` (e.g. with `IncomingAttackMonitor` and `BattleState`) actually correct?**
+  _`AccountSession` has 46 INFERRED edges - model-reasoned connections that need verification._
 - **Should `test_dashboard_gui.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.041616161616161614 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.03842159916926272 - nodes in this community are weakly interconnected._

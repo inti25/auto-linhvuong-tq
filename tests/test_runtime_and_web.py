@@ -567,8 +567,8 @@ def test_resource_monitor_reads_city_id6_gold_and_list_resources(tmp_path):
     sess.profile.resource.iron_pct = "70"
     sess.profile.resource.stone_pct = "70"
     sess.profile.resource.food_pct = "70"
-    sess.profile.resource.gold_box_idx = 4
-    sess.profile.resource.tn_box_idx = 4
+    sess.profile.resource.gold_box_id = 24
+    sess.profile.resource.resource_box_id = 24
 
     calls = []
 
@@ -3500,6 +3500,311 @@ def test_s58_boost_and_building_list_use_rest_apis(tmp_path):
     assert plans[0]["cur_lvl"] == 30
     assert legacy_calls == []
     sess.destroy()
+
+
+def test_web_static_cache_busting_and_resource_boxes_roundtrip(tmp_path, monkeypatch):
+    import hashlib
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    _mock_offline(monkeypatch)
+
+    static_dir = Path(__file__).resolve().parents[1] / "linhvuong" / "web" / "static"
+    app_js_hash = hashlib.sha256((static_dir / "app.js").read_bytes()).hexdigest()[:12]
+    styles_css_hash = hashlib.sha256((static_dir / "styles.css").read_bytes()).hexdigest()[:12]
+
+    wm = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    auth = WebAdminAuth(data_dir=tmp_path, host="127.0.0.1", env_username="admin", env_password="webpassword")
+    app = create_app(workspace=wm, auth=auth, host="127.0.0.1", auto_restore=False)
+
+    with TestClient(app) as client:
+        r_index = client.get("/")
+        assert r_index.status_code == 200
+        idx_cc = r_index.headers.get("cache-control", "")
+        assert "no-store" in idx_cc
+        assert "no-cache" in idx_cc
+        assert f'src="/static/app.js?v={app_js_hash}"' in r_index.text
+        assert f'href="/static/styles.css?v={styles_css_hash}"' in r_index.text
+
+        r_js = client.get("/static/app.js")
+        assert r_js.status_code == 200
+        assert "no-cache" in r_js.headers.get("cache-control", "")
+
+        r_css = client.get("/static/styles.css")
+        assert r_css.status_code == 200
+        assert "no-cache" in r_css.headers.get("cache-control", "")
+
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "webpassword"}).status_code == 200
+        sess = wm.login_account(server_id=57, username="boxuser", password="pw")
+        key_enc = "boxuser%20%40%20S57"
+
+        r_put = client.put(
+            f"/api/accounts/{key_enc}/profile",
+            json={"resource": {"gold_box_id": 35, "resource_box_id": 16}},
+        )
+        assert r_put.status_code == 200
+        assert r_put.json()["profile"]["resource"]["gold_box_id"] == 35
+        assert r_put.json()["profile"]["resource"]["resource_box_id"] == 16
+
+        r_snap = client.get(f"/api/accounts/{key_enc}/snapshot")
+        assert r_snap.status_code == 200
+        assert r_snap.json()["profile"]["resource"]["gold_box_id"] == 35
+        assert r_snap.json()["profile"]["resource"]["resource_box_id"] == 16
+        assert sess.profile.resource.gold_box_id == 35
+        assert sess.profile.resource.resource_box_id == 16
+
+    wm.graceful_shutdown()
+
+    # Restart WorkspaceManager and confirm persistence
+    wm2 = WorkspaceManager(data_dir=tmp_path, acquire_lock=False)
+    sess2 = wm2.login_account(server_id=57, username="boxuser", password="pw")
+    assert sess2.profile.resource.gold_box_id == 35
+    assert sess2.profile.resource.resource_box_id == 16
+    wm2.graceful_shutdown()
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+
+    js_test = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+const appCode = fs.readFileSync(process.env.APP_JS_PATH, "utf8");
+const indexHtml = fs.readFileSync(process.env.INDEX_HTML_PATH, "utf8");
+
+const elements = new Map();
+function makeEl(id, tag = "div") {
+  const listeners = {};
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    value: "",
+    checked: false,
+    disabled: false,
+    textContent: "",
+    style: {},
+    dataset: {},
+    _options: [],
+    _children: [],
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    removeEventListener() {},
+    dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+    querySelectorAll(sel) {
+      if (sel === ".account-card") return this._children.filter((c) => c._cls === "account-card");
+      if (sel === ".tab-btn") return tabBtns;
+      return [];
+    },
+    querySelector() { return null; },
+    appendChild() {},
+    remove() {},
+    set innerHTML(html) {
+      this._html = html;
+      this._children = [];
+      if (this.id === "account-list") {
+        const cardRe = /<div class="account-card[^"]*" data-key="([^"]+)">/g;
+        let cm;
+        while ((cm = cardRe.exec(html))) {
+          const card = makeEl("", "div");
+          card._cls = "account-card";
+          card.dataset.key = cm[1];
+          this._children.push(card);
+        }
+        return;
+      }
+      const selectRe = /<select[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g;
+      let sm;
+      while ((sm = selectRe.exec(html))) {
+        const selEl = makeEl(sm[1], "select");
+        const opts = [...sm[2].matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/g)];
+        let selectedVal = null;
+        let selectedText = null;
+        for (const o of opts) {
+          const vm2 = o[1].match(/value="([^"]*)"/);
+          const val = vm2 ? vm2[1] : o[2];
+          if (selectedVal === null) { selectedVal = val; selectedText = o[2]; }
+          if (/\bselected\b/.test(o[1])) { selectedVal = val; selectedText = o[2]; }
+        }
+        selEl.value = selectedVal ?? "";
+        selEl._selectedText = selectedText;
+        elements.set(sm[1], selEl);
+      }
+      const idRe = /id="([^"]+)"/g;
+      let im;
+      while ((im = idRe.exec(html))) {
+        if (!elements.has(im[1])) {
+          const e = makeEl(im[1]);
+          const tagMatch = html.slice(Math.max(0, im.index - 40), im.index + 120);
+          const valM = tagMatch.match(/value="([^"]*)"/);
+          if (valM) e.value = valM[1];
+          if (/\bchecked\b/.test(tagMatch)) e.checked = true;
+          elements.set(im[1], e);
+        }
+      }
+    },
+    get innerHTML() { return this._html || ""; }
+  };
+  return el;
+}
+
+for (const m of indexHtml.matchAll(/id="([^"]+)"/g)) {
+  elements.set(m[1], makeEl(m[1]));
+}
+
+const tabBtns = [
+  Object.assign(makeEl("tab-internal", "button"), { dataset: { tab: "internal" } }),
+  Object.assign(makeEl("tab-thaophat", "button"), { dataset: { tab: "thaophat" } }),
+];
+
+const mkProf = (goldBoxId, resBoxId) => ({
+  version: 2,
+  building: { slots: 3, auto_speedup: false, speedup_item: "Ngân Bảo", speedup_hours: 1, interval: 20, even_upgrade: false, auto_comfort: true, auto_boost: true, auto_open_box: false, cities: {} },
+  research: { art_speedup: false, even_research: false, interval: 30, city_id: 1001, techs: [] },
+  resource: { gold_threshold: 100000000, wood_pct: 70, iron_pct: 70, stone_pct: 70, food_pct: 70, gold_box_id: goldBoxId, resource_box_id: resBoxId, auto_open_box: false, prefer_market_buy: false, auto_sell_resource: false, sell_threshold_pct: 90, resource_cities: [1001] },
+  logistics: { transfer_mode: "market", transfer_orders: [], transfer_interval: 60, amount: 1000, auto_daily_reward: true, auto_explore: false, explore_use_whip: false, explore_use_coin: false, explore_turns: 1, tribute_enabled: false, tribute_building_gid: 1, notify_general_visit: true, army_transfer_general_ids: [], army_transfer_loop: true, army_transfer_weapon_id: 406 },
+  ditrai: { dest_x: null, dest_y: null },
+  training: { enabled: false, vo_general_ids: [], van_general_ids: [] },
+  thao_phat: { generals: [] },
+  goi_man: { generals: [], target_types: [] },
+  binh_man: { bases: {} },
+  combat: {},
+  crafting: { cities: {} },
+  army_upgrade: { items: [] },
+  notifications: {},
+  nien_thu: { generals: [] },
+  civil_leveling: { cities: {} },
+  equip: {},
+});
+
+const profiles = {
+  "acc1 @ S57": mkProf(11, 24),
+  "acc2 @ S57": mkProf(6, 16),
+};
+const putLog = [];
+
+const sandbox = {
+  console, setTimeout, clearTimeout, setInterval, clearInterval, Date, JSON, Number, String, Boolean, Array, Object, Set, Map, Promise, Error, encodeURIComponent, decodeURIComponent,
+  location: { protocol: "http:", host: "127.0.0.1:8000" },
+  Notification: { permission: "denied" },
+  WebSocket: class { constructor() {} close() {} send() {} },
+  addEventListener: (ev, fn) => { if (ev === "DOMContentLoaded") setTimeout(() => fn().catch((e) => { console.error(e); process.exit(1); }), 5); },
+  document: {
+    getElementById: (id) => elements.get(id) || null,
+    querySelectorAll: (sel) => sel === ".tab-btn" ? tabBtns : [],
+    querySelector: () => null,
+    createElement: (tag) => makeEl("", tag),
+    addEventListener: () => {},
+  },
+  window: {},
+  fetch: async (url, opts = {}) => {
+    let data = {};
+    if (url === "/api/auth/status") data = { auth_enabled: false, authenticated: true, username: "admin", vault_unlocked: false };
+    else if (url === "/api/meta") data = {
+      box_options: [
+        { id: 1, label: "1: Dân Sinh Bảo Nang" },
+        { id: 6, label: "6: Dân Sinh Bảo Phiên" },
+        { id: 11, label: "11: Dân Sinh Bảo Hạp" },
+        { id: 16, label: "16: Dân Sinh Bảo Độc" },
+        { id: 24, label: "24: Dân Sinh Bảo Đỉnh" },
+        { id: 35, label: "35: Bạch Kim Tài Nguyên Lễ Hộp" },
+      ],
+      chests: [{ name: "Rương 1", needs_city: true }],
+      tech_names: [],
+      transfer_weapons: [],
+      missions: [],
+    };
+    else if (url === "/api/accounts") data = {
+      accounts: [
+        { account_key: "acc1 @ S57", status: "connected", config: {} },
+        { account_key: "acc2 @ S57", status: "connected", config: {} },
+      ],
+      vault_unlocked: false,
+    };
+    else if (url.endsWith("/snapshot")) {
+      const m = url.match(/\/api\/accounts\/([^/]+)\/snapshot$/);
+      const key = decodeURIComponent(m[1]);
+      data = {
+        summary: { account_key: key, status: "connected", tasks: {} },
+        profile: JSON.parse(JSON.stringify(profiles[key])),
+        profile_filename: `auto_profile_${key}.json`,
+        roster: { bases: [{ id: 1001, name: "C1", display_name: "C1", pos_x: 1, pos_y: 1 }], cities: [{ id: 1001, name: "C1", display_name: "C1", pos_x: 1, pos_y: 1 }], camps: [], generals: [] },
+        tech_levels: {}, tech_current: null, aux: {}, logs: { building: [], logistics: [], global: [], thaophat: [] },
+      };
+    } else if (url.endsWith("/profile") && opts.method === "PUT") {
+      const m = url.match(/\/api\/accounts\/([^/]+)\/profile$/);
+      const key = decodeURIComponent(m[1]);
+      const patch = JSON.parse(opts.body);
+      putLog.push({ key, resource: patch.resource });
+      if (patch.resource) {
+        if ("gold_box_id" in patch.resource) profiles[key].resource.gold_box_id = patch.resource.gold_box_id;
+        if ("resource_box_id" in patch.resource) profiles[key].resource.resource_box_id = patch.resource.resource_box_id;
+      }
+      data = { ok: true, profile: JSON.parse(JSON.stringify(profiles[key])) };
+    }
+    const textStr = JSON.stringify(data);
+    return { ok: true, status: 200, text: async () => textStr, json: async () => data };
+  },
+};
+sandbox.window = sandbox;
+vm.runInNewContext(appCode, sandbox);
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  await wait(80);
+  // 1. Initial render picks server's gold_box_id / resource_box_id
+  assert.equal(elements.get("rsrc-gbox").value, "11");
+  assert.equal(elements.get("rsrc-tnbox").value, "24");
+
+  // 2. Changing chests triggers debounced PUT with gold_box_id & resource_box_id
+  elements.get("rsrc-gbox").value = "35";
+  elements.get("rsrc-gbox").onchange();
+  elements.get("rsrc-tnbox").value = "16";
+  elements.get("rsrc-tnbox").onchange();
+  await wait(450);
+  assert.equal(profiles["acc1 @ S57"].resource.gold_box_id, 35);
+  assert.equal(profiles["acc1 @ S57"].resource.resource_box_id, 16);
+
+  // 3. Switching to another tab and back preserves selected chests
+  tabBtns[1].onclick();
+  tabBtns[0].onclick();
+  assert.equal(elements.get("rsrc-gbox").value, "35");
+  assert.equal(elements.get("rsrc-tnbox").value, "16");
+
+  // 4. Changing chest and immediately switching account (<300ms) flushes PUT to original account
+  putLog.length = 0;
+  elements.get("rsrc-gbox").value = "1";
+  elements.get("rsrc-gbox").onchange();
+  const cards = elements.get("account-list").querySelectorAll(".account-card");
+  const acc2Card = cards.find((c) => c.dataset.key === "acc2 @ S57");
+  assert.ok(acc2Card);
+  acc2Card.dispatchEvent({ type: "click" });
+  await wait(450);
+
+  assert.equal(putLog.length, 1);
+  assert.equal(putLog[0].key, "acc1 @ S57");
+  assert.equal(putLog[0].resource.gold_box_id, 1);
+  assert.equal(profiles["acc1 @ S57"].resource.gold_box_id, 1);
+  assert.equal(profiles["acc2 @ S57"].resource.gold_box_id, 6);
+  assert.equal(elements.get("rsrc-gbox").value, "6");
+  assert.equal(elements.get("rsrc-tnbox").value, "16");
+  console.log("JS_OK");
+  process.exit(0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+    import os
+    env = os.environ.copy()
+    env["APP_JS_PATH"] = str(static_dir / "app.js")
+    env["INDEX_HTML_PATH"] = str(static_dir / "index.html")
+    proc = subprocess.run([node, "-e", js_test], env=env, capture_output=True, text=True, timeout=15)
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "JS_OK" in proc.stdout
+
 
 
 

@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import hashlib
 from pathlib import Path
 import sys
 from typing import Any, Optional
@@ -56,6 +57,22 @@ def _resolve_static_dir() -> Path:
 
 STATIC_DIR = _resolve_static_dir()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def _static_asset_version(filename: str) -> str:
+    try:
+        return hashlib.sha256((STATIC_DIR / filename).read_bytes()).hexdigest()[:12]
+    except OSError:
+        return "0"
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """Đính kèm `Cache-Control: no-cache` để trình duyệt luôn kiểm tra ETag sau nâng cấp."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class AdminLoginRequest(BaseModel):
@@ -194,7 +211,7 @@ def create_app(
     app.state.hub = hub
 
     if STATIC_DIR.is_dir():
-        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+        app.mount("/static", NoCacheStaticFiles(directory=str(STATIC_DIR)), name="static")
 
     def require_admin(request: Request) -> None:
         if not admin_auth.auth_enabled:
@@ -225,7 +242,13 @@ def create_app(
         index_file = STATIC_DIR / "index.html"
         if not index_file.is_file():
             return HTMLResponse("<h1>Linh Vương Web Dashboard</h1><p>Thiếu tệp giao diện tĩnh.</p>")
-        return FileResponse(index_file)
+        html = index_file.read_text(encoding="utf-8")
+        html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={_static_asset_version("app.js")}"')
+        html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={_static_asset_version("styles.css")}"')
+        return HTMLResponse(
+            content=html,
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
 
     @app.get("/assets/{asset_name}")
     def get_root_asset(asset_name: str):

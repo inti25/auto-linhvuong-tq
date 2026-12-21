@@ -43,6 +43,7 @@
     btManualStrat: null,
     saveTimer: null,
     pendingProfilePatch: null,
+    pendingProfileKey: null,
     pendingSelfProfileUpdates: 0,
     pendingSelfProfileExpiresAt: 0,
     auxSyncedAt: 0,
@@ -354,6 +355,7 @@
   }
 
   async function selectAccount(key) {
+    flushPendingProfileSave();
     state.currentKey = key;
     state.snapshot = null;
     state.selectedBldCityId = null;
@@ -382,6 +384,7 @@
   }
 
   function showAddAccountForm() {
+    flushPendingProfileSave();
     state.currentKey = null;
     state.snapshot = null;
     renderSidebar();
@@ -577,22 +580,41 @@
     }
   }
 
-  async function putProfilePatch(patch) {
-    state.pendingSelfProfileUpdates += 1;
-    state.pendingSelfProfileExpiresAt = Date.now() + 5000;
+  async function putProfilePatch(patch, accountKey = state.currentKey) {
+    if (!accountKey) return null;
+    const isCurrent = accountKey === state.currentKey;
+    if (isCurrent) {
+      state.pendingSelfProfileUpdates += 1;
+      state.pendingSelfProfileExpiresAt = Date.now() + 5000;
+    }
     try {
-      const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/profile`, {
+      const res = await api(`/api/accounts/${encodeURIComponent(accountKey)}/profile`, {
         method: "PUT",
         body: patch,
       });
-      if (res && res.profile && state.snapshot) {
+      if (res && res.profile && state.snapshot && state.currentKey === accountKey) {
         state.snapshot.profile = res.profile;
       }
       return res;
     } catch (e) {
-      state.pendingSelfProfileUpdates = Math.max(0, state.pendingSelfProfileUpdates - 1);
+      if (isCurrent) {
+        state.pendingSelfProfileUpdates = Math.max(0, state.pendingSelfProfileUpdates - 1);
+      }
       throw e;
     }
+  }
+
+  function flushPendingProfileSave() {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = null;
+    const toSend = state.pendingProfilePatch;
+    const targetKey = state.pendingProfileKey || state.currentKey;
+    state.pendingProfilePatch = null;
+    state.pendingProfileKey = null;
+    if (!toSend || !targetKey) return;
+    putProfilePatch(toSend, targetKey).catch((e) => {
+      showToast("Lỗi lưu cấu hình", e.message, "error");
+    });
   }
 
   function scheduleProfileSave(patch) {
@@ -600,14 +622,17 @@
     // Merge optimistically into local snapshot and coalesce pending patches
     mergePatchInto(state.snapshot.profile, patch);
     state.pendingProfilePatch = state.pendingProfilePatch || {};
+    state.pendingProfileKey = state.currentKey;
     mergePatchInto(state.pendingProfilePatch, patch);
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(async () => {
       const toSend = state.pendingProfilePatch;
+      const targetKey = state.pendingProfileKey || state.currentKey;
       state.pendingProfilePatch = null;
-      if (!toSend || !state.currentKey) return;
+      state.pendingProfileKey = null;
+      if (!toSend || !targetKey) return;
       try {
-        await putProfilePatch(toSend);
+        await putProfilePatch(toSend, targetKey);
       } catch (e) {
         showToast("Lỗi lưu cấu hình", e.message, "error");
       }
@@ -616,11 +641,14 @@
 
   async function saveProfileImmediate(patch) {
     clearTimeout(state.saveTimer);
+    state.saveTimer = null;
     const queued = state.pendingProfilePatch || {};
+    const targetKey = state.pendingProfileKey || state.currentKey;
     state.pendingProfilePatch = null;
+    state.pendingProfileKey = null;
     mergePatchInto(queued, patch);
     mergePatchInto(state.snapshot.profile, patch);
-    await putProfilePatch(queued);
+    await putProfilePatch(queued, targetKey);
   }
 
   async function toggleTask(taskName) {
