@@ -858,7 +858,7 @@ class GoiMan:
             return False
         return all(statuses.get(int(gid), -1) == 0 for gid in self.generals)
 
-    def _track_active_battle(self) -> Optional[BattleReport]:
+    def _track_active_battle(self, after_attack: bool = False) -> Optional[BattleReport]:
         """Tự động dò chiến trường thế giới đang diễn ra (hoặc đang hành quân tới) và vào điều khiển."""
         engine = BattleEngine(self.ctx.gateway, config=self.combat_config)
         return engine.wait_and_track_world_battle(
@@ -871,6 +871,7 @@ class GoiMan:
             stop_event=self.stop_event,
             sleep_fn=self.sleep_fn,
             config=self.combat_config,
+            initial_grace_polls=2 if after_attack else 0,
         )
 
     def _check_safety_thresholds(
@@ -1143,7 +1144,7 @@ class GoiMan:
         elif result.startswith("attack_failed:"):
             self._release_lock(target.target_id)
         if result == "attacked" and self.city_id:
-            self._track_active_battle()
+            self._track_active_battle(after_attack=True)
         if self.auto_recover:
             self.recover_generals()
         return result

@@ -211,7 +211,7 @@ class BinhMan:
             return False
         return all(statuses.get(int(gid), -1) == 0 for gid in self.generals)
 
-    def _track_active_battle(self) -> Optional[BattleReport]:
+    def _track_active_battle(self, after_attack: bool = False) -> Optional[BattleReport]:
         """Tự động dò chiến trường thế giới đang diễn ra (hoặc đang hành quân tới) và vào điều khiển."""
         engine = BattleEngine(self.ctx.gateway, config=self.combat_config)
         return engine.wait_and_track_world_battle(
@@ -224,6 +224,7 @@ class BinhMan:
             stop_event=self.stop_event,
             sleep_fn=self.sleep_fn,
             config=self.combat_config,
+            initial_grace_polls=2 if after_attack else 0,
         )
 
     def step_towards(self, target_x: int, target_y: int, step_limit: Optional[int] = None) -> tuple[int, int]:
@@ -795,7 +796,7 @@ class BinhMan:
             origin_id=self.origin_id,
         )
         if result == "attacked" and (self.city_id or self.camp_id):
-            self._track_active_battle()
+            self._track_active_battle(after_attack=True)
         elif result == "taken":
             invalidate = getattr(self.ctx.gateway, "invalidate_map_cache", None)
             if callable(invalidate):

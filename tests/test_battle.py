@@ -1052,12 +1052,12 @@ def test_change_formation_skips_when_common_12_fails_never_caches_zero():
     assert 99056 not in ctrl._general_plan_cache
 
 
-def _mk_10v10_our(pos: int, gid: int, uid: int = 95, tid: int = 6201, action: int = 0, target: int = 0) -> list:
-    return [pos, f"P{uid}", uid, f"G{pos}", gid, "City", 100, 0, 1, 100, 0, 0, 5000, 0, 0, action, target, tid, "MS" if tid else "", 1]
+def _mk_10v10_our(pos: int, gid: int, uid: int = 95, tid: int = 6201, action: int = 0, target: int = 0, fid: int = 1) -> list:
+    return [pos, f"P{uid}", uid, f"G{pos}", gid, "City", 100, 0, fid, 100, 0, 0, 5000, 0, 0, action, target, tid, "MS" if tid else "", 1]
 
 
-def _mk_10v10_enemy(pos: int, soldiers: int = 1000, flag: int = 16) -> list:
-    return [pos, "", 0, f"E{pos}", 0, "", 0, 0, 4, 100, 0, soldiers, 0, 0, 0, 0, 0, 0, "", flag]
+def _mk_10v10_enemy(pos: int, soldiers: int = 1000, flag: int = 16, fid: int = 4) -> list:
+    return [pos, "", 0, f"E{pos}", 0, "", 0, 0, fid, 100, 0, soldiers, 0, 0, 0, 0, 0, 0, "", flag]
 
 
 def test_track_battle_assigns_all_10_enemies_when_waves_arrive_mid_bout():
@@ -1427,6 +1427,443 @@ def test_assign_combat_orders_caches_normal_attack_fallback_for_no_tactician_gen
     )
     engine.assign_combat_orders(state_b2, battle_id=105, config=cfg)
     assert sent_actions == []
+
+
+def test_current_user_id_uses_gateway_get_user_id_and_handles_cookie_conflict():
+    import requests
+    from linhvuong.gateway import GatewayClient
+
+    # 1) Duplicate uid cookie across .dipan.com and sg58.dipan.com -> no CookieConflictError
+    sess1 = requests.Session()
+    sess1.cookies.set("uid", "95", domain=".dipan.com")
+    sess1.cookies.set("uid", "95", domain="sg58.dipan.com")
+    gw1 = GatewayClient(58, sess1)
+    assert BattleController(gw1).current_user_id == 95
+
+    # 2) Missing uid cookie -> falls back to GatewayClient.get_user_id() (/api/assistant/overview)
+    sess2 = requests.Session()
+    gw2 = GatewayClient(58, sess2)
+    gw2.rest_get = lambda path, *a, **kw: {"ret": 0, "ownerId": 95} if "overview" in path else {"ret": 0}
+    assert BattleController(gw2).current_user_id == 95
+
+
+def test_track_battle_10v10_multi_wave_switches_formation_and_attacks_all_10_even_inside_window():
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+
+    gw = MagicMock()
+    gw.base_url = "http://sg58.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    assigned: dict[int, int] = {}
+    formed: dict[int, int] = {}
+    b24_calls = [0]
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=24" in url:
+            b24_calls[0] += 1
+            if b24_calls[0] == 1:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 12,
+                    "attack_total": 3,
+                    "defend_total": 10,
+                    "troops": ours_10[:3] + enemies_10,
+                }
+            elif b24_calls[0] == 2:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 6,
+                    "attack_total": 10,
+                    "defend_total": 10,
+                    "troops": ours_10 + enemies_10,
+                }
+            else:
+                resp.json.return_value = {"ret": 13, "troops": []}
+        elif "OPT.ashx?id=54" in url:
+            assigned[int(data["posid"])] = int(data["destposid"])
+            resp.json.return_value = {"ret": 0}
+        elif "Common.ashx?id=12" in url:
+            resp.json.return_value = {
+                "ret": 0,
+                "ratio_attack": 100,
+                "ratio_PK": 0,
+                "ratio_stratagem": 0,
+                "withdraw_loss": 0,
+                "withdraw_morale": 0,
+            }
+        elif "OPT.ashx?id=57" in url:
+            formed[int(data["lGeneralID"])] = int(data["lBattleArray"])
+            resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    cfg = CombatConfig(auto_counter_formation=True, order_delay_seconds=0.0)
+    BattleController(gw, config=cfg).track_battle(
+        battle_id=100,
+        sleep_fn=lambda s: None,
+        config=cfg,
+        expected_our_count=10,
+    )
+    assert set(assigned.keys()) == set(range(1, 11))
+    assert set(assigned.values()) == set(range(11, 21))
+    assert set(formed.keys()) == set(range(100, 110))
+    assert all(fid == 2 for fid in formed.values())
+
+
+def test_track_battle_10v10_multi_wave_without_expected_count_short_and_delayed_waves():
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+
+    for bout_left, arrival_t in ((18, 3.0), (45, 8.0)):
+        gw = MagicMock()
+        gw.base_url = "http://sg58.dipan.com"
+        gw.user_id = 95
+        gw._headers.return_value = {}
+
+        t_now = [0.0]
+        assigned: dict[int, int] = {}
+        formed: dict[int, int] = {}
+
+        def sleep_fn(s: float, _t=t_now) -> None:
+            _t[0] += s
+
+        def post_side_effect(url, data=None, headers=None, timeout=None, _t=t_now, _bl=bout_left, _at=arrival_t, _a=assigned, _f=formed):
+            resp = MagicMock()
+            resp.status_code = 200
+            if "OPT.ashx?id=24" in url:
+                if _t[0] >= _bl:
+                    resp.json.return_value = {"ret": 13, "troops": []}
+                elif _t[0] >= _at:
+                    resp.json.return_value = {
+                        "ret": 0,
+                        "site": "Man",
+                        "mapid": 1,
+                        "bout": 1,
+                        "bout_left": max(1, int(_bl - _t[0])),
+                        "attack_total": 10,
+                        "defend_total": 10,
+                        "troops": ours_10 + enemies_10,
+                    }
+                else:
+                    resp.json.return_value = {
+                        "ret": 0,
+                        "site": "Man",
+                        "mapid": 1,
+                        "bout": 1,
+                        "bout_left": _bl,
+                        "attack_total": 3,
+                        "defend_total": 10,
+                        "troops": ours_10[:3] + enemies_10,
+                    }
+            elif "OPT.ashx?id=54" in url:
+                _a[int(data["posid"])] = int(data["destposid"])
+                resp.json.return_value = {"ret": 0}
+            elif "Common.ashx?id=12" in url:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "ratio_attack": 100,
+                    "ratio_PK": 0,
+                    "ratio_stratagem": 0,
+                    "withdraw_loss": 0,
+                    "withdraw_morale": 0,
+                }
+            elif "OPT.ashx?id=57" in url:
+                _f[int(data["lGeneralID"])] = int(data["lBattleArray"])
+                resp.json.return_value = {"ret": 0}
+            else:
+                resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+            return resp
+
+        gw.session.post.side_effect = post_side_effect
+        cfg = CombatConfig(auto_counter_formation=True, order_delay_seconds=0.0)
+        BattleController(gw, config=cfg).track_battle(
+            battle_id=100,
+            sleep_fn=sleep_fn,
+            config=cfg,
+            expected_our_count=None,
+        )
+        assert set(assigned.keys()) == set(range(1, 11)), f"Failed for bout_left={bout_left}, arrival_t={arrival_t}"
+        assert set(assigned.values()) == set(range(11, 21)), f"Failed for bout_left={bout_left}, arrival_t={arrival_t}"
+        assert set(formed.keys()) == set(range(100, 110)), f"Failed for bout_left={bout_left}, arrival_t={arrival_t}"
+        assert all(fid == 2 for fid in formed.values())
+
+
+def test_track_battle_10v10_retries_transient_opt57_failure_and_logs_permanent_failure():
+    ours_10 = [_mk_10v10_our(1 + i, 100 + i) for i in range(10)]
+    enemies_10 = [_mk_10v10_enemy(11 + i, 1000 + i * 10) for i in range(10)]
+
+    # 1) Transient ret=1 on generals 103 and 107 -> retried and all 10 succeed
+    gw1 = MagicMock()
+    gw1.base_url = "http://sg58.dipan.com"
+    gw1.user_id = 95
+    gw1._headers.return_value = {}
+    formed1: dict[int, int] = {}
+    fail_once = {103, 107}
+    b24_1 = [0]
+
+    def post1(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=24" in url:
+            b24_1[0] += 1
+            if b24_1[0] == 1:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 10,
+                    "attack_total": 10,
+                    "defend_total": 10,
+                    "troops": ours_10 + enemies_10,
+                }
+            else:
+                resp.json.return_value = {"ret": 13, "troops": []}
+        elif "Common.ashx?id=12" in url:
+            resp.json.return_value = {
+                "ret": 0,
+                "ratio_attack": 100,
+                "ratio_PK": 0,
+                "ratio_stratagem": 0,
+                "withdraw_loss": 0,
+                "withdraw_morale": 0,
+            }
+        elif "OPT.ashx?id=57" in url:
+            gid = int(data["lGeneralID"])
+            if gid in fail_once:
+                fail_once.remove(gid)
+                resp.json.return_value = {"ret": 1}
+            else:
+                formed1[gid] = int(data["lBattleArray"])
+                resp.json.return_value = {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+        return resp
+
+    gw1.session.post.side_effect = post1
+    cfg1 = CombatConfig(auto_counter_formation=True, order_delay_seconds=0.0)
+    BattleController(gw1, config=cfg1).track_battle(
+        battle_id=100,
+        sleep_fn=lambda s: None,
+        config=cfg1,
+    )
+    assert set(formed1.keys()) == set(range(100, 110))
+
+    # 2) Permanent ret=1 on general 105 -> warning log emitted
+    gw2 = MagicMock()
+    gw2.base_url = "http://sg58.dipan.com"
+    gw2.user_id = 95
+    gw2._headers.return_value = {}
+    b24_2 = [0]
+    logs2: list[str] = []
+
+    def post2(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=24" in url:
+            b24_2[0] += 1
+            if b24_2[0] == 1:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 10,
+                    "attack_total": 10,
+                    "defend_total": 10,
+                    "troops": ours_10 + enemies_10,
+                }
+            else:
+                resp.json.return_value = {"ret": 13, "troops": []}
+        elif "Common.ashx?id=12" in url:
+            resp.json.return_value = {
+                "ret": 0,
+                "ratio_attack": 100,
+                "ratio_PK": 0,
+                "ratio_stratagem": 0,
+                "withdraw_loss": 0,
+                "withdraw_morale": 0,
+            }
+        elif "OPT.ashx?id=57" in url:
+            gid = int(data["lGeneralID"])
+            resp.json.return_value = {"ret": 1} if gid == 105 else {"ret": 0}
+        else:
+            resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+        return resp
+
+    gw2.session.post.side_effect = post2
+    cfg2 = CombatConfig(auto_counter_formation=True, order_delay_seconds=0.0)
+    BattleController(gw2, config=cfg2).track_battle(
+        battle_id=100,
+        on_log=logs2.append,
+        sleep_fn=lambda s: None,
+        config=cfg2,
+    )
+    assert any("Không đổi được trận hình" in m and "ret=1" in m for m in logs2)
+
+
+def test_pick_counter_formation_prioritizes_assigned_target_and_supports_defender():
+    eng = BattleController(MagicMock())
+
+    # 1) Attacker pos 1 assigned target_id=20 (fid=3 -> counter 1), while opposite pos 11 has fid=4 (counter 2)
+    st_atk = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 30,
+            "attack_total": 1,
+            "defend_total": 2,
+            "troops": [
+                _mk_10v10_our(1, 100, fid=5, action=10, target=20),
+                _mk_10v10_enemy(11, soldiers=1000, fid=4),
+                _mk_10v10_enemy(20, soldiers=9000, fid=3),
+            ],
+        },
+        current_user_id=95,
+    )
+    fid_atk, desc_atk = eng.pick_counter_formation(st_atk.our_troops[0], st_atk.enemy_troops)
+    assert fid_atk == 1
+    assert "Khắc chế mục tiêu" in desc_atk
+
+    # 2) Defender pos 11 (target_id=0) facing opposite attacker pos 1 (fid=5 -> counter 3)
+    st_def = BattleState.from_json(
+        {
+            "ret": 0,
+            "site": "Man",
+            "mapid": 1,
+            "bout": 1,
+            "bout_left": 30,
+            "attack_total": 2,
+            "defend_total": 1,
+            "troops": [
+                _mk_10v10_enemy(1, soldiers=1000, fid=5),
+                _mk_10v10_enemy(2, soldiers=9000, fid=4),
+                _mk_10v10_our(11, 200, fid=1, action=0, target=0),
+            ],
+        },
+        current_user_id=95,
+    )
+    fid_def, desc_def = eng.pick_counter_formation(st_def.our_troops[0], st_def.enemy_troops)
+    assert fid_def == 3
+    assert "Khắc chế đối diện" in desc_def
+
+
+def test_track_battle_respects_combat_config_flags_when_kwargs_omitted():
+    ours_1 = [_mk_10v10_our(1, 100)]
+    enemies_1 = [_mk_10v10_enemy(11, 1000)]
+
+    gw = MagicMock()
+    gw.base_url = "http://sg58.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    opt57_calls: list[dict] = []
+    b24 = [0]
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "OPT.ashx?id=24" in url:
+            b24[0] += 1
+            if b24[0] == 1:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "site": "Man",
+                    "mapid": 1,
+                    "bout": 1,
+                    "bout_left": 10,
+                    "attack_total": 1,
+                    "defend_total": 1,
+                    "troops": ours_1 + enemies_1,
+                }
+            else:
+                resp.json.return_value = {"ret": 13, "troops": []}
+        elif "OPT.ashx?id=57" in url:
+            opt57_calls.append(dict(data or {}))
+            resp.json.return_value = {"ret": 0}
+        elif "Common.ashx?id=12" in url:
+            resp.json.return_value = {
+                "ret": 0,
+                "ratio_attack": 100,
+                "ratio_PK": 0,
+                "ratio_stratagem": 0,
+                "withdraw_loss": 0,
+                "withdraw_morale": 0,
+            }
+        else:
+            resp.json.return_value = {"ret": 0, "tips": [], "last_tips_id": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    cfg = CombatConfig(auto_counter_formation=False, order_delay_seconds=0.0)
+    BattleController(gw, config=cfg).track_battle(
+        battle_id=100,
+        sleep_fn=lambda s: None,
+        config=cfg,
+    )
+    assert opt57_calls == []
+
+
+def test_wait_and_track_world_battle_initial_grace_polls_after_attack():
+    gw = MagicMock()
+    gw.base_url = "http://sg58.dipan.com"
+    gw.user_id = 95
+    gw._headers.return_value = {}
+
+    r40_calls = [0]
+
+    def post_side_effect(url, data=None, headers=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "Common.ashx?id=40" in url:
+            r40_calls[0] += 1
+            if r40_calls[0] == 1:
+                resp.json.return_value = {"ret": 0, "goto": [], "battle": []}
+            else:
+                resp.json.return_value = {
+                    "ret": 0,
+                    "goto": [],
+                    "battle": [[1088, 1088, "Man", 10, 10, 45]],
+                }
+        elif "Common.ashx?id=4" in url:
+            resp.json.return_value = {
+                "ret": 0,
+                "battle_id": 1088,
+                "myside": [[1, 100, "City", 10, 10, 95, "P", "G1", 0, 5000, 0, 0, 100, 99056]],
+            }
+        elif "OPT.ashx?id=24" in url:
+            resp.json.return_value = {"ret": 13, "troops": []}
+        else:
+            resp.json.return_value = {"ret": 0}
+        return resp
+
+    gw.session.post.side_effect = post_side_effect
+    gw.page_official.return_value = {"ret": 0, "list": []}
+
+    ctrl = BattleController(gw)
+    report = ctrl.wait_and_track_world_battle(
+        generals=[99056],
+        origin_id=100,
+        sleep_fn=lambda s: None,
+        initial_grace_polls=2,
+    )
+    assert report is not None
+    assert report.battle_id == 1088
+
 
 
 

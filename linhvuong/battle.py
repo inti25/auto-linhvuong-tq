@@ -376,6 +376,8 @@ class BattleEngine:
         self._general_plan_cache: dict[int, dict[str, int]] = {}
         self._last_orders_incomplete: bool = False
         self._normal_attack_only_generals: set[int] = set()
+        self._last_formation_ret: Optional[int] = None
+        self._last_world_movement_valid: bool = False
 
     @staticmethod
     def _parse_resp_json(resp: Any) -> Optional[dict]:
@@ -447,14 +449,42 @@ class BattleEngine:
     @property
     def current_user_id(self) -> int:
         """Trích xuất user_id của tài khoản hiện tại từ gateway session."""
-        if hasattr(self.gateway, "user_id") and self.gateway.user_id:
-            return int(self.gateway.user_id)
+        raw_uid = getattr(self.gateway, "user_id", None)
+        if raw_uid is not None and not isinstance(raw_uid, bool):
+            try:
+                if isinstance(raw_uid, int) and raw_uid > 0:
+                    return raw_uid
+                if isinstance(raw_uid, str) and raw_uid.strip().isdigit() and int(raw_uid.strip()) > 0:
+                    return int(raw_uid.strip())
+            except (ValueError, TypeError):
+                pass
+        get_uid = getattr(self.gateway, "get_user_id", None)
+        if callable(get_uid):
+            try:
+                uid_val = get_uid()
+                if isinstance(uid_val, int) and not isinstance(uid_val, bool) and uid_val > 0:
+                    return uid_val
+                if isinstance(uid_val, str) and uid_val.strip().isdigit() and int(uid_val.strip()) > 0:
+                    return int(uid_val.strip())
+            except Exception:
+                pass
         session = getattr(self.gateway, "session", None)
-        if session and hasattr(session, "cookies"):
+        cookies = getattr(session, "cookies", None) if session is not None else None
+        if cookies is not None:
             for cookie_name in ("uid", "sg_cur_uid_1"):
-                val = session.cookies.get(cookie_name)
-                if val and str(val).isdigit():
-                    return int(val)
+                try:
+                    val = cookies.get(cookie_name)
+                    if val and str(val).isdigit() and int(val) > 0:
+                        return int(val)
+                except Exception:
+                    try:
+                        for c in cookies:
+                            if getattr(c, "name", "") == cookie_name:
+                                cval = getattr(c, "value", "")
+                                if cval and str(cval).isdigit() and int(cval) > 0:
+                                    return int(cval)
+                    except Exception:
+                        pass
         return 0
 
     def get_campaign_status(self) -> Optional[dict]:
@@ -580,20 +610,31 @@ class BattleEngine:
         res = self._post_gateway("Common.ashx", 71, payload, referer_path=f"/battle/{battle_id}")
         return res if isinstance(res, dict) else {"ret": -1}
 
-    def get_general_military_info(self, general_id: int, city_id: int = 0) -> Optional[dict]:
+    def get_general_military_info(
+        self,
+        general_id: int,
+        city_id: int = 0,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> Optional[dict]:
         """Lấy thông tin cấu hình tác chiến của võ tướng từ Common.ashx?id=12 (tối đa 3 lần thử)."""
-        payload = {"lGeneralID": str(general_id), "lCityID": str(city_id), "_": ""}
+        cur_city_id = int(city_id or 0)
+        tried_zero_fallback = False
         for attempt in range(3):
+            payload = {"lGeneralID": str(general_id), "lCityID": str(cur_city_id), "_": ""}
             data = self._post_gateway("Common.ashx", 12, payload, referer_path="/")
             if isinstance(data, dict) and data.get("ret") == 0:
                 return data
-            if isinstance(data, dict) and data.get("ret") in (110, 73):
+            ret = data.get("ret") if isinstance(data, dict) else None
+            if ret in (110, 73):
                 return None
+            if ret == 20 and cur_city_id != 0 and not tried_zero_fallback:
+                cur_city_id = 0
+                tried_zero_fallback = True
             if attempt < 2:
-                time.sleep(0.2)
+                sleep_fn(0.2)
         return None
 
-    def change_formation(
+    def _send_change_formation(
         self,
         general_id: int,
         formation_id: int,
@@ -603,8 +644,8 @@ class BattleEngine:
         withdraw_loss: int = 0,
         withdraw_morale: int = 0,
         battle_id: int = 0,
-    ) -> bool:
-        """Đổi trận hình tướng ta qua OPT.ashx?id=57 (bảo toàn tỷ lệ gốc)."""
+    ) -> tuple[bool, Optional[int]]:
+        """Gửi 1 lệnh OPT.ashx?id=57 và trả về (thành_công, mã_ret)."""
         if ratio_attack + ratio_pk + ratio_stra != 100:
             ratio_attack = 100
             ratio_pk = 0
@@ -626,21 +667,91 @@ class BattleEngine:
             payload,
             referer_path=f"/battle/{battle_id}",
         )
-        return bool(data and data.get("ret") == 0)
+        if isinstance(data, dict):
+            ret = data.get("ret")
+            return (ret == 0), ret
+        return False, None
+
+    def _change_formation_reliable(
+        self,
+        general_id: int,
+        formation_id: int,
+        ratio_attack: int = 100,
+        ratio_pk: int = 0,
+        ratio_stra: int = 0,
+        withdraw_loss: int = 0,
+        withdraw_morale: int = 0,
+        battle_id: int = 0,
+        *,
+        max_attempts: int = 3,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> tuple[bool, Optional[int]]:
+        """Gửi OPT.ashx?id=57 có thử lại khi lỗi mạng / lỗi tạm thời."""
+        attempts = max(1, int(max_attempts))
+        last_ret: Optional[int] = None
+        for attempt in range(attempts):
+            ok, ret = self._send_change_formation(
+                general_id,
+                formation_id,
+                ratio_attack=ratio_attack,
+                ratio_pk=ratio_pk,
+                ratio_stra=ratio_stra,
+                withdraw_loss=withdraw_loss,
+                withdraw_morale=withdraw_morale,
+                battle_id=battle_id,
+            )
+            if ok:
+                return True, 0
+            last_ret = ret
+            if ret in (110, 73, 13):
+                return False, ret
+            if attempt < attempts - 1:
+                sleep_fn(0.1 * (attempt + 1))
+        return False, last_ret
+
+    def change_formation(
+        self,
+        general_id: int,
+        formation_id: int,
+        ratio_attack: int = 100,
+        ratio_pk: int = 0,
+        ratio_stra: int = 0,
+        withdraw_loss: int = 0,
+        withdraw_morale: int = 0,
+        battle_id: int = 0,
+    ) -> bool:
+        """Đổi trận hình tướng ta qua OPT.ashx?id=57 (bảo toàn tỷ lệ gốc)."""
+        ok, _ = self._send_change_formation(
+            general_id,
+            formation_id,
+            ratio_attack=ratio_attack,
+            ratio_pk=ratio_pk,
+            ratio_stra=ratio_stra,
+            withdraw_loss=withdraw_loss,
+            withdraw_morale=withdraw_morale,
+            battle_id=battle_id,
+        )
+        return ok
 
     def _change_formation_preserving_plan(
         self,
         our: BattleTroop,
         formation_id: int,
         battle_id: int = 0,
+        *,
+        max_attempts: int = 1,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> bool:
         """Đọc và cache tỷ lệ tác chiến gốc (Common.ashx?id=12) trước khi gửi OPT.ashx?id=57."""
+        self._last_formation_ret = None
         if our.general_id <= 0:
             return False
 
         plan = self._general_plan_cache.get(our.general_id)
         if plan is None:
-            info = self.get_general_military_info(our.general_id, city_id=our.city_id or 0)
+            info = self.get_general_military_info(
+                our.general_id, city_id=our.city_id or 0, sleep_fn=sleep_fn
+            )
             if not info:
                 return False
             r_att = int(info.get("ratio_attack", 100) or 0)
@@ -659,7 +770,7 @@ class BattleEngine:
             }
             self._general_plan_cache[our.general_id] = plan
 
-        return self.change_formation(
+        ok, ret = self._change_formation_reliable(
             our.general_id,
             formation_id,
             ratio_attack=plan["ratio_attack"],
@@ -668,7 +779,11 @@ class BattleEngine:
             withdraw_loss=plan["withdraw_loss"],
             withdraw_morale=plan["withdraw_morale"],
             battle_id=battle_id,
+            max_attempts=max_attempts,
+            sleep_fn=sleep_fn,
         )
+        self._last_formation_ret = ret
+        return ok
 
     def pick_counter_formation(
         self,
@@ -684,8 +799,17 @@ class BattleEngine:
         if not targets:
             return None, "Không tìm thấy quân địch"
 
-        # Ưu tiên 1: Địch đối diện trực tiếp (pos_enemy == pos_our + 10)
-        direct_enemy = next((t for t in targets if t.position == our_troop.position + 10), None)
+        # Ưu tiên 1: Mục tiêu đang được chỉ định tấn công (target_id)
+        if our_troop.target_id > 0:
+            assigned_enemy = next((t for t in targets if t.position == our_troop.target_id), None)
+            if assigned_enemy and assigned_enemy.formation_id in COUNTER_MAP:
+                chosen = COUNTER_MAP[assigned_enemy.formation_id]
+                desc = f"Khắc chế mục tiêu: {assigned_enemy.general_name} [{FORMATION_NAMES.get(assigned_enemy.formation_id, assigned_enemy.formation_id)}]"
+                return chosen, desc
+
+        # Ưu tiên 2: Địch đối diện trực tiếp (Công: pos + 10, Thủ: pos - 10)
+        opp_pos = our_troop.position + 10 if our_troop.position <= 10 else our_troop.position - 10
+        direct_enemy = next((t for t in targets if t.position == opp_pos), None)
         if direct_enemy and direct_enemy.formation_id in COUNTER_MAP:
             chosen = COUNTER_MAP[direct_enemy.formation_id]
             desc = f"Khắc chế đối diện: {direct_enemy.general_name} [{FORMATION_NAMES.get(direct_enemy.formation_id, direct_enemy.formation_id)}]"
@@ -722,7 +846,10 @@ class BattleEngine:
         sleeper = sleep_fn or time.sleep
         logs = []
         self._last_orders_incomplete = False
-        controllable_ours = state.controllable_troops(self.current_user_id)
+        controllable_ours = sorted(
+            state.controllable_troops(self.current_user_id),
+            key=lambda t: t.position,
+        )
         if not controllable_ours or not state.enemy_troops:
             return logs
 
@@ -818,10 +945,10 @@ class BattleEngine:
         if not valid_targets:
             valid_targets = state.enemy_troops
 
-        # Sắp xếp mục tiêu: ưu tiên đạo quân chưa bị hỗn loạn, sau đó tới quân số lớn nhất
-        def _target_priority(e: BattleTroop) -> tuple[int, int]:
+        # Sắp xếp mục tiêu: ưu tiên đạo quân chưa bị hỗn loạn, sau đó tới quân số lớn nhất, rồi vị trí
+        def _target_priority(e: BattleTroop) -> tuple[int, int, int]:
             is_confused = 1 if (e.status == 1 and cfg.skip_confused_enemy) else 0
-            return (is_confused, -e.soldiers)
+            return (is_confused, -e.soldiers, e.position)
 
         sorted_targets = sorted(valid_targets, key=_target_priority)
 
@@ -895,7 +1022,9 @@ class BattleEngine:
             if not any(r in (110, 73, 13) for _, _, _, r in failed_orders):
                 if cfg.order_delay_seconds > 0:
                     sleeper(0.15)
-                for our, target, action, _ in failed_orders:
+                for f_idx, (our, target, action, _) in enumerate(failed_orders):
+                    if f_idx > 0 and cfg.order_delay_seconds > 0:
+                        sleeper(cfg.order_delay_seconds)
                     ok, last_ret = self._send_target_attack(
                         battle_id, our.position, target.position, action=action
                     )
@@ -1058,6 +1187,7 @@ class BattleEngine:
         )
 
         march_left: Optional[int] = None
+        self._last_world_movement_valid = False
 
         for idx, tid in enumerate(tids_to_check):
             resp40 = self._post_gateway(
@@ -1065,6 +1195,8 @@ class BattleEngine:
             )
             if not resp40 or resp40.get("ret", 0) != 0:
                 continue
+            if "battle" in resp40 or "goto" in resp40:
+                self._last_world_movement_valid = True
             if idx == 0 and "battle" not in resp40 and "goto" not in resp40:
                 # Server mock đơn giản không mô phỏng Common.ashx?id=40 -> kiểm tra c4 fallback bên dưới
                 pass
@@ -1200,11 +1332,13 @@ class BattleEngine:
         sleep_fn: Callable[[float], None] = time.sleep,
         config: Optional[CombatConfig] = None,
         max_wait_polls: int = 120,
+        initial_grace_polls: int = 0,
     ) -> Optional[BattleReport]:
         """Tự động phát hiện chiến trường thế giới (hoặc chờ hành quân goto tới nơi) rồi vào điều khiển."""
         cfg = config or self.config
         polls = 0
         arrival_polls = 0
+        initial_polls = 0
         was_marching = False
         cached_tids = self._resolve_tids_to_check(generals, origin_id=origin_id)
         while polls < max_wait_polls:
@@ -1261,6 +1395,16 @@ class BattleEngine:
                 polls += 1
                 continue
 
+            if (
+                not was_marching
+                and self._last_world_movement_valid
+                and initial_polls < max(0, int(initial_grace_polls))
+            ):
+                initial_polls += 1
+                sleep_fn(1.0)
+                polls += 1
+                continue
+
             return None
         return None
 
@@ -1269,8 +1413,8 @@ class BattleEngine:
         battle_id: int = 0,
         on_log: Optional[Callable[[str], None]] = None,
         on_boss_alert: Optional[Callable[[str], None]] = None,
-        auto_counter: bool = True,
-        leave_boss_last: bool = True,
+        auto_counter: Optional[bool] = None,
+        leave_boss_last: Optional[bool] = None,
         max_bouts: int = 30,
         stop_event: Optional[Any] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
@@ -1281,8 +1425,10 @@ class BattleEngine:
     ) -> BattleReport:
         """Theo dõi diễn biến trận đánh qua từng hiệp và chỉ huy tác chiến toàn diện."""
         cfg = config or self.config
-        cfg.auto_counter_formation = auto_counter
-        cfg.leave_boss_last = leave_boss_last
+        if auto_counter is not None:
+            cfg.auto_counter_formation = auto_counter
+        if leave_boss_last is not None:
+            cfg.leave_boss_last = leave_boss_last
 
         initial_our_soldiers = 0
         initial_enemy_soldiers = 0
@@ -1309,7 +1455,9 @@ class BattleEngine:
         transition_retries = 0
         initial_check_attempts = 0
         logs: list[str] = []
-        formation_switched_this_bout = False
+        formation_switched_positions: set[int] = set()
+        formation_failed_counts: dict[int, int] = {}
+        bout1_wave_polls = 0
 
         def _register_new_troops(st: BattleState) -> None:
             nonlocal initial_our_soldiers, last_our_soldiers
@@ -1393,7 +1541,9 @@ class BattleEngine:
                 site_name = state.site or site_name
                 last_processed_bout = state.bout
                 transition_retries = 0
-                formation_switched_this_bout = False
+                formation_switched_positions = set()
+                formation_failed_counts = {}
+                bout1_wave_polls = 0
 
                 curr_our_soldiers = sum(t.soldiers for t in state.our_troops)
                 curr_enemy_soldiers = sum(t.soldiers for t in state.enemy_troops)
@@ -1538,30 +1688,59 @@ class BattleEngine:
             _log(f"      ⏳ Đếm ngược kết thúc hiệp {state.bout}: còn ~{wait_time}s...")
 
             def _try_switch_formations(curr_left: int) -> None:
-                nonlocal formation_switched_this_bout
-                if (
-                    cfg.auto_counter_formation
-                    and not formation_switched_this_bout
-                    and curr_left <= cfg.formation_window_seconds
-                ):
-                    formation_switched_this_bout = True
-                    for our in state.controllable_troops(self.current_user_id):
-                        opt_fid, desc = self.pick_counter_formation(
-                            our, state.enemy_troops, leave_boss_last=cfg.leave_boss_last
+                if not cfg.auto_counter_formation or curr_left > cfg.formation_window_seconds:
+                    return
+                pending_ours = [
+                    t
+                    for t in sorted(
+                        state.controllable_troops(self.current_user_id),
+                        key=lambda x: x.position,
+                    )
+                    if t.position not in formation_switched_positions
+                    and formation_failed_counts.get(t.position, 0) < 2
+                ]
+                if not pending_ours:
+                    return
+                changed = False
+                sent_57 = 0
+                for our in pending_ours:
+                    opt_fid, desc = self.pick_counter_formation(
+                        our, state.enemy_troops, leave_boss_last=cfg.leave_boss_last
+                    )
+                    if not opt_fid or opt_fid == our.formation_id:
+                        formation_switched_positions.add(our.position)
+                        continue
+                    if sent_57 > 0 and cfg.order_delay_seconds > 0:
+                        sleep_fn(cfg.order_delay_seconds)
+                    sent_57 += 1
+                    ok = self._change_formation_preserving_plan(
+                        our,
+                        opt_fid,
+                        battle_id=battle_id,
+                        max_attempts=cfg.order_retry_attempts,
+                        sleep_fn=sleep_fn,
+                    )
+                    if ok:
+                        _log(
+                            f"   🔄 [Cửa sổ cuối hiệp {state.bout} (~{curr_left}s)] Tướng [{our.general_name}] "
+                            f"đổi sang {FORMATION_NAMES.get(opt_fid, opt_fid)} ({desc})"
                         )
-                        if opt_fid and opt_fid != our.formation_id:
-                            ok = self._change_formation_preserving_plan(
-                                our, opt_fid, battle_id=battle_id
-                            )
-                            if ok:
-                                _log(
-                                    f"   🔄 [Cửa sổ cuối hiệp {state.bout} (~{curr_left}s)] Tướng [{our.general_name}] "
-                                    f"đổi sang {FORMATION_NAMES.get(opt_fid, opt_fid)} ({desc})"
-                                )
-                                our.formation_id = opt_fid
-                                last_formation_map[our.general_id] = opt_fid
-                    if on_state:
-                        on_state(state)
+                        our.formation_id = opt_fid
+                        last_formation_map[our.general_id] = opt_fid
+                        formation_switched_positions.add(our.position)
+                        changed = True
+                    else:
+                        formation_failed_counts[our.position] = (
+                            formation_failed_counts.get(our.position, 0) + 1
+                        )
+                        _log(
+                            f"      ⚠️ Không đổi được trận hình cho [{our.general_name}] "
+                            f"(ô {our.position}, ret={self._last_formation_ret})"
+                        )
+                        if self._last_formation_ret in (110, 73, 13):
+                            break
+                if changed and on_state:
+                    on_state(state)
 
             # Nếu vào trận khi thời gian còn lại đã nằm trong cửa sổ cuối hiệp -> đổi trận ngay lập tức
             _try_switch_formations(wait_time)
@@ -1570,7 +1749,6 @@ class BattleEngine:
             elapsed = 0.0
             last_tips_poll = 0.0
             last_state_poll = 0.0
-            bout1_wave_checked = False
             step = 3.0 if wait_time > 10 else 1.5
             while elapsed < wait_time:
                 if stop_event and stop_event.is_set():
@@ -1581,20 +1759,34 @@ class BattleEngine:
 
                 curr_left = max(0, wait_time - int(elapsed))
 
-                if curr_left > 2:
-                    pending_check = _needs_mid_bout_recheck(state) and (
-                        elapsed - last_state_poll >= 5.0
+                if curr_left >= 1:
+                    my_troops_now = state.controllable_troops(self.current_user_id)
+                    poll_interval = (
+                        3.0
+                        if state.bout == 1
+                        and (
+                            (
+                                expected_our_count is not None
+                                and len(my_troops_now) < expected_our_count
+                            )
+                            or (len(state.our_troops) < 10 and bout1_wave_polls < 3)
+                        )
+                        else 5.0
                     )
-                    bout1_initial_wave_check = (
+                    bout1_wave_check = (
                         state.bout == 1
-                        and not bout1_wave_checked
                         and len(state.our_troops) < 10
-                        and wait_time >= 20
-                        and elapsed >= 5.0
+                        and wait_time > 3
+                        and bout1_wave_polls < 3
+                        and (elapsed - last_state_poll >= 3.0)
                     )
-                    if pending_check or bout1_initial_wave_check:
+                    pending_check = _needs_mid_bout_recheck(state) and (
+                        elapsed - last_state_poll >= poll_interval
+                    )
+                    if pending_check or bout1_wave_check:
                         last_state_poll = elapsed
-                        bout1_wave_checked = True
+                        if bout1_wave_check:
+                            bout1_wave_polls += 1
                         refreshed = self.get_battle_info(battle_id)
                         if refreshed is not None and not refreshed.is_ended:
                             if refreshed.bout != state.bout:
@@ -1618,7 +1810,7 @@ class BattleEngine:
                                     and new_our_pos != last_our_positions
                                     and len(state.our_troops) < 10
                                 ):
-                                    bout1_wave_checked = False
+                                    bout1_wave_polls = 0
                                 last_our_positions = new_our_pos
                                 last_enemy_positions = new_enemy_pos
                                 self.execute_stratagems(state, battle_id, cfg, _log)
