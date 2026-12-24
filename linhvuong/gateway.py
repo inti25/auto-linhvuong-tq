@@ -17,6 +17,7 @@ NON_IDEMPOTENT_APIS: frozenset[tuple[str, int]] = frozenset(
         ("OPT.ashx", 6),    # Biên chế cộng thêm quân vào tướng
         ("OPT.ashx", 39),   # Chuyển quân trực tiếp giữa 2 tướng
         ("OPT.ashx", 41),   # Chiêu mộ cộng thêm tân binh
+        ("OPT.ashx", 182),  # Báo danh Võ tướng Thủ Quận Thành (ADR-0062)
         ("OPT.ashx", 186),  # Nâng cấp quân giới tại Quân Giới Khố
     }
 )

@@ -283,13 +283,17 @@ class BattleState:
     def controllable_troops(self, current_user_id: int = 0) -> list[BattleTroop]:
         """Trả về các đạo quân phe ta thuộc quyền điều khiển của tài khoản hiện tại."""
         if current_user_id > 0:
-            mine = [t for t in self.our_troops if t.user_id == current_user_id]
-            if mine:
-                return mine
+            if any(t.user_id > 0 for t in self.our_troops):
+                return [t for t in self.our_troops if t.user_id == current_user_id]
         return list(self.our_troops)
 
     @classmethod
-    def from_json(cls, data: dict, current_user_id: int = 0) -> "BattleState":
+    def from_json(
+        cls,
+        data: dict,
+        current_user_id: int = 0,
+        expected_side: Optional[str] = None,
+    ) -> "BattleState":
         ret = data.get("ret", -1)
         if ret == 13:
             return cls(
@@ -300,13 +304,13 @@ class BattleState:
                 bout_left=0,
                 attack_total=0,
                 defend_total=0,
-                is_attacker=True,
+                is_attacker=(expected_side != "defender"),
                 is_ended=True,
             )
 
         all_troops = [BattleTroop.from_raw(raw_t) for raw_t in data.get("troops", [])]
 
-        is_attacker = True
+        is_attacker = expected_side != "defender"
         our_troops = []
         enemy_troops = []
         boss_troops = []
@@ -315,22 +319,26 @@ class BattleState:
             my_attack = [t for t in all_troops if t.position <= 10 and t.user_id == current_user_id]
             my_defend = [t for t in all_troops if t.position > 10 and t.user_id == current_user_id]
             if len(my_defend) > len(my_attack):
-                # Người chơi thuộc phe Thủ
                 is_attacker = False
-                our_troops = [t for t in all_troops if t.position > 10]
-                enemy_troops = [t for t in all_troops if t.position <= 10]
-            else:
-                # Người chơi thuộc phe Công
+            elif len(my_attack) > len(my_defend):
                 is_attacker = True
-                our_troops = [t for t in all_troops if t.position <= 10]
-                enemy_troops = [t for t in all_troops if t.position > 10]
+            elif expected_side == "defender":
+                is_attacker = False
+            elif expected_side == "attacker":
+                is_attacker = True
+            else:
+                is_attacker = True
+        elif expected_side == "defender":
+            is_attacker = False
         else:
-            # Fallback mặc định
-            for t in all_troops:
-                if t.position <= 10:
-                    our_troops.append(t)
-                else:
-                    enemy_troops.append(t)
+            is_attacker = True
+
+        if not is_attacker:
+            our_troops = [t for t in all_troops if t.position > 10]
+            enemy_troops = [t for t in all_troops if t.position <= 10]
+        else:
+            our_troops = [t for t in all_troops if t.position <= 10]
+            enemy_troops = [t for t in all_troops if t.position > 10]
 
         for t in enemy_troops:
             if t.is_boss:
@@ -538,7 +546,11 @@ class BattleEngine:
             query_suffix=str(random.random()),
         )
 
-    def get_battle_info(self, battle_id: int = 0) -> Optional[BattleState]:
+    def get_battle_info(
+        self,
+        battle_id: int = 0,
+        expected_side: Optional[str] = None,
+    ) -> Optional[BattleState]:
         """Lấy thông tin chi tiết chiến trường từ OPT.ashx?id=24."""
         data = self._post_gateway(
             "OPT.ashx",
@@ -547,7 +559,11 @@ class BattleEngine:
             referer_path=f"/battle/{battle_id}",
         )
         if isinstance(data, dict):
-            return BattleState.from_json(data, current_user_id=self.current_user_id)
+            return BattleState.from_json(
+                data,
+                current_user_id=self.current_user_id,
+                expected_side=expected_side,
+            )
         return None
 
     def get_battle_tips(self, battle_id: int = 0, last_tips_id: int = 0) -> tuple[int, list[str]]:
@@ -1463,6 +1479,7 @@ class BattleEngine:
         initial_state: Optional[BattleState] = None,
         on_state: Optional[Callable[[BattleState], None]] = None,
         expected_our_count: Optional[int] = None,
+        expected_side: Optional[str] = None,
     ) -> BattleReport:
         """Theo dõi diễn biến trận đánh qua từng hiệp và chỉ huy tác chiến toàn diện."""
         cfg = config or self.config
@@ -1548,6 +1565,8 @@ class BattleEngine:
             if pending_initial_state is not None:
                 state = pending_initial_state
                 pending_initial_state = None
+            elif expected_side is not None:
+                state = self.get_battle_info(battle_id, expected_side=expected_side)
             else:
                 state = self.get_battle_info(battle_id)
             if state is None or state.is_ended:
@@ -1828,7 +1847,11 @@ class BattleEngine:
                         last_state_poll = elapsed
                         if bout1_wave_check:
                             bout1_wave_polls += 1
-                        refreshed = self.get_battle_info(battle_id)
+                        refreshed = (
+                            self.get_battle_info(battle_id, expected_side=expected_side)
+                            if expected_side is not None
+                            else self.get_battle_info(battle_id)
+                        )
                         if refreshed is not None and not refreshed.is_ended:
                             if refreshed.bout != state.bout:
                                 pending_initial_state = refreshed

@@ -110,6 +110,12 @@ class BattleMixin:
         v_tele_visit = tk.BooleanVar(
             value=getattr(self.notification_config, "telegram_alert_general_visit", True)
         )
+        v_ad_en = tk.BooleanVar(
+            value=getattr(self.notification_config, "alliance_defense_alert_enabled", True)
+        )
+        v_ad_tele = tk.BooleanVar(
+            value=getattr(self.notification_config, "telegram_alert_alliance_defense", True)
+        )
         v_token = tk.StringVar(value=self.notification_config.telegram_bot_token)
         v_chat_id = tk.StringVar(value=self.notification_config.telegram_chat_id)
         v_atk_en = tk.BooleanVar(value=getattr(self.notification_config, "attack_alert_enabled", True))
@@ -161,6 +167,24 @@ class BattleMixin:
             c3v,
             text="Báo Danh tướng viếng thăm qua Telegram",
             variable=v_tele_visit,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
+        c3ad = tk.Frame(f_notif, bg=CARD)
+        c3ad.pack(fill="x", padx=8, pady=1)
+        ttk.Checkbutton(
+            c3ad,
+            text="🏰 Cảnh báo sớm Thủ Quận / Thủ Huyện Liên Minh",
+            variable=v_ad_en,
+            style="TCheckbutton",
+        ).pack(anchor="w")
+
+        c3adt = tk.Frame(f_notif, bg=CARD)
+        c3adt.pack(fill="x", padx=20, pady=1)
+        ttk.Checkbutton(
+            c3adt,
+            text="Gửi cảnh báo Thủ Thành Liên Minh qua Telegram",
+            variable=v_ad_tele,
             style="TCheckbutton",
         ).pack(anchor="w")
 
@@ -280,6 +304,8 @@ class BattleMixin:
             self.notification_config.sound_enabled = bool(v_sound.get())
             self.notification_config.telegram_enabled = bool(v_tele.get())
             self.notification_config.telegram_alert_general_visit = bool(v_tele_visit.get())
+            self.notification_config.alliance_defense_alert_enabled = bool(v_ad_en.get())
+            self.notification_config.telegram_alert_alliance_defense = bool(v_ad_tele.get())
             self.notification_config.telegram_bot_token = v_token.get().strip()
             self.notification_config.telegram_chat_id = v_chat_id.get().strip()
             self.notification_config.attack_alert_enabled = bool(v_atk_en.get())
@@ -311,6 +337,14 @@ class BattleMixin:
         ttk.Button(btn_frame, text="Đóng", command=win.destroy).pack(side="right", padx=(0, 6))
 
     def _build_battle_tab(self, parent):
+        bt_nb = ttk.Notebook(parent)
+        bt_nb.pack(fill="both", expand=True)
+        battle_main_tab = tk.Frame(bt_nb, bg=BG)
+        bt_nb.add(battle_main_tab, text="⚔️ Chiến Trường & Mưu Lược")
+        if hasattr(self, "_build_alliance_defense_tabs"):
+            self._build_alliance_defense_tabs(bt_nb)
+        parent = battle_main_tab
+
         top_ctrl = tk.Frame(parent, bg=BG)
         top_ctrl.pack(fill="x", pady=6)
 
@@ -692,7 +726,7 @@ class BattleMixin:
         st = engine.get_battle_info(battle_id)
         if not st:
             return
-        for our in st.our_troops:
+        for our in st.controllable_troops(self.gateway.get_user_id() if hasattr(self.gateway, "get_user_id") else 0):
             dest = our.target_id if our.target_id != 0 else (st.enemy_troops[0].position if st.enemy_troops else 0)
             engine.change_target_attack(battle_id, our.position, dest, action=3)
         self._append_bt_log("🛡️ Đã chuyển toàn bộ quân ta sang thế Phòng ngự (action 3)")

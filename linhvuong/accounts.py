@@ -31,6 +31,8 @@ RESUMABLE_TASKS: tuple[str, ...] = (
     "transfer_loop",
     "army_transfer",
     "civil_leveling",
+    "shire_defense",
+    "county_defense",
 )
 
 _RESUMABLE_TASK_SET = frozenset(RESUMABLE_TASKS)

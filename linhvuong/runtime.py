@@ -102,6 +102,7 @@ from .market import (
 )
 from .notifications import (
     NotificationConfig,
+    clear_alliance_defense_alerts,
     clear_general_visit_alerts,
     dispatch_attack_alert,
     dispatch_boss_alert,
@@ -110,6 +111,27 @@ from .notifications import (
     reset_equipment_shortage_alerts,
     reset_system_alert,
     sync_general_visit_alerts,
+)
+from .alliance_cities import (
+    MIN_REINFORCE_TROOPS,
+    AllianceCityCache,
+    CountyAlarmState,
+    CountyCitySummary,
+    ShireEventState,
+    ShireTroopEntry,
+    dispatch_reinforce,
+    enroll_shire_general,
+    fetch_alliance_county_cities,
+    fetch_county_alarm,
+    fetch_county_defend_info,
+    fetch_occupied_shires,
+    fetch_shire_eligible_generals,
+    fetch_shire_enrolled_troops,
+    fetch_shire_event,
+    fetch_stationed_out_troops,
+    preview_reinforce,
+    recall_general,
+    resolve_county_mid_to_nid,
 )
 from .paths import (
     DataDirLock,
@@ -120,7 +142,7 @@ from .paths import (
     runtime_state_path,
     settings_path,
 )
-from .profile import BaseBinhManConfig, CityCraftConfig, Profile, ProfileStore
+from .profile import BaseBinhManConfig, CityCraftConfig, Profile, ProfileStore, ShireDefenseConfig
 from .proxy import DEFAULT_FREE_PROXY_URL, ProxyPool
 from .roster import Roster, fetch_roster, preserve_stale_armies
 from .scan import BasePeer, Scanner
@@ -149,7 +171,9 @@ from .tasks.building import (
     select_general_visit_city,
 )
 from .tasks.crafting import WEAPONS_DATA, WeaponCrafter, get_weapon_name
+from .tasks.county_defense import CountyDefenseTask, compute_county_window_status
 from .tasks.di_trai import DiTrai
+from .tasks.shire_defense import ShireDefenseTask
 from .tasks.goi_man import VONG_LINH, DestTileRotator, GoiMan
 from .helper_caller import HelperCallerLoginError, HelperCallerSession, canonical_account_key
 from .i18n import translate_game_term
@@ -208,6 +232,8 @@ AUTO_START_TASK_LABELS = (
     ("transfer_loop", "🚚 Chuyển quân giới lặp"),
     ("resource_monitor", "📦 Tài Nguyên"),
     ("civil_leveling", "📜 Luyện văn"),
+    ("shire_defense", "🏰 Thủ quận thành"),
+    ("county_defense", "🏯 Thủ huyện thành"),
 )
 
 LOG_CHANNELS = (
@@ -230,6 +256,7 @@ LOG_CHANNELS = (
     "enhance",
     "training",
     "civil_leveling",
+    "alliance_defense",
 )
 
 
@@ -429,6 +456,7 @@ class AccountSession:
         data_dir: Optional[Union[str, Path]] = None,
         event_cb: Optional[Callable[[str, str, dict], None]] = None,
         workspace: Optional["WorkspaceManager"] = None,
+        alliance_city_cache: Optional[AllianceCityCache] = None,
     ):
         self.account_key = account_key
         self.session = session
@@ -443,6 +471,9 @@ class AccountSession:
         self.data_dir = get_data_dir(data_dir)
         self._event_cb = event_cb
         self._workspace = workspace
+        self._alliance_city_cache = alliance_city_cache or (
+            getattr(workspace, "alliance_city_cache", None) if workspace is not None else None
+        ) or AllianceCityCache()
         self._goiman_caller_passwords: dict[str, str] = {}
         self._goiman_dest_rotator = DestTileRotator()
         self._lock = threading.RLock()
@@ -552,6 +583,24 @@ class AccountSession:
         self._battle_state: Optional[dict] = None
         self._roster_resync_lock = threading.Lock()
         self._roster_resync_inflight = False
+
+        # Thủ Quận Thành & Thủ Huyện Thành Liên Minh (ADR-0062)
+        self._shire_defense_running = False
+        self._shire_defense_stop = threading.Event()
+        self._shire_defense_thread: Optional[threading.Thread] = None
+        self._shire_defense_status = "Đã dừng"
+        self._shire_state: Optional[ShireEventState] = None
+        self._shire_enrolled: dict[int, list[ShireTroopEntry]] = {}
+        self._shire_occupied_counts: dict[str, int] = {}
+        self._shire_suspended_pve: Optional[dict[str, Any]] = None
+
+        self._county_defense_running = False
+        self._county_defense_stop = threading.Event()
+        self._county_defense_thread: Optional[threading.Thread] = None
+        self._county_defense_status = "Đã dừng"
+        self._county_cities: list[CountyCitySummary] = []
+        self._county_alarms: dict[int, CountyAlarmState] = {}
+        self._county_defends: dict[int, dict[str, Any]] = {}
 
         self._chest_running = False
         self._chest_stop = threading.Event()
@@ -987,7 +1036,13 @@ class AccountSession:
             for key, val in patch.items():
                 if key in current and isinstance(current[key], dict) and isinstance(val, dict):
                     merged = dict(current[key])
-                    merged.update(val)
+                    for sub_k, sub_v in val.items():
+                        if sub_k in merged and isinstance(merged[sub_k], dict) and isinstance(sub_v, dict):
+                            sub_merged = dict(merged[sub_k])
+                            sub_merged.update(sub_v)
+                            merged[sub_k] = sub_merged
+                        else:
+                            merged[sub_k] = sub_v
                     current[key] = merged
                 else:
                     current[key] = val
@@ -1113,6 +1168,7 @@ class AccountSession:
             "goiman_caller": self.get_goiman_caller_status(),
             "goiman_map_index": self.get_goiman_map_index_status(),
             "incoming_attacks": self._attack_monitor.serialize_snapshot(),
+            "alliance_defense": self.get_alliance_defense_snapshot(),
         }
 
     def get_task_states(self) -> dict[str, dict]:
@@ -1138,6 +1194,14 @@ class AccountSession:
                 "running": self.engine.is_running("civil_leveling"),
                 "status": self.engine.get_status("civil_leveling"),
             },
+            "shire_defense": {
+                "running": self._shire_defense_running,
+                "status": self._shire_defense_status,
+            },
+            "county_defense": {
+                "running": self._county_defense_running,
+                "status": self._county_defense_status,
+            },
         }
 
     def get_running_task_names(self) -> list[str]:
@@ -1159,6 +1223,8 @@ class AccountSession:
             "transfer_loop": "🚚 CQG",
             "army_transfer": "🐎 CQG-QĐ",
             "civil_leveling": "📜 LV",
+            "shire_defense": "🏰 TQ",
+            "county_defense": "🏯 TH",
         }
         active = [lbl for tid, lbl in label_map.items() if states.get(tid, {}).get("running")]
         eff_status = "captcha" if self.captcha_required else ("connected" if self.status != "error" else "error")
@@ -2442,17 +2508,518 @@ class AccountSession:
 
     def battle_defend_all(self, battle_id: int) -> None:
         ctrl = BattleController(self.gateway)
+        uid = self.gateway.get_user_id()
         st = ctrl.get_battle_info(battle_id)
         if not st:
             return
-        for our in st.our_troops:
+        my_troops = st.controllable_troops(uid)
+        for our in my_troops:
             dest = our.target_id if our.target_id != 0 else (st.enemy_troops[0].position if st.enemy_troops else 0)
             ctrl.change_target_attack(battle_id, our.position, dest, action=3)
-        self.append_log("battle", "🛡️ Đã chuyển toàn quân sang thế Phòng ngự (action 3)")
+        self.append_log("battle", f"🛡️ Đã chuyển {len(my_troops)} đạo quân ta sang thế Phòng ngự (action 3)")
         try:
             self.load_battle(battle_id)
         except Exception:
             pass
+
+    # -------------------------------------------------------------------------
+    # THỦ QUẬN THÀNH & THỦ HUYỆN THÀNH LIÊN MINH (ADR-0062 — Member-only)
+    # -------------------------------------------------------------------------
+    def _persist_runtime_state(self) -> None:
+        if self._workspace is not None:
+            try:
+                self._workspace._save_runtime_state()
+            except Exception:
+                pass
+
+    def _pve_tasks_overlapping_shire(self, cfg: ShireDefenseConfig) -> list[str]:
+        """Xác định các tác vụ PvE đang chạy cần tạm dừng cho Thủ Quận Thành."""
+        running = [t for t in ("binhman", "thaophat", "goiman") if self.engine.is_running(t)]
+        if not running:
+            return []
+        if cfg.pause_all_pve_on_shire_defense:
+            return running
+
+        target_gens = {int(g) for g in cfg.general_ids if int(g) > 0}
+        target_bases = {int(b) for b in cfg.selected_base_ids if int(b) != 0}
+        if not target_gens and not target_bases:
+            return running
+
+        matched: list[str] = []
+        for tname in running:
+            if tname == "thaophat":
+                tp = self.profile.thao_phat
+                tp_gens = {int(g) for g in (tp.generals or [])}
+                tp_cid = int(tp.city_id or 0)
+                if (target_gens and (target_gens & tp_gens)) or (target_bases and tp_cid in target_bases):
+                    matched.append(tname)
+            elif tname == "goiman":
+                gm = self.profile.goi_man
+                gm_gens = {int(g) for g in (gm.generals or [])}
+                gm_cid = int(gm.city_id or 0)
+                if (target_gens and (target_gens & gm_gens)) or (target_bases and gm_cid in target_bases):
+                    matched.append(tname)
+            elif tname == "binhman":
+                bm = self.profile.binh_man
+                bm_hit = False
+                for bid_str, bcfg in (bm.bases or {}).items():
+                    if not getattr(bcfg, "enabled", False):
+                        continue
+                    try:
+                        bid = int(bid_str)
+                    except (ValueError, TypeError):
+                        continue
+                    b_gens = {int(g) for g in (getattr(bcfg, "generals", None) or [])}
+                    if (target_gens and (target_gens & b_gens)) or (target_bases and bid in target_bases):
+                        bm_hit = True
+                        break
+                if bm_hit:
+                    matched.append(tname)
+        return matched
+
+    def suspend_pve_for_shire(
+        self,
+        event_key: str,
+        cfg: Optional[ShireDefenseConfig] = None,
+    ) -> list[str]:
+        """Tạm dừng Bình Man / Thảo Phạt / Gọi Man trước giờ Thủ Quận Thành (không sửa Profile)."""
+        eff_cfg = cfg or self.profile.alliance_defense.shire
+        with self._lock:
+            existing = self._shire_suspended_pve
+            if existing and existing.get("event_key") == event_key:
+                return []
+            to_stop = self._pve_tasks_overlapping_shire(eff_cfg)
+            if not to_stop:
+                return []
+            merged_tasks = list(to_stop)
+            if existing:
+                for prev in existing.get("tasks", []):
+                    if prev not in merged_tasks:
+                        merged_tasks.append(prev)
+            self._shire_suspended_pve = {
+                "tasks": merged_tasks,
+                "event_key": str(event_key),
+                "suspended_at": time.time(),
+            }
+        for tname in to_stop:
+            try:
+                self.engine.stop(tname)
+            except Exception:
+                pass
+        self._persist_runtime_state()
+        self.append_log(
+            "alliance_defense",
+            f"⏸️ Đã tạm dừng {', '.join(to_stop)} để giữ tướng Thủ Quận Thành ({event_key}). "
+            "Sẽ tự động khôi phục khi sự kiện kết thúc.",
+        )
+        self._emit("status_changed", self.get_status_snapshot())
+        return to_stop
+
+    def restore_pve_after_shire(self) -> list[str]:
+        """Khôi phục lại đúng các tác vụ PvE đã tạm dừng sau khi sự kiện Quận thành kết thúc."""
+        with self._lock:
+            snap = self._shire_suspended_pve
+            if not snap:
+                return []
+            tasks = [t for t in snap.get("tasks", []) if t in ("binhman", "thaophat", "goiman")]
+            self._shire_suspended_pve = None
+        self._persist_runtime_state()
+        if not tasks:
+            return []
+        resumed = self.resume_tasks(tasks)
+        self.append_log(
+            "alliance_defense",
+            f"▶️ Sự kiện Thủ Quận Thành đã kết thúc — đã khôi phục tác vụ PvE: {', '.join(resumed) or 'không có'}.",
+        )
+        self._emit("status_changed", self.get_status_snapshot())
+        return resumed
+
+    def _on_manual_pve_toggle(self, task_name: str) -> None:
+        """Tôn trọng thao tác bật/dừng thủ công giữa kỳ Thủ Quận Thành."""
+        changed = False
+        with self._lock:
+            snap = self._shire_suspended_pve
+            if snap and task_name in snap.get("tasks", []):
+                remaining = [t for t in snap.get("tasks", []) if t != task_name]
+                if remaining:
+                    self._shire_suspended_pve = {**snap, "tasks": remaining}
+                else:
+                    self._shire_suspended_pve = None
+                changed = True
+        if changed:
+            self._persist_runtime_state()
+
+    def _get_alliance_base_ids(self) -> list[int]:
+        return [int(b.id) for b in (self.roster.bases or []) if int(b.id) != 0]
+
+    def _get_county_coords(self, nid: int) -> tuple[int, int, int, str]:
+        for c in self._county_cities:
+            if c.nid == nid:
+                return c.mid, c.x, c.y, (c.name if c.name and c.name != "Huyện thành" else f"Huyện ({c.x},{c.y})")
+        return 0, 0, 0, f"Huyện #{nid}"
+
+    def _get_county_eligible_generals(self, base_id: int, cfg: Any) -> list[int]:
+        gens = fetch_shire_eligible_generals(self.gateway, base_id)
+        if not gens:
+            return []
+        min_req = max(10000, int(getattr(cfg, "min_troops", 10000)))
+        min_mor = int(getattr(cfg, "min_morale", 80))
+        eligible = [
+            g for g in gens if g.total_troops >= min_req and g.morale >= min_mor
+        ]
+        eligible.sort(key=lambda g: (g.total_troops, g.morale), reverse=True)
+        return [g.hero_id for g in eligible[:3]]
+
+    def _provision_for_shire_defense(self, cfg: ShireDefenseConfig) -> None:
+        """Luyện sĩ khí trước khi báo danh Thủ Quận Thành (chỉ dùng MoraleTrainer, non-destructive)."""
+        base_ids = list(cfg.selected_base_ids) if cfg.selected_base_ids else self._get_alliance_base_ids()
+        if not base_ids:
+            return
+        target_gens = {int(g) for g in (cfg.general_ids or []) if int(g) > 0}
+        trainer = MoraleTrainer(self.gateway)
+        for bid in base_ids:
+            gens = fetch_shire_eligible_generals(self.gateway, int(bid)) or []
+            low_ids = [
+                g.hero_id
+                for g in gens
+                if g.can_enroll
+                and g.total_troops >= cfg.min_troops
+                and g.morale < cfg.min_morale
+                and (not target_gens or g.hero_id in target_gens)
+            ]
+            if not low_ids:
+                continue
+            self.append_log(
+                "alliance_defense",
+                f"🔥 Tự luyện sĩ khí cho {len(low_ids)} tướng tại căn cứ #{bid} (mục tiêu ≥ {cfg.min_morale}).",
+            )
+            trainer.adjust_squad_morale(
+                base_id=int(bid),
+                general_ids=low_ids,
+                target_morale=int(cfg.min_morale),
+                on_notify=lambda m: self.append_log("alliance_defense", f"   {m}"),
+            )
+
+    def get_alliance_defense_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            shire_running = self._shire_defense_running
+            shire_status = self._shire_defense_status
+            shire_state = self._shire_state.to_dict() if self._shire_state else None
+            shire_enrolled = {
+                str(sid): [t.to_dict() for t in items] for sid, items in self._shire_enrolled.items()
+            }
+            shire_occupied_counts = dict(self._shire_occupied_counts)
+            suspended_pve = dict(self._shire_suspended_pve) if self._shire_suspended_pve else None
+            county_running = self._county_defense_running
+            county_status = self._county_defense_status
+            county_cities = [c.to_dict() for c in self._county_cities]
+            county_alarms = {str(nid): al.to_dict() for nid, al in self._county_alarms.items()}
+            county_defends = {str(nid): dict(df) for nid, df in self._county_defends.items()}
+        return {
+            "shire_running": shire_running,
+            "shire_status": shire_status,
+            "shire_state": shire_state,
+            "shire_enrolled": shire_enrolled,
+            "shire_occupied_counts": shire_occupied_counts,
+            "suspended_pve": suspended_pve,
+            "county_running": county_running,
+            "county_status": county_status,
+            "county_window": compute_county_window_status(time.time()),
+            "county_cities": county_cities,
+            "county_alarms": county_alarms,
+            "county_defends": county_defends,
+        }
+
+    def load_shire_status(self, force: bool = True) -> dict[str, Any]:
+        state = fetch_shire_event(self.gateway, cache=self._alliance_city_cache, force=force)
+        if state is None:
+            raise RuntimeError("Không đọc được trạng thái sự kiện Quận thành (Common.ashx?id=144).")
+        occ = fetch_occupied_shires(self.gateway)
+        cfg = self.profile.alliance_defense.shire
+        join_targets = state.joinable_shires(
+            include_attack=cfg.join_attack_events,
+            target_ids=cfg.target_shire_ids,
+        )
+        enrolled_map: dict[int, list[ShireTroopEntry]] = {}
+        for sh in join_targets:
+            troops = fetch_shire_enrolled_troops(self.gateway, sh.npccity_id)
+            if troops is not None:
+                enrolled_map[sh.npccity_id] = troops
+        with self._lock:
+            self._shire_state = state
+            if occ is not None:
+                self._shire_occupied_counts = occ
+            self._shire_enrolled = enrolled_map
+        snap = self.get_alliance_defense_snapshot()
+        self._emit("alliance_defense_updated", snap)
+        return snap
+
+    def enroll_shire_now(
+        self,
+        npccity_id: int,
+        hero_ids: Optional[list[int]] = None,
+    ) -> dict[str, Any]:
+        cid = int(npccity_id)
+        cfg = self.profile.alliance_defense.shire
+        ids = [int(h) for h in (hero_ids if hero_ids is not None else cfg.general_ids) if int(h) > 0]
+        if not ids:
+            raise ValueError("Vui lòng chọn ít nhất 1 võ tướng để báo danh Quận thành.")
+        results = []
+        for idx, hid in enumerate(ids[:5]):
+            if idx > 0:
+                time.sleep(0.25)
+            ok, ret, err = enroll_shire_general(self.gateway, cid, hid)
+            results.append({"hero_id": hid, "ok": ok, "ret": ret, "error": err})
+            if ok:
+                self.append_log("alliance_defense", f"✅ Đã báo danh tướng #{hid} vào Quận thành #{cid}.")
+            else:
+                self.append_log("alliance_defense", f"⚠️ Báo danh tướng #{hid} vào Quận #{cid} lỗi: {err}")
+                if ret in (218, 219, 251, 253):
+                    break
+        snap = self.load_shire_status(force=True)
+        return {"results": results, "snapshot": snap}
+
+    def start_shire_defense(self) -> None:
+        with self._lock:
+            if self._shire_defense_running:
+                return
+            stop_evt = threading.Event()
+            self._shire_defense_stop = stop_evt
+            self._shire_defense_running = True
+            self._shire_defense_status = "Đang khởi động..."
+
+        def _on_state(st: ShireEventState, enrolled: dict[int, list[ShireTroopEntry]]) -> None:
+            with self._lock:
+                self._shire_state = st
+                self._shire_enrolled = enrolled
+            self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+
+        def _on_status(txt: str) -> None:
+            with self._lock:
+                self._shire_defense_status = txt
+
+        task = ShireDefenseTask(
+            gateway=self.gateway,
+            account_key=self.account_key,
+            get_config=lambda: self.profile.alliance_defense.shire,
+            get_notification_config=self._notification_config,
+            get_combat_config=self._build_combat_config,
+            get_base_ids=self._get_alliance_base_ids,
+            suspend_pve_cb=self.suspend_pve_for_shire,
+            restore_pve_cb=self.restore_pve_after_shire,
+            provision_cb=self._provision_for_shire_defense,
+            cache=self._alliance_city_cache,
+            log_cb=lambda m: self.append_log("alliance_defense", m),
+            web_event_cb=lambda ev: self._emit("notification", ev),
+            on_state_cb=_on_state,
+            on_status_cb=_on_status,
+            on_captcha_cb=lambda msg: self._handle_captcha(f"Thủ Quận Thành tạm dừng do Captcha: {msg}"),
+        )
+
+        def _runner() -> None:
+            try:
+                task.run_loop(stop_evt)
+            finally:
+                with self._lock:
+                    if self._shire_defense_stop is stop_evt:
+                        self._shire_defense_running = False
+                self._emit("status_changed", self.get_status_snapshot())
+                self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+
+        self._shire_defense_thread = threading.Thread(target=_runner, name=f"ShireDef-{self.account_key}", daemon=True)
+        self._shire_defense_thread.start()
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_shire_defense(self) -> None:
+        with self._lock:
+            self._shire_defense_stop.set()
+            self._shire_defense_running = False
+            self._shire_defense_status = "Đã dừng"
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def load_county_cities(self, force: bool = False) -> list[dict[str, Any]]:
+        with self._lock:
+            ally_id = self._shire_state.ally_id if self._shire_state else 0
+        items = fetch_alliance_county_cities(
+            self.gateway,
+            cache=self._alliance_city_cache,
+            ally_id=ally_id,
+            force=force,
+        )
+        if items is None:
+            raise RuntimeError("Không tải được danh sách Huyện thành (/Interfaces/Alliance_npc_cities.aspx).")
+        with self._lock:
+            self._county_cities = items
+        self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+        return [c.to_dict() for c in items]
+
+    def check_county_watchlist_now(self) -> dict[str, Any]:
+        cfg = self.profile.alliance_defense.county
+        for nid in cfg.watchlist_nids:
+            alarm = fetch_county_alarm(self.gateway, nid, cache=self._alliance_city_cache, force=True)
+            df = fetch_county_defend_info(self.gateway, nid)
+            with self._lock:
+                if alarm is not None:
+                    self._county_alarms[nid] = alarm
+                if df is not None:
+                    self._county_defends[nid] = df
+        snap = self.get_alliance_defense_snapshot()
+        self._emit("alliance_defense_updated", snap)
+        return snap
+
+    def resolve_county_nid(self, mid: int) -> int:
+        nid = resolve_county_mid_to_nid(self.gateway, int(mid), cache=self._alliance_city_cache)
+        if nid > 0:
+            with self._lock:
+                for c in self._county_cities:
+                    if c.mid == int(mid):
+                        c.nid = nid
+                        break
+            self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+        return nid
+
+    def preview_county_reinforce(
+        self,
+        nid: int,
+        origin_base_id: int,
+        general_ids: list[int],
+    ) -> dict[str, Any]:
+        mid, x, y, name = self._get_county_coords(int(nid))
+        if not (x or y):
+            raise ValueError(f"Chưa có tọa độ cho Huyện thành nid={nid}. Hãy tải danh sách và giải ID trước.")
+        pv, ret, err = preview_reinforce(self.gateway, int(origin_base_id), x, y, general_ids)
+        if pv is None:
+            raise RuntimeError(err or f"Không xem trước được chi viện (ret={ret}).")
+        return {"mid": mid, "name": name, "preview": pv.to_dict()}
+
+    def reinforce_county_now(
+        self,
+        nid: int,
+        origin_base_id: int,
+        general_ids: list[int],
+    ) -> dict[str, Any]:
+        mid, x, y, name = self._get_county_coords(int(nid))
+        if mid <= 0:
+            raise ValueError(f"Chưa có tọa độ/mid cho Huyện thành nid={nid}.")
+        clean_ids = [int(g) for g in general_ids if int(g) > 0]
+        if not clean_ids:
+            raise ValueError("Chưa chọn võ tướng chi viện.")
+        cfg = self.profile.alliance_defense.county
+        min_req = max(MIN_REINFORCE_TROOPS, int(cfg.min_troops))
+        validated_ids: list[int] = []
+        last_pv = None
+        total_fee = 0
+        for i in range(0, len(clean_ids), 3):
+            batch = clean_ids[i:i + 3]
+            pv, ret, err = preview_reinforce(self.gateway, int(origin_base_id), x, y, batch)
+            if pv is None:
+                raise RuntimeError(err or f"Không xem trước được chi viện (ret={ret}).")
+            last_pv = pv
+            total_fee += int(pv.money_fee or 0)
+            if cfg.max_money_fee > 0 and total_fee > cfg.max_money_fee:
+                raise ValueError(
+                    f"Chi phí chi viện ({total_fee:,}) vượt hạn mức tối đa ({cfg.max_money_fee:,})."
+                )
+            if pv.generals:
+                batch_valid = [
+                    g["hero_id"]
+                    for g in pv.generals
+                    if (g["infantry"] + g["cavalry"] + g["bowman"] + g["mangonel"]) >= min_req
+                    and g["morale"] >= cfg.min_morale
+                ]
+                if not batch_valid:
+                    raise ValueError(
+                        f"Không có tướng đạt ngưỡng chi viện (≥ {min_req:,} binh, sĩ khí ≥ {cfg.min_morale})."
+                    )
+                validated_ids.extend(batch_valid)
+            else:
+                validated_ids.extend(batch)
+        ok, dret, derr = dispatch_reinforce(self.gateway, int(origin_base_id), mid, validated_ids)
+        if not ok:
+            raise RuntimeError(derr or f"Gửi chi viện thất bại (ret={dret}).")
+        self.append_log(
+            "alliance_defense",
+            f"🛡️ Đã gửi chi viện {len(validated_ids)} tướng tới {name} (#{nid}) "
+            f"(hành quân {last_pv.duration_seconds}s, phí {total_fee:,}).",
+        )
+        return {"ok": True, "preview": last_pv.to_dict(), "dispatched_general_ids": validated_ids}
+
+    def recall_county_generals_now(
+        self,
+        origin_base_id: int,
+        general_ids: Optional[list[int]] = None,
+    ) -> dict[str, Any]:
+        origin_id = int(origin_base_id)
+        stationed = fetch_stationed_out_troops(self.gateway, origin_id)
+        if stationed is None:
+            raise RuntimeError("Không đọc được danh sách tướng trú đóng ngoài thành (Common.ashx?id=42).")
+        allow = {int(g) for g in (general_ids or []) if int(g) > 0}
+        results = []
+        for st in stationed:
+            if allow and st.general_id not in allow:
+                continue
+            ok, ret, err = recall_general(self.gateway, st.general_id, origin_id)
+            results.append({"general_id": st.general_id, "name": st.general_name, "ok": ok, "ret": ret, "error": err})
+            if ok:
+                self.append_log("alliance_defense", f"↩️ Đã triệu hồi [{st.general_name}] về căn cứ #{origin_id}.")
+            else:
+                self.append_log("alliance_defense", f"⚠️ Triệu hồi [{st.general_name}] lỗi: {err}")
+        return {"results": results}
+
+    def start_county_defense(self) -> None:
+        with self._lock:
+            if self._county_defense_running:
+                return
+            stop_evt = threading.Event()
+            self._county_defense_stop = stop_evt
+            self._county_defense_running = True
+            self._county_defense_status = "Đang khởi động..."
+
+        def _on_alarms(alarms: dict[int, CountyAlarmState]) -> None:
+            with self._lock:
+                self._county_alarms.update(alarms)
+            self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+
+        def _on_status(txt: str) -> None:
+            with self._lock:
+                self._county_defense_status = txt
+
+        task = CountyDefenseTask(
+            gateway=self.gateway,
+            account_key=self.account_key,
+            get_config=lambda: self.profile.alliance_defense.county,
+            get_notification_config=self._notification_config,
+            get_combat_config=self._build_combat_config,
+            get_county_coords=self._get_county_coords,
+            get_eligible_generals=self._get_county_eligible_generals,
+            cache=self._alliance_city_cache,
+            log_cb=lambda m: self.append_log("alliance_defense", m),
+            web_event_cb=lambda ev: self._emit("notification", ev),
+            on_alarms_cb=_on_alarms,
+            on_status_cb=_on_status,
+            on_captcha_cb=lambda msg: self._handle_captcha(f"Thủ Huyện Thành tạm dừng do Captcha: {msg}"),
+        )
+
+        def _runner() -> None:
+            try:
+                task.run_loop(stop_evt)
+            finally:
+                with self._lock:
+                    if self._county_defense_stop is stop_evt:
+                        self._county_defense_running = False
+                self._emit("status_changed", self.get_status_snapshot())
+                self._emit("alliance_defense_updated", self.get_alliance_defense_snapshot())
+
+        self._county_defense_thread = threading.Thread(target=_runner, name=f"CountyDef-{self.account_key}", daemon=True)
+        self._county_defense_thread.start()
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_county_defense(self) -> None:
+        with self._lock:
+            self._county_defense_stop.set()
+            self._county_defense_running = False
+            self._county_defense_status = "Đã dừng"
+        self._emit("status_changed", self.get_status_snapshot())
 
     # -------------------------------------------------------------------------
     # THẢO PHẠT / BÌNH MAN / GỌI DÂN / NIÊN THÚ
@@ -2485,6 +3052,7 @@ class AccountSession:
             log_callback=lambda m: self.append_log("thaophat", m),
             status_callback=lambda st: self._on_tp_runner_status(st),
         )
+        self._on_manual_pve_toggle("thaophat")
         self.engine.start("thaophat", runner, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
 
@@ -2493,6 +3061,7 @@ class AccountSession:
             self._handle_captcha(str(st))
 
     def stop_thaophat(self) -> None:
+        self._on_manual_pve_toggle("thaophat")
         self.engine.stop("thaophat")
         self._emit("status_changed", self.get_status_snapshot())
 
@@ -2841,12 +3410,14 @@ class AccountSession:
         )
 
     def start_goiman(self) -> None:
+        self._on_manual_pve_toggle("goiman")
         task = self._create_goiman_task()
         interval = max(3.0, _safe_float(self.profile.goi_man.interval, 10.0))
         self.engine.start("goiman", task, interval=interval, jitter=2.0)
         self._emit("status_changed", self.get_status_snapshot())
 
     def stop_goiman(self) -> None:
+        self._on_manual_pve_toggle("goiman")
         self.engine.stop("goiman")
         self._emit("status_changed", self.get_status_snapshot())
 
@@ -3072,6 +3643,7 @@ class AccountSession:
         return tasks
 
     def start_binhman(self) -> None:
+        self._on_manual_pve_toggle("binhman")
         tasks = self._create_binhman_tasks()
         interval = max(3.0, _safe_float(self.profile.binh_man.interval, 15.0))
         runnable = _BinhManRunnable(tasks, interval=interval, log_cb=lambda m: self.append_log("binhman", m))
@@ -3079,6 +3651,7 @@ class AccountSession:
         self._emit("status_changed", self.get_status_snapshot())
 
     def stop_binhman(self) -> None:
+        self._on_manual_pve_toggle("binhman")
         self.engine.stop("binhman")
         self._emit("status_changed", self.get_status_snapshot())
 
@@ -4490,6 +5063,8 @@ class AccountSession:
             "transfer_loop": self.start_transfer_loop,
             "army_transfer": self.start_army_transfer,
             "civil_leveling": self.start_civil_leveling,
+            "shire_defense": self.start_shire_defense,
+            "county_defense": self.start_county_defense,
         }
         for name in task_names:
             norm_name = str(name or "").strip()
@@ -4525,6 +5100,10 @@ class AccountSession:
         self._ditrai_stop.set()
         self._battle_stop.set()
         self._battle_running = False
+        self._shire_defense_stop.set()
+        self._shire_defense_running = False
+        self._county_defense_stop.set()
+        self._county_defense_running = False
         self._chest_stop.set()
         self._tac_stop.set()
         self._equip_stop.set()
@@ -4536,6 +5115,7 @@ class AccountSession:
         self._aux_stop.set()
         self._aux_wakeup.set()
         clear_general_visit_alerts(self.account_key)
+        clear_alliance_defense_alerts(self.account_key)
         try:
             self.save_profile()
         except Exception:
@@ -4561,6 +5141,7 @@ class WorkspaceManager:
             resolve_or_create_vault_key(self.data_dir) if vault_key is None else vault_key
         )
         self.vault = CredentialVault(data_dir=self.data_dir, master_key=effective_vault_key)
+        self.alliance_city_cache = AllianceCityCache()
         self._lock = threading.RLock()
         self.accounts: dict[str, dict] = {}
         self.sessions: dict[str, AccountSession] = {}
@@ -4855,6 +5436,7 @@ class WorkspaceManager:
             data_dir=self.data_dir,
             event_cb=self._broadcast,
             workspace=self,
+            alliance_city_cache=self.alliance_city_cache,
         )
         with self._lock:
             self.sessions[canonical] = acc_sess
@@ -4908,9 +5490,14 @@ class WorkspaceManager:
         state: dict[str, dict] = {"version": 1, "accounts": {}}
         with self._lock:
             for key, sess in self.sessions.items():
+                entry: dict[str, Any] = {}
                 running = sess.get_running_task_names()
                 if running:
-                    state["accounts"][key] = {"running_tasks": running}
+                    entry["running_tasks"] = running
+                if getattr(sess, "_shire_suspended_pve", None):
+                    entry["shire_suspended_pve"] = dict(sess._shire_suspended_pve)
+                if entry:
+                    state["accounts"][key] = entry
         atomic_write_text(runtime_state_path(self.data_dir), json.dumps(state, ensure_ascii=False, indent=2))
 
     def auto_restore_on_startup(self) -> dict:
@@ -4949,11 +5536,19 @@ class WorkspaceManager:
                     auto_resume=bool(acc.get("auto_resume", True)),
                 )
                 restored.append(key)
+                saved_acc = saved_state.get(key, {})
+                saved_suspended = saved_acc.get("shire_suspended_pve")
+                suspended_set: set[str] = set()
+                if isinstance(saved_suspended, dict) and saved_suspended.get("tasks"):
+                    sess._shire_suspended_pve = dict(saved_suspended)
+                    suspended_set = {str(t) for t in saved_suspended.get("tasks", [])}
                 tasks_to_start = list(_normalize_auto_start_tasks(acc.get("auto_start_tasks")))
                 if acc.get("auto_resume", True) and entry.get("auto_resume", True):
-                    for tname in _normalize_auto_start_tasks(saved_state.get(key, {}).get("running_tasks", [])):
+                    for tname in _normalize_auto_start_tasks(saved_acc.get("running_tasks", [])):
                         if tname not in tasks_to_start:
                             tasks_to_start.append(tname)
+                if suspended_set:
+                    tasks_to_start = [t for t in tasks_to_start if t not in suspended_set]
                 if tasks_to_start:
                     resumed = sess.resume_tasks(tasks_to_start)
                     if resumed:

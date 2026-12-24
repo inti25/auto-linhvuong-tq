@@ -92,6 +92,7 @@ from .shared import (
     MultiSelectDropdown,
 )
 from .add_points_dialog import AddPointsDialogMixin
+from .alliance_defense import AllianceDefenseMixin
 from .armament_dialog import ArmamentDialogMixin
 from .army_upgrade import ArmyUpgradeMixin
 from .civil_leveling_dialog import CivilLevelingDialogMixin
@@ -123,6 +124,7 @@ class Dashboard(
     BinhManMixin,
     DiTraiMixin,
     BattleMixin,
+    AllianceDefenseMixin,
     NienThuMixin,
     EnhanceMixin,
     tk.Frame,
@@ -1277,6 +1279,15 @@ class Dashboard(
                 from ..notifications import clear_general_visit_alerts
 
                 clear_general_visit_alerts(self._general_visit_account_key())
+            if getattr(self, "_shire_stop_event", None):
+                self._shire_stop_event.set()
+                self._shire_running = False
+            if getattr(self, "_county_stop_event", None):
+                self._county_stop_event.set()
+                self._county_running = False
+            from ..notifications import clear_alliance_defense_alerts
+
+            clear_alliance_defense_alerts(f"{getattr(self, 'username', '')} @ S{getattr(self, 'server_id', 0)}")
         except Exception:
             pass
         try:

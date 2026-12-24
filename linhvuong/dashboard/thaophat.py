@@ -350,6 +350,8 @@ class ThaoPhatMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_tp(self):
+        if not getattr(self, "_ad_internal_toggle", False) and hasattr(self, "_on_desktop_manual_pve_toggle"):
+            self._on_desktop_manual_pve_toggle("thaophat")
         mb = resolve_dashboard_symbol("messagebox", messagebox)
         if not self._tp_running:
             sel_idx = self.tp_city_combo.current()

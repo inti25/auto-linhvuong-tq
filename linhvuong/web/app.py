@@ -1056,6 +1056,128 @@ def create_app(
         _get_session(account_key).battle_defend_all(int(body["battle_id"]))
         return {"ok": True}
 
+    # -------------------------------------------------------------------------
+    # THỦ QUẬN THÀNH & THỦ HUYỆN THÀNH LIÊN MINH (ADR-0062 — Member-only)
+    # -------------------------------------------------------------------------
+    @app.get("/api/accounts/{account_key}/alliance-defense/status", dependencies=[Depends(require_admin)])
+    def alliance_defense_status(account_key: str) -> dict:
+        return _get_session(account_key).get_alliance_defense_snapshot()
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/shire/refresh", dependencies=[Depends(require_admin)])
+    def alliance_defense_shire_refresh(account_key: str) -> dict:
+        try:
+            return {"ok": True, "snapshot": _get_session(account_key).load_shire_status(force=True)}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/shire/enroll", dependencies=[Depends(require_admin)])
+    def alliance_defense_shire_enroll(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            res = _get_session(account_key).enroll_shire_now(
+                int(body.get("npccity_id", 0)),
+                hero_ids=body.get("hero_ids"),
+            )
+            return {"ok": True, **res}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/shire/start", dependencies=[Depends(require_admin)])
+    def alliance_defense_shire_start(account_key: str) -> dict:
+        _get_session(account_key).start_shire_defense()
+        return {"ok": True}
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/shire/stop", dependencies=[Depends(require_admin)])
+    def alliance_defense_shire_stop(account_key: str) -> dict:
+        _get_session(account_key).stop_shire_defense()
+        return {"ok": True}
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/list", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_list(account_key: str, body: dict = Body(default={})) -> dict:
+        try:
+            items = _get_session(account_key).load_county_cities(force=bool(body.get("force", False)))
+            return {"ok": True, "county_cities": items}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/resolve", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_resolve(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            nid = _get_session(account_key).resolve_county_nid(int(body.get("mid", 0)))
+            return {"ok": nid > 0, "nid": nid}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/check", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_check(account_key: str) -> dict:
+        try:
+            return {"ok": True, "snapshot": _get_session(account_key).check_county_watchlist_now()}
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/preview", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_preview(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            return {
+                "ok": True,
+                **_get_session(account_key).preview_county_reinforce(
+                    int(body.get("nid", 0)),
+                    int(body.get("origin_base_id", 0)),
+                    [int(x) for x in (body.get("general_ids") or [])],
+                ),
+            }
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/reinforce", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_reinforce(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            return _get_session(account_key).reinforce_county_now(
+                int(body.get("nid", 0)),
+                int(body.get("origin_base_id", 0)),
+                [int(x) for x in (body.get("general_ids") or [])],
+            )
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/recall", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_recall(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            return {
+                "ok": True,
+                **_get_session(account_key).recall_county_generals_now(
+                    int(body.get("origin_base_id", 0)),
+                    general_ids=body.get("general_ids"),
+                ),
+            }
+        except CaptchaRequired as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/start", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_start(account_key: str) -> dict:
+        _get_session(account_key).start_county_defense()
+        return {"ok": True}
+
+    @app.post("/api/accounts/{account_key}/alliance-defense/county/stop", dependencies=[Depends(require_admin)])
+    def alliance_defense_county_stop(account_key: str) -> dict:
+        _get_session(account_key).stop_county_defense()
+        return {"ok": True}
+
     @app.post("/api/accounts/{account_key}/captcha/resume", dependencies=[Depends(require_admin)])
     def captcha_resume(account_key: str) -> dict:
         sess = _get_session(account_key)

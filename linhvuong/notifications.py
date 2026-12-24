@@ -33,7 +33,41 @@ EQUIPMENT_SHORTAGE_ALERT_COOLDOWN_SECONDS = 1800.0
 _notified_equipment_keys: dict[Tuple[str, int, int, Tuple[int, ...]], float] = {}
 # Bộ nhớ chống lặp viếng thăm: (account_key, gid) -> general_name đang hiện diện
 _active_general_visits: dict[Tuple[str, int], str] = {}
+ALLIANCE_DEFENSE_ALERT_TTL_SECONDS = 86400.0 * 7
+_notified_alliance_defense_keys: dict[Tuple[str, str, str, str], float] = {}
 _lock = threading.Lock()
+
+
+def clear_alliance_defense_alerts(account_key: Optional[str] = None) -> None:
+    """Xóa bộ nhớ chống lặp cảnh báo Thủ Quận / Thủ Huyện Liên Minh."""
+    with _lock:
+        if account_key is None:
+            _notified_alliance_defense_keys.clear()
+            return
+        for k in list(_notified_alliance_defense_keys):
+            if k[0] == account_key:
+                _notified_alliance_defense_keys.pop(k, None)
+
+
+def should_emit_alliance_defense_alert(
+    account_key: str,
+    event_key: str,
+    stage_or_kind: str,
+    milestone: str,
+) -> bool:
+    """Đánh dấu cảnh báo theo khóa chống lặp; trả True nếu chưa từng phát."""
+    key = (str(account_key or ""), str(event_key or ""), str(stage_or_kind or ""), str(milestone or ""))
+    now = time.time()
+    with _lock:
+        if len(_notified_alliance_defense_keys) > 500:
+            cutoff = now - ALLIANCE_DEFENSE_ALERT_TTL_SECONDS
+            for old_k, ts in list(_notified_alliance_defense_keys.items()):
+                if ts < cutoff:
+                    _notified_alliance_defense_keys.pop(old_k, None)
+        if key in _notified_alliance_defense_keys:
+            return False
+        _notified_alliance_defense_keys[key] = now
+        return True
 
 
 def reset_notified_bosses() -> None:
@@ -43,6 +77,7 @@ def reset_notified_bosses() -> None:
         _notified_system_keys.clear()
         _notified_equipment_keys.clear()
         _active_general_visits.clear()
+        _notified_alliance_defense_keys.clear()
 
 
 def reset_system_alert(account_key: str, event_type: Optional[str] = None) -> None:
@@ -96,6 +131,8 @@ class NotificationConfig:
     telegram_alert_captcha: bool = True
     telegram_alert_disconnect: bool = True
     telegram_alert_general_visit: bool = True
+    alliance_defense_alert_enabled: bool = True
+    telegram_alert_alliance_defense: bool = True
     attack_alert_enabled: bool = True
     attack_alert_pvp_only: bool = False
     attack_check_interval_minutes: int = 5
@@ -120,6 +157,8 @@ class NotificationConfig:
         self.telegram_alert_captcha = bool(self.telegram_alert_captcha)
         self.telegram_alert_disconnect = bool(self.telegram_alert_disconnect)
         self.telegram_alert_general_visit = bool(self.telegram_alert_general_visit)
+        self.alliance_defense_alert_enabled = bool(self.alliance_defense_alert_enabled)
+        self.telegram_alert_alliance_defense = bool(self.telegram_alert_alliance_defense)
         self.attack_alert_enabled = bool(self.attack_alert_enabled)
         self.attack_alert_pvp_only = bool(self.attack_alert_pvp_only)
         self.attack_check_interval_minutes = self._parse_attack_interval(self.attack_check_interval_minutes)
@@ -140,6 +179,8 @@ class NotificationConfig:
             telegram_alert_captcha=bool(data.get("telegram_alert_captcha", True)),
             telegram_alert_disconnect=bool(data.get("telegram_alert_disconnect", True)),
             telegram_alert_general_visit=bool(data.get("telegram_alert_general_visit", True)),
+            alliance_defense_alert_enabled=bool(data.get("alliance_defense_alert_enabled", True)),
+            telegram_alert_alliance_defense=bool(data.get("telegram_alert_alliance_defense", True)),
             attack_alert_enabled=bool(data.get("attack_alert_enabled", True)),
             attack_alert_pvp_only=bool(data.get("attack_alert_pvp_only", False)),
             attack_check_interval_minutes=cls._parse_attack_interval(
@@ -160,6 +201,8 @@ class NotificationConfig:
             "telegram_alert_captcha": self.telegram_alert_captcha,
             "telegram_alert_disconnect": self.telegram_alert_disconnect,
             "telegram_alert_general_visit": self.telegram_alert_general_visit,
+            "alliance_defense_alert_enabled": self.alliance_defense_alert_enabled,
+            "telegram_alert_alliance_defense": self.telegram_alert_alliance_defense,
             "attack_alert_enabled": self.attack_alert_enabled,
             "attack_alert_pvp_only": self.attack_alert_pvp_only,
             "attack_check_interval_minutes": self.attack_check_interval_minutes,
@@ -825,3 +868,89 @@ def sync_general_visit_alerts(
             on_web_event=on_web_event,
         )
     return newly_arrived
+
+
+def dispatch_alliance_defense_alert(
+    account_key: str,
+    title: str,
+    message: str,
+    *,
+    kind: str = "alliance_defense",
+    event_key: str = "",
+    stage_or_kind: str = "",
+    milestone: str = "",
+    battle_url: str = "",
+    config: Optional[NotificationConfig] = None,
+    on_log: Optional[Callable[[str], None]] = None,
+    on_web_event: Optional[Callable[[dict], None]] = None,
+    force: bool = False,
+) -> bool:
+    """Phát thông báo đa kênh cảnh báo sớm Thủ Quận / Thủ Huyện Liên Minh (ADR-0062)."""
+    cfg = config or NotificationConfig()
+    if not force and not cfg.alliance_defense_alert_enabled:
+        return False
+    if event_key and not force:
+        if not should_emit_alliance_defense_alert(account_key, event_key, stage_or_kind, milestone):
+            return False
+
+    plain_title = str(title or "Cảnh báo Thủ Thành Liên Minh").strip()
+    plain_body = str(message or "").strip()
+    tg_lines = [
+        f"🛡️ <b>[Linh Vương] {html.escape(plain_title)}</b>",
+        f"👤 <b>Tài khoản:</b> {html.escape(str(account_key or ''))}",
+    ]
+    if plain_body:
+        tg_lines.append(html.escape(plain_body))
+    if battle_url:
+        tg_lines.append(f'🔗 <a href="{html.escape(battle_url, quote=True)}">Vào chiến trường</a>')
+    telegram_msg = "\n".join(tg_lines)
+
+    if on_log:
+        try:
+            on_log(f"🔔 {plain_title} | {plain_body}" if plain_body else f"🔔 {plain_title}")
+        except Exception:
+            pass
+
+    if on_web_event and cfg.web_enabled:
+        try:
+            on_web_event({
+                "kind": kind,
+                "account_key": account_key,
+                "title": plain_title,
+                "body": plain_body,
+                "sound": cfg.sound_enabled,
+                "event_key": event_key,
+                "stage_or_kind": stage_or_kind,
+                "milestone": milestone,
+                "battle_url": battle_url,
+            })
+        except Exception:
+            pass
+
+    def _worker():
+        if cfg.desktop_enabled:
+            send_desktop_toast(plain_title, plain_body, sound=cfg.sound_enabled)
+        elif cfg.sound_enabled:
+            play_alert_sound()
+
+        if (
+            cfg.telegram_enabled
+            and cfg.telegram_alert_alliance_defense
+            and cfg.telegram_bot_token
+            and cfg.telegram_chat_id
+        ):
+            ok, res_msg = send_telegram_message(
+                bot_token=cfg.telegram_bot_token,
+                chat_id=cfg.telegram_chat_id,
+                message=telegram_msg,
+            )
+            if not ok and on_log:
+                try:
+                    on_log(f"⚠️ [Telegram] {res_msg}")
+                except Exception:
+                    pass
+
+    threading.Thread(
+        target=_worker, name="AllianceDefenseNotificationWorker", daemon=True
+    ).start()
+    return True

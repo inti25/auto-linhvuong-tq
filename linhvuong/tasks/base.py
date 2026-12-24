@@ -17,7 +17,7 @@ RET_CAPTCHA_REQUIRED = 73
 RET_SESSION_EXPIRED = 198599
 
 # Trạng thái võ tướng có thể đang ở chiến trường hoặc hành quân thế giới (/api/city/pageofficial, g[5])
-WORLD_ACTIVE_STATUSES = {16, 26}
+WORLD_ACTIVE_STATUSES = {16, 17, 26, 29}
 
 
 class CaptchaRequired(Exception):

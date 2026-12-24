@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "linhvuong/battle.py": {
-    "mtime": 1797862223.9046812,
-    "seen": 1797863327.0554502,
-    "ast_hash": "4741e7d3ddd53d67ecc21227b2540d98",
+    "mtime": 1798069356.56352,
+    "seen": 1798069374.8930643,
+    "ast_hash": "68f4ca9514bea71d0fd0ee6104370658",
     "semantic_hash": ""
   },
   "linhvuong/cli.py": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/__init__.py": {
-    "mtime": 1797863011.0568771,
-    "seen": 1797863327.055455,
-    "ast_hash": "9521def3bb1a21642f2732b878d3c50b",
+    "mtime": 1798069499.3365183,
+    "seen": 1798069597.9457815,
+    "ast_hash": "cbae85da0c39bab683c3e15fc0e48481",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/add_points_dialog.py": {
@@ -354,15 +354,15 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/battle.py": {
-    "mtime": 1797863477.896552,
-    "seen": 1797863525.3050342,
-    "ast_hash": "9223c940f2062074783c81bbc18ae970",
+    "mtime": 1798069214.1960196,
+    "seen": 1798069374.8930755,
+    "ast_hash": "3f95cfb007ae4a9f8f67f90bb6f2a09b",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/binhman.py": {
-    "mtime": 1797863626.616648,
-    "seen": 1797863668.1989515,
-    "ast_hash": "b3a8a2fac4ba7bce075fe417a2a6186a",
+    "mtime": 1798070488.15988,
+    "seen": 1798070661.5482557,
+    "ast_hash": "fbf241e1ea38957db066bf123ad65533",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/building.py": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/profile_sync.py": {
-    "mtime": 1797863495.0313373,
-    "seen": 1797863525.305127,
-    "ast_hash": "a2618d6adcf06331743729f916586e6f",
+    "mtime": 1798070487.6556432,
+    "seen": 1798070661.5482697,
+    "ast_hash": "a5f65a2174fc600f5c744196c5e13142",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/research.py": {
@@ -450,9 +450,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/thaophat.py": {
-    "mtime": 1797863477.8696206,
-    "seen": 1797863525.3051422,
-    "ast_hash": "d52362c7f8d2e588c5f9c556882cc4aa",
+    "mtime": 1798070489.082184,
+    "seen": 1798070661.5482779,
+    "ast_hash": "feea6f9c5e6adf266d6c4024ea73252e",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/training_dialog.py": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "linhvuong/gateway.py": {
-    "mtime": 1797850143.0737784,
-    "seen": 1797863327.055502,
-    "ast_hash": "1c3b0b66c759f6934d3a5bbe1d4c15f9",
+    "mtime": 1798068921.144131,
+    "seen": 1798069374.8931048,
+    "ast_hash": "683559765490c2ff054b16c23278dcb3",
     "semantic_hash": ""
   },
   "linhvuong/generals.py": {
@@ -516,9 +516,9 @@
     "semantic_hash": ""
   },
   "linhvuong/notifications.py": {
-    "mtime": 1797862224.0204215,
-    "seen": 1797863327.055517,
-    "ast_hash": "831550ba76e3d5761a5bebc09f3bb687",
+    "mtime": 1798070412.5905843,
+    "seen": 1798070661.5482934,
+    "ast_hash": "a80f02dc3667336131543c41622a2eb8",
     "semantic_hash": ""
   },
   "linhvuong/paths.py": {
@@ -528,9 +528,9 @@
     "semantic_hash": ""
   },
   "linhvuong/profile.py": {
-    "mtime": 1797862285.0484338,
-    "seen": 1797863327.0555203,
-    "ast_hash": "31c7b97db93d794f6b9f7d68619e90e3",
+    "mtime": 1798068947.8582325,
+    "seen": 1798069374.8931177,
+    "ast_hash": "2ff6975a640eaf3277b23962cb208594",
     "semantic_hash": ""
   },
   "linhvuong/proxy.py": {
@@ -546,9 +546,9 @@
     "semantic_hash": ""
   },
   "linhvuong/runtime.py": {
-    "mtime": 1797862349.7245786,
-    "seen": 1797863327.055525,
-    "ast_hash": "2548c8b374d246fe900877db8ace7a0f",
+    "mtime": 1798070441.0634305,
+    "seen": 1798070661.5482998,
+    "ast_hash": "c02f94283a9d20c3c5feddbb1bcbea18",
     "semantic_hash": ""
   },
   "linhvuong/scan.py": {
@@ -576,9 +576,9 @@
     "semantic_hash": ""
   },
   "linhvuong/tasks/base.py": {
-    "mtime": 1797850143.0811696,
-    "seen": 1797863327.0555334,
-    "ast_hash": "448530dd29aa45064169d8a991f142f4",
+    "mtime": 1798068921.3753357,
+    "seen": 1798069374.8931274,
+    "ast_hash": "5a1ee053b3b29b57a6918492206cb5fb",
     "semantic_hash": ""
   },
   "linhvuong/tasks/binh_man.py": {
@@ -660,9 +660,9 @@
     "semantic_hash": ""
   },
   "linhvuong/web/app.py": {
-    "mtime": 1797866466.59789,
-    "seen": 1797866513.3090365,
-    "ast_hash": "20087e472e2aa728ca3be23fbef59438",
+    "mtime": 1798070412.8513927,
+    "seen": 1798070661.5483265,
+    "ast_hash": "913d3da4502ab884298de06736532336",
     "semantic_hash": ""
   },
   "linhvuong/web/server.py": {
@@ -672,9 +672,9 @@
     "semantic_hash": ""
   },
   "linhvuong/web/static/app.js": {
-    "mtime": 1797866466.8353927,
-    "seen": 1797866513.3090408,
-    "ast_hash": "9a917c560a7a41d67221d37349ae96ea",
+    "mtime": 1798070456.696598,
+    "seen": 1798070661.5483286,
+    "ast_hash": "1be3b133ae008b7dcebf0d2db05f5439",
     "semantic_hash": ""
   },
   "linhvuong/world_chat.py": {
@@ -918,8 +918,8 @@
     "semantic_hash": ""
   },
   "tests/test_runtime_and_web.py": {
-    "mtime": 1797866452.0577214,
-    "seen": 1797866513.3091145,
+    "mtime": 1797866523.9263992,
+    "seen": 1798069374.8932085,
     "ast_hash": "68ef3ca6ef68fc4e894943d4c70d207c",
     "semantic_hash": ""
   },
@@ -1326,9 +1326,9 @@
     "semantic_hash": ""
   },
   "GLOSSARY.md": {
-    "mtime": 1797862638.018672,
-    "seen": 1797863327.0557861,
-    "ast_hash": "f9198a73a23cdb55101ce4d2d9c78bd6",
+    "mtime": 1798068684.4398067,
+    "seen": 1798069374.8932943,
+    "ast_hash": "9e2a1f3e0a49b95674bc6da28f6214d0",
     "semantic_hash": ""
   },
   "README.md": {
@@ -1338,10 +1338,10 @@
     "semantic_hash": ""
   },
   "command.md": {
-    "mtime": 1793284239.0350835,
-    "seen": 1797863327.0557902,
-    "ast_hash": "bc95832e921a4a0de55dda92e6299543",
-    "semantic_hash": "bc95832e921a4a0de55dda92e6299543"
+    "mtime": 1798066720.608168,
+    "seen": 1798069374.893297,
+    "ast_hash": "ed59fcef873f4950579f0c06e71426ff",
+    "semantic_hash": ""
   },
   "docs/adr/0001-no-license-gate-and-manual-captcha.md": {
     "mtime": 1792582775.8039453,
@@ -1740,9 +1740,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/goiman.py": {
-    "mtime": 1797863626.5838969,
-    "seen": 1797863668.198969,
-    "ast_hash": "cfa2874c7d29e78727a6fe3402008849",
+    "mtime": 1798070488.6028595,
+    "seen": 1798070661.5482647,
+    "ast_hash": "4cd06d110b106a5c61228a69d769501b",
     "semantic_hash": ""
   },
   "linhvuong/tasks/goi_man.py": {
@@ -1800,15 +1800,57 @@
     "semantic_hash": ""
   },
   "linhvuong/accounts.py": {
-    "mtime": 1797863489.6660304,
-    "seen": 1797863525.3050046,
-    "ast_hash": "5d960aea3d8990b207ac910f7d1c31e7",
+    "mtime": 1798068921.5741012,
+    "seen": 1798069374.893056,
+    "ast_hash": "7fd70c325df6d01f00ad42860397193c",
     "semantic_hash": ""
   },
   "docs/adr/0061-canonical-save-profile-v2-no-legacy-fallbacks.md": {
     "mtime": 1797862638.3170326,
     "seen": 1797863327.0559118,
     "ast_hash": "e4cbb48dc98c652e051ee85f01e9a3c4",
+    "semantic_hash": ""
+  },
+  "linhvuong/alliance_cities.py": {
+    "mtime": 1798070411.8223295,
+    "seen": 1798070661.5482383,
+    "ast_hash": "c31000dfc7f92f0a462d180624aa2d68",
+    "semantic_hash": ""
+  },
+  "linhvuong/dashboard/alliance_defense.py": {
+    "mtime": 1798070487.087845,
+    "seen": 1798070661.5482502,
+    "ast_hash": "8a3fe658d85f35715bce34b30274c723",
+    "semantic_hash": ""
+  },
+  "linhvuong/tasks/county_defense.py": {
+    "mtime": 1798070412.3473878,
+    "seen": 1798070661.5483105,
+    "ast_hash": "3d329660f45af3f898e7e5ea465c6331",
+    "semantic_hash": ""
+  },
+  "linhvuong/tasks/shire_defense.py": {
+    "mtime": 1798070412.0496984,
+    "seen": 1798070661.5483203,
+    "ast_hash": "cd2631052b784804877ba9f674960da2",
+    "semantic_hash": ""
+  },
+  "tests/test_alliance_defense.py": {
+    "mtime": 1798070630.8798947,
+    "seen": 1798070661.5483348,
+    "ast_hash": "4b1fa777b590327a35183a1c04c977e0",
+    "semantic_hash": ""
+  },
+  "docs/adr/0062-alliance-shire-and-county-city-defense.md": {
+    "mtime": 1798069241.4322348,
+    "seen": 1798069374.893377,
+    "ast_hash": "87196ba111267c215211b7953573650e",
+    "semantic_hash": ""
+  },
+  "docs/research/alliance-city-defense.md": {
+    "mtime": 1798068684.1251895,
+    "seen": 1798069374.8933806,
+    "ast_hash": "b308950df292fb85faf8a3c770eda7c1",
     "semantic_hash": ""
   }
 }

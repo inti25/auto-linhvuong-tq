@@ -579,6 +579,30 @@ _Avoid_: Kéo 1 ô cố định, random mù, xoay vòng cố định
 Vật phẩm phần thưởng sự kiện thu thập từ hoạt động săn Niên Thú, làm mốc điều kiện tùy chọn để tự động dừng chiến dịch Niên Thú ngay khi sở hữu.
 _Avoid_: 玉兔呈祥, thỏ ngọc, vật phẩm Niên Thú
 
+**Quận thành** (`郡城`):
+Thành cấp 3 trên bản đồ thế giới thuộc quyền kiểm soát liên minh, mở khóa **Quân Giới Khố** và tham gia sự kiện công thủ chiến theo 5 giai đoạn (`EventShire` qua `Common.ashx?id=144`).
+_Avoid_: thành quận, shire city, thành cấp 3 (khi nói đến cơ chế liên minh)
+
+**Huyện thành** (`县城`):
+Thành cấp 2 trên bản đồ thế giới thuộc quyền kiểm soát liên minh (liệt kê tại `/Interfaces/Alliance_npc_cities.aspx`), diễn ra chiến tranh thời gian thực và khung giờ công chiếm `20:00–22:00` UTC+8 (`19:00–21:00` giờ VN).
+_Avoid_: thành huyện, county city, npc city (khi chỉ riêng huyện thành)
+
+**Thủ Quận Thành**:
+Cơ chế phòng thủ **Quận thành** ở cấp thành viên trong sự kiện `EventShire`: nhận cảnh báo sớm theo từng pha, báo danh Võ tướng tại chỗ (`OPT.ashx?id=182`) ở `stage=2` (không hành quân, không tốn phí) và tự động điều khiển trận thủ qua `BattleEngine` ở `stage=3` (hiệp 90 giây).
+_Avoid_: đánh quận (khi nói về phòng thủ), auto quan chức quận
+
+**Thủ Huyện Thành**:
+Cơ chế giám sát **Watchlist Huyện thành** qua Phong Hỏa Đài (`Common.ashx?id=18`), cảnh báo sớm trước khung giờ công chiếm và khi có quân tấn công, hỗ trợ **Chi viện** (`OPT.ashx?id=53, lType=2`), điều khiển chiến trường phòng thủ và tự triệu hồi (`OPT.ashx?id=40`) sau khi yên trận.
+_Avoid_: quét toàn bộ 164 huyện, thủ thành cá nhân
+
+**Chi viện** (`增援`):
+Lệnh hành quân hỗ trợ phòng thủ tới thành đồng minh hoặc **Huyện thành** liên minh (`OPT.ashx?id=53`, `lType=2`, xem trước qua `Common.ashx?id=49`), yêu cầu mỗi đạo quân mang tối thiểu **10.000 binh** (`ret=331`) và tiêu tốn đồng tiền cùng thời gian hành quân thực tế.
+_Avoid_: tiếp viện mù, dispatch (khi nói về `OPT.ashx?id=50` nội bộ)
+
+**Tạm Dừng PvE Thủ Quận**:
+Cơ chế tự động tạm dừng các tác vụ **Bình Man / Thảo Phạt / Gọi Man** đang giao tướng hoặc căn cứ với đội hình **Thủ Quận Thành** trước khi mở báo danh, lưu bản chụp vào `runtime_state.json` (`shire_suspended_pve`) và tự động khôi phục nguyên trạng khi sự kiện kết thúc mà không chỉnh sửa **Hồ Sơ Cấu Hình**.
+_Avoid_: tắt hẳn tác vụ PvE, sửa file profile tạm thời
+
 
 ## Danh Mục Công Trình (Nhà)
 
@@ -607,6 +631,11 @@ Hệ thống tên kiến trúc song ngữ Trung - Việt chuẩn hóa theo ZBuil
 | 19 | `营寨校场 - Binh Trường` | Doanh trại dã ngoại |
 | 20 | `营寨驿站 - Dịch Trạm` | Trạm liên lạc của Doanh trại |
 | 21 | `营寨仓库 - Kho` | Kho dã ngoại của Doanh trại |
+| 22 | `县衙 - Huyện Nha` | Trung tâm hành chính của Huyện thành (cấp độ giới hạn các công trình huyện) |
+| 23 | `县城墙 - Huyện Thành Tường` | Tường thành phòng thủ Huyện thành, chế tạo 5 loại thành phòng (`901–905`) |
+| 24 | `县长城 - Huyện Trường Thành` | Tường thành ngoài của Huyện thành, cộng chỉ số phòng thủ cho thành viên trong quận |
+| 32 | `烽火台 - Phong Hỏa Đài` | Giám sát quân tình và trận đánh đang diễn ra tại Huyện thành (`Common.ashx?id=18`) |
+| 33 | `军械铺 - Quân Giới Phố` | Xưởng chế tạo quân giới cao cấp tại Huyện thành dùng chung cho liên minh |
 | 54 | `宫殿 - Cung Điện` | Đầu não chỉ huy Thiên Thành / Châu Thành (cấp cao của Quan Phủ) |
 | 55 | `壁垒 - Bích Lũy` | Phòng thủ Thiên Thành (cấp cao của Tường Thành) |
 | 56 | `高级民居 - Cao Cấp Dân Cư` | Nhà dân cao cấp (cấp cao của Nhà Dân) |

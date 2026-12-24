@@ -53,6 +53,12 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const formatMinuteList = (arr, def) => (Array.isArray(arr) && arr.length ? arr.join(", ") : def);
+  const parsePositiveIntList = (txt) =>
+    String(txt || "")
+      .split(",")
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
   const esc = (s) =>
     String(s ?? "")
       .replace(/&/g, "&amp;")
@@ -279,7 +285,14 @@
     } else if (event === "battle_updated") {
       state.snapshot.aux.battle_id = payload.battle_id;
       state.snapshot.aux.battle_state = payload.state;
-      if (state.activeTab === "battle") renderActiveTab();
+      if (state.activeTab === "battle" && (state.battleSubTab || "battle") === "battle") renderActiveTab();
+    } else if (event === "alliance_defense_updated") {
+      if (state.snapshot && state.snapshot.aux) {
+        state.snapshot.aux.alliance_defense = payload;
+      }
+      if (state.activeTab === "battle" && (state.battleSubTab === "shire" || state.battleSubTab === "county")) {
+        renderActiveTab();
+      }
     } else if (event === "proxy_updated") {
       state.snapshot.summary.proxy = payload;
       renderTopbar();
@@ -3007,7 +3020,342 @@
   }
 
   // TAB 6: CHIẾN TRƯỜNG
+  function renderBattleSubTabBar() {
+    const sub = state.battleSubTab || "battle";
+    return `
+      <div class="sub-tab-bar" style="display:flex;gap:6px;margin-bottom:10px;">
+        <button class="btn-sm ${sub === "battle" ? "btn-primary" : ""}" data-btsub="battle">⚔️ Điều Khiển Chiến Trường</button>
+        <button class="btn-sm ${sub === "shire" ? "btn-primary" : ""}" data-btsub="shire">🏰 Thủ Quận Thành</button>
+        <button class="btn-sm ${sub === "county" ? "btn-primary" : ""}" data-btsub="county">🏯 Thủ Huyện Thành</button>
+      </div>`;
+  }
+
+  function bindBattleSubTabBar(root) {
+    root.querySelectorAll("[data-btsub]").forEach((btn) => {
+      btn.onclick = () => {
+        state.battleSubTab = btn.dataset.btsub;
+        renderActiveTab();
+      };
+    });
+  }
+
+  function renderShireDefenseSubTab(root) {
+    const snap = state.snapshot;
+    const ad = snap.aux?.alliance_defense || {};
+    const prof = (snap.profile.alliance_defense && snap.profile.alliance_defense.shire) || {};
+    const sh = ad.shire_state;
+    const enrolled = ad.shire_enrolled || {};
+    const suspended = ad.suspended_pve;
+    const bases = snap.roster.bases || [];
+    const voGens = (snap.roster.generals || []).filter((g) => g.role === "vo");
+    const shires = sh?.shires || [];
+    const occ = ad.shire_occupied_counts || {};
+
+    const shireRows = shires.map((s) => {
+      const myEn = enrolled[String(s.npccity_id)] || [];
+      const badge = s.is_defending ? `<span class="pill warn">🛡️ PHẢI THỦ</span>` : (s.is_attacking ? `<span class="pill">⚔️ CÔNG</span>` : `<span class="pill">-</span>`);
+      const enText = myEn.length ? myEn.map((t) => `${esc(t.hero_name)}${t.selected ? " ⭐" : ""}`).join(", ") : "-";
+      return `
+        <tr>
+          <td>#${s.npccity_id} ${esc(s.name)}</td>
+          <td>${badge}</td>
+          <td>${esc(s.owner_ally_name || "-")}</td>
+          <td>${esc(s.challenger_ally_name || (sh?.event_type === 3 ? "Châu binh NPC" : "-"))}</td>
+          <td>${s.next_round_left > 0 ? s.next_round_left + "s" : "-"}</td>
+          <td>${enText}</td>
+          <td>${(sh?.stage === 2 && (s.is_defending || (prof.join_attack_events && s.is_attacking)))
+            ? `<button class="btn-sm btn-primary btn-shire-enroll" data-sid="${s.npccity_id}">📝 Báo danh</button>`
+            : "-"}</td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted);">Chưa tải dữ liệu sự kiện Quận thành.</td></tr>`;
+
+    root.innerHTML = `
+      ${renderBattleSubTabBar()}
+      <div class="card">
+        <div class="form-row">
+          <button id="btn-shire-refresh" class="btn-sm">🔄 Tải trạng thái</button>
+          <button id="btn-shire-toggle" class="${ad.shire_running ? "btn-danger" : "btn-success"} btn-sm">${ad.shire_running ? "⏹️ Dừng Thủ Quận" : "▶️ Bắt đầu Thủ Quận"}</button>
+          <span class="pill">${esc(ad.shire_status || "Đã dừng")}</span>
+          ${sh ? `<span class="pill warn">${esc(sh.event_type_name)} | ${esc(sh.stage_name)} (${sh.left_seconds}s)</span>` : ""}
+          ${occ.shire_count !== undefined ? `<span class="pill">LM chiếm: ${occ.shire_count} quận / ${occ.county_count} huyện</span>` : ""}
+        </div>
+        ${suspended ? `<div class="form-row"><span class="pill warn">⏸️ Đang tạm dừng PvE: ${esc((suspended.tasks || []).join(", "))} (${esc(suspended.event_key)}) — sẽ tự khôi phục sau sự kiện.</span></div>` : ""}
+        <div class="form-row">
+          <label><input id="sd-alert-only" type="checkbox" ${prof.alert_only !== false ? "checked" : ""}/> Chỉ cảnh báo sớm (không tự báo danh/đánh)</label>
+          <label><input id="sd-auto-enroll" type="checkbox" ${prof.auto_enroll ? "checked" : ""}/> Tự báo danh ở pha 2</label>
+          <label><input id="sd-auto-prov" type="checkbox" ${prof.auto_provision ? "checked" : ""}/> Tự luyện sĩ khí trước báo danh</label>
+          <label><input id="sd-auto-battle" type="checkbox" ${prof.auto_battle !== false ? "checked" : ""}/> Tự đánh trận (hiệp 90s)</label>
+          <label><input id="sd-join-atk" type="checkbox" ${prof.join_attack_events ? "checked" : ""}/> Tham gia cả công quận</label>
+        </div>
+        <div class="form-row">
+          <label><input id="sd-pause-pve" type="checkbox" ${prof.pause_pve_for_shire_defense !== false ? "checked" : ""}/> Tự dừng Bình Man / Thảo Phạt / Gọi Man trước</label>
+          <input id="sd-pause-lead" type="number" min="1" max="120" value="${esc(prof.pause_pve_lead_minutes ?? 20)}" style="width:60px;"/> phút
+          <label><input id="sd-pause-all" type="checkbox" ${prof.pause_all_pve_on_shire_defense ? "checked" : ""}/> Dừng toàn bộ 3 tác vụ (kể cả không trùng tướng)</label>
+        </div>
+        <div class="form-row">
+          <label>Tối đa tướng/quận <input id="sd-max-gen" type="number" min="1" max="5" value="${esc(prof.max_generals_per_shire ?? 5)}" style="width:52px;"/></label>
+          <label>Binh tối thiểu <input id="sd-min-tr" type="number" value="${esc(prof.min_troops ?? 1000)}" style="width:80px;"/></label>
+          <label>Sĩ khí ≥ <input id="sd-min-mor" type="number" min="0" max="100" value="${esc(prof.min_morale ?? 80)}" style="width:56px;"/></label>
+          <label>Cảnh báo sớm (phút) <input id="sd-early" type="text" value="${esc(formatMinuteList(prof.early_alert_minutes, "60, 30, 15"))}" style="width:110px;"/></label>
+          <label>Nhắc đóng ĐK <input id="sd-close" type="text" value="${esc(formatMinuteList(prof.closing_alert_minutes, "15, 5"))}" style="width:80px;"/></label>
+          <label>Nhắc khai chiến <input id="sd-bat" type="text" value="${esc(formatMinuteList(prof.battle_alert_minutes, "30, 10, 5"))}" style="width:90px;"/></label>
+        </div>
+        <div class="form-row">
+          <label>Lọc quận ID (trống=tất cả) <input id="sd-targets" type="text" value="${esc((prof.target_shire_ids || []).join(", "))}" style="width:140px;"/></label>
+          <label>Căn cứ chọn tướng <select id="sd-bases" multiple size="2" style="min-width:170px;">${bases.map((b) => `<option value="${b.id}" ${(prof.selected_base_ids || []).includes(b.id) ? "selected" : ""}>${esc(b.display_name)}</option>`).join("")}</select></label>
+          <label>Tướng chỉ định <select id="sd-gens" multiple size="2" style="min-width:190px;">${voGens.map((g) => `<option value="${g.id}" ${(prof.general_ids || []).includes(g.id) ? "selected" : ""}>${esc(g.name)} (#${g.id})</option>`).join("")}</select></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">🏰 Danh Sách Quận Thành Trong Kỳ (Phạm vi thành viên — chỉ báo danh & đánh trận)</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Quận thành</th><th>Vai trò</th><th>LM sở hữu</th><th>Khiêu chiến</th><th>Hiệp kế</th><th>Tướng đã báo danh (⭐=được chọn)</th><th>Thao tác</th></tr></thead>
+            <tbody>${shireRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="form-row"><span class="card-title" style="margin:0;">📜 Nhật ký Thủ Thành Liên Minh</span><button id="btn-clr-ad" class="btn-sm" style="margin-left:auto;">🗑️ Xóa log</button></div>
+        <div id="log-alliance_defense" class="log-box">${esc((snap.logs.alliance_defense || []).join("\n"))}</div>
+      </div>`;
+
+    bindBattleSubTabBar(root);
+    const saveShire = () => {
+      const selBases = Array.from($("sd-bases").selectedOptions).map((o) => Number(o.value));
+      const selGens = Array.from($("sd-gens").selectedOptions).map((o) => Number(o.value));
+      scheduleProfileSave({
+        alliance_defense: {
+          shire: {
+            alert_only: $("sd-alert-only").checked,
+            auto_enroll: $("sd-auto-enroll").checked,
+            auto_provision: $("sd-auto-prov").checked,
+            auto_battle: $("sd-auto-battle").checked,
+            join_attack_events: $("sd-join-atk").checked,
+            pause_pve_for_shire_defense: $("sd-pause-pve").checked,
+            pause_pve_lead_minutes: Number($("sd-pause-lead").value || 20),
+            pause_all_pve_on_shire_defense: $("sd-pause-all").checked,
+            max_generals_per_shire: Number($("sd-max-gen").value || 5),
+            min_troops: Number($("sd-min-tr").value || 1000),
+            min_morale: Number($("sd-min-mor").value || 80),
+            early_alert_minutes: parsePositiveIntList($("sd-early").value),
+            closing_alert_minutes: parsePositiveIntList($("sd-close").value),
+            battle_alert_minutes: parsePositiveIntList($("sd-bat").value),
+            target_shire_ids: parsePositiveIntList($("sd-targets").value),
+            selected_base_ids: selBases,
+            general_ids: selGens,
+          },
+        },
+      });
+    };
+    ["sd-alert-only","sd-auto-enroll","sd-auto-prov","sd-auto-battle","sd-join-atk","sd-pause-pve","sd-pause-lead","sd-pause-all","sd-max-gen","sd-min-tr","sd-min-mor","sd-early","sd-close","sd-bat","sd-targets","sd-bases","sd-gens"].forEach((id) => { $(id).onchange = saveShire; });
+    $("btn-shire-refresh").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/shire/refresh`, { method: "POST" })
+      .then(() => showToast("Đã cập nhật", "Đã tải trạng thái Quận thành."))
+      .catch((e) => showToast("Lỗi", e.message, "error"));
+    $("btn-shire-toggle").onclick = async () => {
+      await saveProfileImmediate(state.snapshot.profile);
+      await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/shire/${ad.shire_running ? "stop" : "start"}`, { method: "POST" });
+    };
+    root.querySelectorAll(".btn-shire-enroll").forEach((btn) => {
+      btn.onclick = () => {
+        const sid = Number(btn.dataset.sid);
+        const selGens = Array.from($("sd-gens").selectedOptions).map((o) => Number(o.value));
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/shire/enroll`, {
+          method: "POST", body: { npccity_id: sid, hero_ids: selGens.length ? selGens : null },
+        }).then(() => showToast("Báo danh", `Đã gửi yêu cầu báo danh vào quận #${sid}`))
+          .catch((e) => showToast("Lỗi", e.message, "error"));
+      };
+    });
+    $("btn-clr-ad").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/logs/clear`, { method: "POST", body: { channel: "alliance_defense" } });
+  }
+
+  function renderCountyDefenseSubTab(root) {
+    const snap = state.snapshot;
+    const ad = snap.aux?.alliance_defense || {};
+    const prof = (snap.profile.alliance_defense && snap.profile.alliance_defense.county) || {};
+    const cities = ad.county_cities || [];
+    const alarms = ad.county_alarms || {};
+    const defends = ad.county_defends || {};
+    const win = ad.county_window || {};
+    const watch = Array.isArray(prof.watchlist_nids) ? prof.watchlist_nids : [];
+    const bases = snap.roster.bases || [];
+    const srcBase = prof.source_base_id || bases[0]?.id || 0;
+    const voGens = (snap.roster.generals || []).filter((g) => g.role === "vo" && (!srcBase || g.city_id === srcBase));
+
+    const watchRows = watch.map((nid) => {
+      const c = cities.find((x) => Number(x.nid) === Number(nid));
+      const al = alarms[String(nid)];
+      const df = defends[String(nid)];
+      const statusHtml = al ? (al.under_attack ? `<span class="pill warn">🚨 Địch: ${(al.marches || []).length} | Trận #${al.battle_id || "-"}</span>` : `<span class="pill">An toàn</span>`) : `<span class="pill">Chưa quét</span>`;
+      const wallTxt = df ? `Tường ${df.wall_level} (${df.current}/${df.max})` : "-";
+      return `
+        <tr>
+          <td>#${nid}</td>
+          <td>${c ? `${esc(c.state_name)} (${c.x},${c.y})` : "-"}</td>
+          <td>${wallTxt}</td>
+          <td>${statusHtml}</td>
+          <td>
+            <button class="btn-sm btn-ct-prev" data-nid="${nid}">👁️ Xem chi viện</button>
+            <button class="btn-sm btn-warning btn-ct-reinf" data-nid="${nid}">🛡️ Chi viện ngay</button>
+            <button class="btn-sm btn-danger btn-ct-rm" data-nid="${nid}">✖ Bỏ</button>
+          </td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--muted);">Watchlist trống — tải DS Huyện thành LM bên dưới để thêm.</td></tr>`;
+
+    const cityRows = cities.slice(0, 60).map((c) => {
+      const inWatch = c.nid > 0 && watch.includes(c.nid);
+      return `
+        <tr>
+          <td>${c.index}</td>
+          <td>${esc(c.state_name)}</td>
+          <td>(${c.x},${c.y})</td>
+          <td>${c.gov_level}</td>
+          <td>${c.wall_level}</td>
+          <td>${c.nid > 0 ? `#${c.nid}` : `<button class="btn-sm btn-ct-resolve" data-mid="${c.mid}">Giải ID</button>`}</td>
+          <td>${c.nid > 0 ? (inWatch ? `<span class="pill">Đã theo dõi</span>` : `<button class="btn-sm btn-primary btn-ct-add" data-nid="${c.nid}">+ Watchlist</button>`) : "-"}</td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted);">Nhấn "Tải DS Huyện Thành LM" để nạp danh sách.</td></tr>`;
+
+    root.innerHTML = `
+      ${renderBattleSubTabBar()}
+      <div class="card">
+        <div class="form-row">
+          <button id="btn-ct-list" class="btn-sm">🔄 Tải DS Huyện Thành LM</button>
+          <button id="btn-ct-check" class="btn-sm">🔍 Quét Watchlist ngay</button>
+          <button id="btn-ct-recall" class="btn-sm">↩️ Triệu hồi quân trú</button>
+          <button id="btn-ct-toggle" class="${ad.county_running ? "btn-danger" : "btn-success"} btn-sm">${ad.county_running ? "⏹️ Dừng Thủ Huyện" : "▶️ Bắt đầu Thủ Huyện"}</button>
+          <span class="pill">${esc(ad.county_status || "Đã dừng")}</span>
+          <span class="pill ${win.occupy_active ? "warn" : ""}">${win.occupy_active ? "🔥 ĐANG TRONG GIỜ CÔNG CHIẾM (19:00–21:00 VN)" : `Mở sau ${win.occupy_seconds_to_open ?? "-"}s`}</span>
+        </div>
+        <div class="form-row">
+          <label><input id="cd-alert-only" type="checkbox" ${prof.alert_only !== false ? "checked" : ""}/> Chỉ cảnh báo</label>
+          <label><input id="cd-auto-reinf" type="checkbox" ${prof.auto_reinforce ? "checked" : ""}/> Tự động chi viện</label>
+          <label><input id="cd-auto-bat" type="checkbox" ${prof.auto_battle !== false ? "checked" : ""}/> Tự đánh trận</label>
+          <label><input id="cd-auto-rec" type="checkbox" ${prof.auto_recall !== false ? "checked" : ""}/> Tự triệu hồi sau</label>
+          <input id="cd-rec-grace" type="number" min="1" max="60" value="${esc(prof.recall_grace_minutes ?? 8)}" style="width:52px;"/> phút yên bình
+          <label><input id="cd-in-time" type="checkbox" ${prof.only_if_arrives_in_time !== false ? "checked" : ""}/> Chỉ đi nếu kịp giờ</label>
+        </div>
+        <div class="form-row">
+          <label>Căn cứ chi viện <select id="cd-base">${bases.map((b) => `<option value="${b.id}" ${b.id === srcBase ? "selected" : ""}>${esc(b.display_name)}</option>`).join("")}</select></label>
+          <label>Binh tối thiểu (≥10000) <input id="cd-min-tr" type="number" min="10000" value="${esc(prof.min_troops ?? 10000)}" style="width:85px;"/></label>
+          <label>Sĩ khí ≥ <input id="cd-min-mor" type="number" min="0" max="100" value="${esc(prof.min_morale ?? 80)}" style="width:55px;"/></label>
+          <label>Hành quân ≤ <input id="cd-max-min" type="number" value="${esc(prof.max_travel_minutes ?? 60)}" style="width:55px;"/> phút</label>
+          <label>Phí tối đa <input id="cd-max-fee" type="number" min="0" value="${esc(prof.max_money_fee ?? 0)}" style="width:76px;" title="0 = không giới hạn"/></label>
+          <label>Nhắc trước giờ mở <input id="cd-win-alert" type="text" value="${esc(formatMinuteList(prof.window_early_alert_minutes, "30, 10"))}" style="width:80px;"/></label>
+          <label>Quét thường/giờ chiến (s) <input id="cd-int-n" type="number" value="${esc(prof.poll_interval_normal_sec ?? 300)}" style="width:62px;"/> / <input id="cd-int-w" type="number" value="${esc(prof.poll_interval_window_sec ?? 45)}" style="width:55px;"/></label>
+        </div>
+        <div class="form-row">
+          <label><input id="cd-alert-map" type="checkbox" ${prof.alert_map_rob_window ? "checked" : ""}/> Nhắc giờ Cướp Địa Đồ</label>
+          <label><input id="cd-alert-sup" type="checkbox" ${prof.alert_supply_rob_window ? "checked" : ""}/> Nhắc giờ Cướp Lương Đạo</label>
+          <label>Tướng chi viện <select id="cd-gens" multiple size="2" style="min-width:220px;">${voGens.map((g) => `<option value="${g.id}" ${(prof.general_ids || []).includes(g.id) ? "selected" : ""}>${esc(g.name)} (#${g.id})</option>`).join("")}</select></label>
+          <label>Thêm nid thủ công <input id="cd-add-nid" type="number" placeholder="vd: 496" style="width:90px;"/></label>
+          <button id="btn-cd-add-nid" class="btn-sm">+ Thêm vào Watchlist</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">👀 Watchlist Huyện Thành (${watch.length} huyện — tránh quét mù 164 huyện)</div>
+        <div class="table-wrap"><table><thead><tr><th>NID</th><th>Vị trí</th><th>Thành phòng</th><th>Quân tình</th><th>Thao tác</th></tr></thead><tbody>${watchRows}</tbody></table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">🏯 Danh Sách Huyện Thành Liên Minh (${cities.length} huyện, hiển thị tối đa 60)</div>
+        <div class="table-wrap"><table><thead><tr><th>STT</th><th>Châu</th><th>Tọa độ</th><th>Huyện nha</th><th>Tường</th><th>NID</th><th>Watchlist</th></tr></thead><tbody>${cityRows}</tbody></table></div>
+      </div>
+
+      <div class="card">
+        <div class="form-row"><span class="card-title" style="margin:0;">📜 Nhật ký Thủ Thành Liên Minh</span><button id="btn-clr-ad2" class="btn-sm" style="margin-left:auto;">🗑️ Xóa log</button></div>
+        <div id="log-alliance_defense" class="log-box">${esc((snap.logs.alliance_defense || []).join("\n"))}</div>
+      </div>`;
+
+    bindBattleSubTabBar(root);
+    const saveCounty = (extraWatch) => {
+      const selGens = Array.from($("cd-gens").selectedOptions).map((o) => Number(o.value));
+      scheduleProfileSave({
+        alliance_defense: {
+          county: {
+            alert_only: $("cd-alert-only").checked,
+            auto_reinforce: $("cd-auto-reinf").checked,
+            auto_battle: $("cd-auto-bat").checked,
+            auto_recall: $("cd-auto-rec").checked,
+            recall_grace_minutes: Number($("cd-rec-grace").value || 8),
+            only_if_arrives_in_time: $("cd-in-time").checked,
+            source_base_id: Number($("cd-base").value || 0) || null,
+            min_troops: Math.max(10000, Number($("cd-min-tr").value || 10000)),
+            min_morale: Number($("cd-min-mor").value || 80),
+            max_travel_minutes: Number($("cd-max-min").value || 60),
+            max_money_fee: Math.max(0, Number($("cd-max-fee").value || 0)),
+            alert_map_rob_window: $("cd-alert-map").checked,
+            alert_supply_rob_window: $("cd-alert-sup").checked,
+            window_early_alert_minutes: parsePositiveIntList($("cd-win-alert").value),
+            poll_interval_normal_sec: Number($("cd-int-n").value || 300),
+            poll_interval_window_sec: Number($("cd-int-w").value || 45),
+            general_ids: selGens,
+            watchlist_nids: extraWatch !== undefined ? extraWatch : watch,
+          },
+        },
+      });
+    };
+    ["cd-alert-only","cd-auto-reinf","cd-auto-bat","cd-auto-rec","cd-rec-grace","cd-in-time","cd-base","cd-min-tr","cd-min-mor","cd-max-min","cd-max-fee","cd-alert-map","cd-alert-sup","cd-win-alert","cd-int-n","cd-int-w","cd-gens"].forEach((id) => { $(id).onchange = () => saveCounty(); });
+    $("btn-cd-add-nid").onclick = () => {
+      const v = parseInt($("cd-add-nid").value || "0", 10);
+      if (v > 0 && !watch.includes(v)) { saveCounty([...watch, v]); }
+    };
+    $("btn-ct-list").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/list`, { method: "POST", body: { force: true } })
+      .then(() => showToast("Đã tải", "Đã nạp danh sách Huyện thành liên minh."))
+      .catch((e) => showToast("Lỗi", e.message, "error"));
+    $("btn-ct-check").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/check`, { method: "POST" })
+      .then(() => showToast("Đã quét", "Đã cập nhật quân tình Watchlist."))
+      .catch((e) => showToast("Lỗi", e.message, "error"));
+    $("btn-ct-recall").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/recall`, {
+      method: "POST", body: { origin_base_id: Number($("cd-base").value || 0) },
+    }).then(() => showToast("Triệu hồi", "Đã gửi lệnh triệu hồi tướng trú đóng."))
+      .catch((e) => showToast("Lỗi", e.message, "error"));
+    $("btn-ct-toggle").onclick = async () => {
+      await saveProfileImmediate(state.snapshot.profile);
+      await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/${ad.county_running ? "stop" : "start"}`, { method: "POST" });
+    };
+    root.querySelectorAll(".btn-ct-resolve").forEach((b) => {
+      b.onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/resolve`, {
+        method: "POST", body: { mid: Number(b.dataset.mid) },
+      }).catch((e) => showToast("Lỗi", e.message, "error"));
+    });
+    root.querySelectorAll(".btn-ct-add").forEach((b) => {
+      b.onclick = () => {
+        const nid = Number(b.dataset.nid);
+        if (nid > 0 && !watch.includes(nid)) saveCounty([...watch, nid]);
+      };
+    });
+    root.querySelectorAll(".btn-ct-rm").forEach((b) => {
+      b.onclick = () => saveCounty(watch.filter((x) => Number(x) !== Number(b.dataset.nid)));
+    });
+    root.querySelectorAll(".btn-ct-prev").forEach((b) => {
+      b.onclick = () => {
+        const selGens = Array.from($("cd-gens").selectedOptions).map((o) => Number(o.value));
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/preview`, {
+          method: "POST", body: { nid: Number(b.dataset.nid), origin_base_id: Number($("cd-base").value || 0), general_ids: selGens },
+        }).then((r) => showToast("Xem trước chi viện", `Hành quân: ${r.preview.duration_seconds}s | Phí: ${r.preview.money_fee}`))
+          .catch((e) => showToast("Lỗi", e.message, "error"));
+      };
+    });
+    root.querySelectorAll(".btn-ct-reinf").forEach((b) => {
+      b.onclick = () => {
+        const selGens = Array.from($("cd-gens").selectedOptions).map((o) => Number(o.value));
+        api(`/api/accounts/${encodeURIComponent(state.currentKey)}/alliance-defense/county/reinforce`, {
+          method: "POST", body: { nid: Number(b.dataset.nid), origin_base_id: Number($("cd-base").value || 0), general_ids: selGens },
+        }).then(() => showToast("Chi viện", `Đã gửi quân chi viện tới #${b.dataset.nid}`))
+          .catch((e) => showToast("Lỗi", e.message, "error"));
+      };
+    });
+    $("btn-clr-ad2").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/logs/clear`, { method: "POST", body: { channel: "alliance_defense" } });
+  }
+
   function renderBattleTab(root) {
+    const sub = state.battleSubTab || "battle";
+    if (sub === "shire") { renderShireDefenseSubTab(root); return; }
+    if (sub === "county") { renderCountyDefenseSubTab(root); return; }
     const snap = state.snapshot;
     const cb = snap.profile.combat;
     const bs = snap.aux?.battle_state;
@@ -3032,6 +3380,7 @@
     const selPos = state.selectedBattleOurPos ?? (bs?.our_troops?.[0]?.position ?? 1);
 
     root.innerHTML = `
+      ${renderBattleSubTabBar()}
       <div class="card">
         <div class="form-row">
           <label>Mã Chiến Trường <input id="bt-id" type="number" value="${esc(bid)}" style="width:100px;"/></label>
@@ -3099,6 +3448,7 @@
     });
     ["cb-counter", "cb-win", "cb-act", "cb-strat", "cb-skip", "cb-boss", "cb-cleanse", "cb-retreat", "cb-autocap", "cb-capmor"].forEach((id) => ($(id).onchange = syncCb));
     $("btn-bt-notify").onclick = openNotificationModal;
+    bindBattleSubTabBar(root);
     root.querySelectorAll(".bt-our-row").forEach((tr) => {
       tr.onclick = () => {
         state.selectedBattleOurPos = Number(tr.dataset.pos);
@@ -3758,6 +4108,8 @@
          <input id="nf-atk-int" type="number" min="1" max="60" value="${esc(String(np.attack_check_interval_minutes || 5))}" style="width:70px;"/>
        </div>
        <div class="form-row"><label><input id="nf-equip-en" type="checkbox" ${np.equipment_shortage_alert_enabled !== false ? "checked" : ""}/> 🛡️ Cảnh báo khi hết quân giới lúc biên chế</label></div>
+       <div class="form-row"><label><input id="nf-ad-en" type="checkbox" ${np.alliance_defense_alert_enabled !== false ? "checked" : ""}/> 🏰 Cảnh báo sớm Thủ Quận / Thủ Huyện Liên Minh</label></div>
+       <div class="form-row" style="padding-left:20px;"><label><input id="nf-ad-tele" type="checkbox" ${np.telegram_alert_alliance_defense !== false ? "checked" : ""}/> Gửi cảnh báo Thủ Thành Liên Minh qua Telegram</label></div>
        <hr style="border-color:var(--border);margin:12px 0;"/>
        <div class="form-row"><label><input id="nf-autocap" type="checkbox" ${cb.auto_capture_boss ? "checked" : ""}/> 👑 Tự động bắt sống BOSS bằng Coin khi sĩ khí &lt; </label><input id="nf-mor" type="number" value="${esc(cb.capture_boss_max_morale)}" style="width:65px;"/></div>`,
       `<button id="btn-nf-test" class="btn-sm">🧪 Thử nghiệm</button>
@@ -3773,6 +4125,8 @@
           telegram_alert_captcha: $("nf-cap").checked,
           telegram_alert_disconnect: $("nf-disc").checked,
           telegram_alert_general_visit: $("nf-visit").checked,
+          alliance_defense_alert_enabled: $("nf-ad-en").checked,
+          telegram_alert_alliance_defense: $("nf-ad-tele").checked,
           attack_alert_enabled: $("nf-atk-en").checked,
           attack_alert_pvp_only: $("nf-atk-pvp").checked,
           attack_check_interval_minutes: atkInt,

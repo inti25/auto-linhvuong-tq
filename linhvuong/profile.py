@@ -987,6 +987,204 @@ def _prune_id_dict(mapping: dict[str, Any], valid_ids: set[int]) -> tuple[dict[s
     return kept, removed, changed
 
 
+def _parse_minute_list(raw: Any, default: list[int]) -> list[int]:
+    if raw is None:
+        return list(default)
+    items: list[Any]
+    if isinstance(raw, str):
+        items = [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        return list(default)
+    out: list[int] = []
+    seen: set[int] = set()
+    for it in items:
+        try:
+            val = int(float(str(it).strip()))
+        except (TypeError, ValueError):
+            continue
+        if 1 <= val <= 720 and val not in seen:
+            seen.add(val)
+            out.append(val)
+    out.sort(reverse=True)
+    return out or list(default)
+
+
+def _parse_int_id_list(raw: Any, *, max_items: int = 0) -> list[int]:
+    if not isinstance(raw, (list, tuple, set)):
+        return []
+    out: list[int] = []
+    seen: set[int] = set()
+    for it in raw:
+        val = _to_opt_int(it)
+        if val is None or val == 0 or val in seen:
+            continue
+        seen.add(val)
+        out.append(val)
+        if max_items > 0 and len(out) >= max_items:
+            break
+    return out
+
+
+@dataclass
+class ShireDefenseConfig:
+    """Cấu hình Thủ Quận Thành Liên Minh ở cấp thành viên (ADR-0062)."""
+
+    enabled: bool = False
+    alert_only: bool = True
+    join_attack_events: bool = False
+    auto_enroll: bool = False
+    auto_battle: bool = True
+    selected_base_ids: list[int] = field(default_factory=list)
+    general_ids: list[int] = field(default_factory=list)
+    target_shire_ids: list[int] = field(default_factory=list)
+    max_generals_per_shire: int = 5
+    min_troops: int = 1000
+    min_morale: int = 80
+    auto_provision: bool = False
+    early_alert_minutes: list[int] = field(default_factory=lambda: [60, 30, 15])
+    closing_alert_minutes: list[int] = field(default_factory=lambda: [15, 5])
+    battle_alert_minutes: list[int] = field(default_factory=lambda: [30, 10, 5])
+    pause_pve_for_shire_defense: bool = True
+    pause_pve_lead_minutes: int = 20
+    pause_all_pve_on_shire_defense: bool = False
+
+    def __post_init__(self) -> None:
+        self.enabled = bool(self.enabled)
+        self.alert_only = bool(self.alert_only)
+        self.join_attack_events = bool(self.join_attack_events)
+        self.auto_enroll = bool(self.auto_enroll)
+        self.auto_battle = bool(self.auto_battle)
+        self.selected_base_ids = _parse_int_id_list(self.selected_base_ids)
+        self.general_ids = _parse_int_id_list(self.general_ids)
+        self.target_shire_ids = [x for x in _parse_int_id_list(self.target_shire_ids) if x > 0]
+        self.max_generals_per_shire = max(1, min(5, _to_int(self.max_generals_per_shire, 5)))
+        self.min_troops = max(1, _to_int(self.min_troops, 1000))
+        self.min_morale = max(0, min(100, _to_int(self.min_morale, 80)))
+        self.auto_provision = bool(self.auto_provision)
+        self.early_alert_minutes = _parse_minute_list(self.early_alert_minutes, [60, 30, 15])
+        self.closing_alert_minutes = _parse_minute_list(self.closing_alert_minutes, [15, 5])
+        self.battle_alert_minutes = _parse_minute_list(self.battle_alert_minutes, [30, 10, 5])
+        self.pause_pve_for_shire_defense = bool(self.pause_pve_for_shire_defense)
+        self.pause_pve_lead_minutes = max(1, min(120, _to_int(self.pause_pve_lead_minutes, 20)))
+        self.pause_all_pve_on_shire_defense = bool(self.pause_all_pve_on_shire_defense)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "ShireDefenseConfig":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            enabled=data.get("enabled", False),
+            alert_only=data.get("alert_only", True),
+            join_attack_events=data.get("join_attack_events", False),
+            auto_enroll=data.get("auto_enroll", False),
+            auto_battle=data.get("auto_battle", True),
+            selected_base_ids=data.get("selected_base_ids", []),
+            general_ids=data.get("general_ids", []),
+            target_shire_ids=data.get("target_shire_ids", []),
+            max_generals_per_shire=data.get("max_generals_per_shire", 5),
+            min_troops=data.get("min_troops", 1000),
+            min_morale=data.get("min_morale", 80),
+            auto_provision=data.get("auto_provision", False),
+            early_alert_minutes=data.get("early_alert_minutes", [60, 30, 15]),
+            closing_alert_minutes=data.get("closing_alert_minutes", [15, 5]),
+            battle_alert_minutes=data.get("battle_alert_minutes", [30, 10, 5]),
+            pause_pve_for_shire_defense=data.get("pause_pve_for_shire_defense", True),
+            pause_pve_lead_minutes=data.get("pause_pve_lead_minutes", 20),
+            pause_all_pve_on_shire_defense=data.get("pause_all_pve_on_shire_defense", False),
+        )
+
+
+@dataclass
+class CountyDefenseConfig:
+    """Cấu hình Giám sát & Thủ Huyện Thành Liên Minh qua Watchlist (ADR-0062)."""
+
+    enabled: bool = False
+    alert_only: bool = True
+    watchlist_nids: list[int] = field(default_factory=list)
+    poll_interval_normal_sec: int = 300
+    poll_interval_window_sec: int = 45
+    window_early_alert_minutes: list[int] = field(default_factory=lambda: [30, 10])
+    alert_map_rob_window: bool = False
+    alert_supply_rob_window: bool = False
+    auto_reinforce: bool = False
+    auto_battle: bool = True
+    auto_recall: bool = True
+    recall_grace_minutes: int = 8
+    source_base_id: Optional[int] = None
+    general_ids: list[int] = field(default_factory=list)
+    min_troops: int = 10000
+    min_morale: int = 80
+    max_travel_minutes: int = 60
+    max_money_fee: int = 0
+    only_if_arrives_in_time: bool = True
+
+    def __post_init__(self) -> None:
+        self.enabled = bool(self.enabled)
+        self.alert_only = bool(self.alert_only)
+        self.watchlist_nids = [
+            x for x in _parse_int_id_list(self.watchlist_nids, max_items=30) if x > 0
+        ]
+        self.poll_interval_normal_sec = max(60, min(1800, _to_int(self.poll_interval_normal_sec, 300)))
+        self.poll_interval_window_sec = max(15, min(300, _to_int(self.poll_interval_window_sec, 45)))
+        self.window_early_alert_minutes = _parse_minute_list(self.window_early_alert_minutes, [30, 10])
+        self.alert_map_rob_window = bool(self.alert_map_rob_window)
+        self.alert_supply_rob_window = bool(self.alert_supply_rob_window)
+        self.auto_reinforce = bool(self.auto_reinforce)
+        self.auto_battle = bool(self.auto_battle)
+        self.auto_recall = bool(self.auto_recall)
+        self.recall_grace_minutes = max(1, min(60, _to_int(self.recall_grace_minutes, 8)))
+        self.source_base_id = _to_opt_int(self.source_base_id)
+        self.general_ids = _parse_int_id_list(self.general_ids)
+        self.min_troops = max(10000, _to_int(self.min_troops, 10000))
+        self.min_morale = max(0, min(100, _to_int(self.min_morale, 80)))
+        self.max_travel_minutes = max(1, min(720, _to_int(self.max_travel_minutes, 60)))
+        self.max_money_fee = max(0, _to_int(self.max_money_fee, 0))
+        self.only_if_arrives_in_time = bool(self.only_if_arrives_in_time)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "CountyDefenseConfig":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            enabled=data.get("enabled", False),
+            alert_only=data.get("alert_only", True),
+            watchlist_nids=data.get("watchlist_nids", []),
+            poll_interval_normal_sec=data.get("poll_interval_normal_sec", 300),
+            poll_interval_window_sec=data.get("poll_interval_window_sec", 45),
+            window_early_alert_minutes=data.get("window_early_alert_minutes", [30, 10]),
+            alert_map_rob_window=data.get("alert_map_rob_window", False),
+            alert_supply_rob_window=data.get("alert_supply_rob_window", False),
+            auto_reinforce=data.get("auto_reinforce", False),
+            auto_battle=data.get("auto_battle", True),
+            auto_recall=data.get("auto_recall", True),
+            recall_grace_minutes=data.get("recall_grace_minutes", 8),
+            source_base_id=data.get("source_base_id"),
+            general_ids=data.get("general_ids", []),
+            min_troops=data.get("min_troops", 10000),
+            min_morale=data.get("min_morale", 80),
+            max_travel_minutes=data.get("max_travel_minutes", 60),
+            max_money_fee=data.get("max_money_fee", 0),
+            only_if_arrives_in_time=data.get("only_if_arrives_in_time", True),
+        )
+
+
+@dataclass
+class AllianceDefenseProfile:
+    shire: ShireDefenseConfig = field(default_factory=ShireDefenseConfig)
+    county: CountyDefenseConfig = field(default_factory=CountyDefenseConfig)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AllianceDefenseProfile":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            shire=ShireDefenseConfig.from_dict(data.get("shire")),
+            county=CountyDefenseConfig.from_dict(data.get("county")),
+        )
+
+
 @dataclass
 class Profile:
     version: int = PROFILE_SCHEMA_VERSION
@@ -1006,6 +1204,7 @@ class Profile:
     training: TrainingProfile = field(default_factory=TrainingProfile)
     civil_leveling: CivilLevelingProfile = field(default_factory=CivilLevelingProfile)
     equip: EquipProfile = field(default_factory=EquipProfile)
+    alliance_defense: AllianceDefenseProfile = field(default_factory=AllianceDefenseProfile)
 
     def sync_with_bases(
         self,
@@ -1193,6 +1392,27 @@ class Profile:
                 res.updated_refs.append(attr_name)
                 res.changed = True
 
+        # 9. Thủ thành Liên Minh (ADR-0062)
+        if self.alliance_defense.shire.selected_base_ids:
+            kept_shire_bases = [
+                bid for bid in self.alliance_defense.shire.selected_base_ids
+                if bid in valid_base_ids
+            ]
+            if len(kept_shire_bases) != len(self.alliance_defense.shire.selected_base_ids):
+                for bid in self.alliance_defense.shire.selected_base_ids:
+                    if bid not in valid_base_ids:
+                        removed_set.add(bid)
+                self.alliance_defense.shire.selected_base_ids = kept_shire_bases
+                res.updated_refs.append("alliance_defense.shire.selected_base_ids")
+                res.changed = True
+
+        c_src = self.alliance_defense.county.source_base_id
+        if c_src is not None and c_src not in valid_base_ids:
+            removed_set.add(c_src)
+            self.alliance_defense.county.source_base_id = first_base_id
+            res.updated_refs.append("alliance_defense.county.source_base_id")
+            res.changed = True
+
         res.removed_ids = sorted(removed_set)
         return res
 
@@ -1224,6 +1444,7 @@ class Profile:
             training=TrainingProfile.from_dict(data.get("training")),
             civil_leveling=CivilLevelingProfile.from_dict(data.get("civil_leveling")),
             equip=EquipProfile.from_dict(data.get("equip")),
+            alliance_defense=AllianceDefenseProfile.from_dict(data.get("alliance_defense")),
         )
 
 

@@ -919,6 +919,8 @@ class GoiManMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_goiman(self):
+        if not getattr(self, "_ad_internal_toggle", False) and hasattr(self, "_on_desktop_manual_pve_toggle"):
+            self._on_desktop_manual_pve_toggle("goiman")
         if not self._gm_runner or not self._gm_runner.is_alive():
             task = self._create_goiman_task()
             if not task:

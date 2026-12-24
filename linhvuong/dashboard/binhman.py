@@ -1358,6 +1358,8 @@ class BinhManMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _toggle_binhman(self):
+        if not getattr(self, "_ad_internal_toggle", False) and hasattr(self, "_on_desktop_manual_pve_toggle"):
+            self._on_desktop_manual_pve_toggle("binhman")
         if not self._bm_runner or not self._bm_runner.is_alive():
             tasks = self._create_binhman_tasks()
             if not tasks:

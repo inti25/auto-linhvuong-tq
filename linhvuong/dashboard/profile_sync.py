@@ -61,6 +61,8 @@ class ProfileSyncMixin:
         if getattr(self, "_auto_save_suppress_depth", 0) > 0:
             return
         self._auto_save_dirty = False
+        if hasattr(self, "_refresh_ad_config_snapshots"):
+            self._refresh_ad_config_snapshots()
         try:
             self._save_unified_profile()
         except Exception as e:
@@ -184,6 +186,42 @@ class ProfileSyncMixin:
             # Luyện văn
             "cl_target_level_var",
             "cl_interval_var",
+            # Thủ Quận Thành & Thủ Huyện Thành
+            "sd_alert_only_var",
+            "sd_auto_enroll_var",
+            "sd_auto_prov_var",
+            "sd_auto_battle_var",
+            "sd_join_atk_var",
+            "sd_pause_pve_var",
+            "sd_pause_lead_var",
+            "sd_pause_all_var",
+            "sd_max_gen_var",
+            "sd_min_troops_var",
+            "sd_min_morale_var",
+            "sd_early_var",
+            "sd_closing_var",
+            "sd_battle_alert_var",
+            "sd_targets_var",
+            "sd_general_ids_var",
+            "sd_base_ids_var",
+            "cd_alert_only_var",
+            "cd_auto_reinf_var",
+            "cd_auto_battle_var",
+            "cd_auto_recall_var",
+            "cd_recall_grace_var",
+            "cd_in_time_var",
+            "cd_source_base_var",
+            "cd_general_ids_var",
+            "cd_watchlist_var",
+            "cd_min_troops_var",
+            "cd_min_morale_var",
+            "cd_max_travel_var",
+            "cd_max_fee_var",
+            "cd_alert_map_var",
+            "cd_alert_sup_var",
+            "cd_win_alert_var",
+            "cd_int_normal_var",
+            "cd_int_window_var",
         )
         for attr in traced_vars:
             var = getattr(self, attr, None)
@@ -263,6 +301,7 @@ class ProfileSyncMixin:
             "training": self._collect_training_profile_dict(),
             "civil_leveling": self._collect_civil_leveling_profile_dict(),
             "equip": self._collect_equip_profile_dict() if hasattr(self, "_collect_equip_profile_dict") else {},
+            "alliance_defense": self._collect_alliance_defense_profile_dict() if hasattr(self, "_collect_alliance_defense_profile_dict") else {},
         }
 
     def _apply_unified_profile(self, data: dict) -> list[str]:
@@ -335,6 +374,12 @@ class ProfileSyncMixin:
         if "nien_thu" in data and isinstance(data["nien_thu"], dict):
             self._apply_nien_thu_profile_dict(data["nien_thu"])
             loaded_sections.append("Niên Thú")
+
+        # 11b. Thủ Quận Thành & Huyện Thành Liên Minh (ADR-0062)
+        if "alliance_defense" in data and isinstance(data["alliance_defense"], dict):
+            if hasattr(self, "_apply_alliance_defense_profile_dict"):
+                self._apply_alliance_defense_profile_dict(data["alliance_defense"])
+                loaded_sections.append("Thủ Thành Liên Minh")
 
         # 12. Đào Tạo Tướng (Điểm Tướng Đài & Tụ Hiền Lâu)
         if "training" in data and isinstance(data["training"], dict):
