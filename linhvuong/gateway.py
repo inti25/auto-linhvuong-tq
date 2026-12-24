@@ -228,6 +228,83 @@ class GatewayClient:
             return inner
         return resp
 
+    @staticmethod
+    def _is_login_url(raw_url: Any) -> bool:
+        if not isinstance(raw_url, str) or not raw_url:
+            return False
+        u = raw_url.strip().lower()
+        return (
+            "/login.html" in u
+            or u.endswith("/login")
+            or "/login?" in u
+            or "pass.dipan.com" in u
+            or "loginapi.aspx" in u
+        )
+
+    @staticmethod
+    def _is_login_redirect_response(resp: Any) -> bool:
+        headers = getattr(resp, "headers", None)
+        location = (
+            (headers.get("Location") or headers.get("location"))
+            if hasattr(headers, "get")
+            else None
+        )
+        if getattr(resp, "status_code", None) in (301, 302, 303, 307, 308) and GatewayClient._is_login_url(location):
+            return True
+        if GatewayClient._is_login_url(getattr(resp, "url", "")):
+            return True
+        for hop in getattr(resp, "history", None) or ():
+            hop_headers = getattr(hop, "headers", None)
+            hop_loc = (
+                (hop_headers.get("Location") or hop_headers.get("location"))
+                if hasattr(hop_headers, "get")
+                else None
+            )
+            if GatewayClient._is_login_url(hop_loc):
+                return True
+        raw_text = (getattr(resp, "text", "") or "")[:2048].lower()
+        if ("<!doctype html" in raw_text or "<html" in raw_text) and (
+            "通行证登录" in raw_text or "loginapi.aspx" in raw_text or "/login.html" in raw_text
+        ):
+            return True
+        return False
+
+    @staticmethod
+    def _try_parse_json_silent(resp: Any) -> Optional[dict]:
+        try:
+            parsed = resp.json()
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            raw_sample = getattr(resp, "text", "") or ""
+            m = re.search(r"ret:\s*(-?\d+)", raw_sample)
+            if m:
+                return {"ret": int(m.group(1))}
+            return None
+
+    def _attempt_relogin(self, log_label: str, request_started_at: float) -> bool:
+        if not self.relogin_callback:
+            return False
+        relogin_ok = False
+        with self._relogin_lock:
+            now = time.time()
+            if self._last_relogin_time >= request_started_at or (now - self._last_relogin_time <= 3.0):
+                logger.info("Phiên vừa được làm mới bởi luồng khác. Đang gửi lại yêu cầu...")
+                self._user_id = None
+                return True
+            logger.info("Đang thử đăng nhập lại tài khoản...")
+            try:
+                relogin_ok = bool(self.relogin_callback())
+                if relogin_ok:
+                    self._last_relogin_time = time.time()
+                    self._user_id = None
+                    logger.info("Đăng nhập lại thành công! Đang gửi lại yêu cầu...")
+                else:
+                    logger.error("Đăng nhập lại thất bại.")
+            except Exception as ex:
+                logger.error(f"Lỗi khi thực hiện đăng nhập lại: {ex}")
+                relogin_ok = False
+        return relogin_ok
+
     def _try_proxy_failover(self) -> bool:
         if not (self.proxy_pool and getattr(self.session, "proxies", None)):
             return False
@@ -264,6 +341,7 @@ class GatewayClient:
         attempt = 0
         while attempt < self.max_retries:
             attempt += 1
+            request_started_at = time.time()
             try:
                 if method.upper() == "GET":
                     resp = self.session.get(url, params=params, headers=headers, timeout=self.timeout)
@@ -310,50 +388,54 @@ class GatewayClient:
                     self._sleep(0.5 * attempt)
                 continue
 
-            if resp.status_code not in (200, 400):
-                raw_sample = getattr(resp, "text", "")
-                sample = raw_sample[:200] if raw_sample else ""
-                logger.warning(f"Máy chủ trả về HTTP {resp.status_code} cho {log_label}: {sample}")
-                return None
+            session_expired = False
+            if resp.status_code == 401:
+                parsed_401 = self._try_parse_json_silent(resp)
+                if isinstance(parsed_401, dict) and parsed_401.get("ret") == RET_SESSION_EXPIRED:
+                    result = parsed_401
+                else:
+                    result = {"ret": RET_SESSION_EXPIRED, "msg": "HTTP 401"}
+                session_expired = True
+            elif self._is_login_redirect_response(resp):
+                result = {"ret": RET_SESSION_EXPIRED, "msg": "login_redirect"}
+                session_expired = True
+            else:
+                if resp.status_code not in (200, 400):
+                    raw_sample = getattr(resp, "text", "")
+                    sample = raw_sample[:200] if raw_sample else ""
+                    logger.warning(f"Máy chủ trả về HTTP {resp.status_code} cho {log_label}: {sample}")
+                    return None
+                result = self._parse_json_body(resp, log_label)
 
-            result = self._parse_json_body(resp, log_label)
+            if session_expired or (isinstance(result, dict) and result.get("ret") == RET_SESSION_EXPIRED):
+                logger.warning(f"Phiên đăng nhập đã hết hạn (mã ret={RET_SESSION_EXPIRED}) khi gọi {log_label}.")
+                if self.relogin_callback and not relogin_attempted:
+                    relogin_attempted = True
+                    if self._attempt_relogin(log_label, request_started_at):
+                        need_uid_refresh = (
+                            (isinstance(params, dict) and params.get("userId") in (0, "0"))
+                            or (isinstance(data, dict) and data.get("userId") in (0, "0"))
+                        )
+                        if need_uid_refresh:
+                            new_uid = self.get_user_id()
+                            if new_uid:
+                                if isinstance(params, dict) and params.get("userId") in (0, "0"):
+                                    params = dict(params)
+                                    params["userId"] = str(new_uid) if isinstance(params["userId"], str) else new_uid
+                                if isinstance(data, dict) and data.get("userId") in (0, "0"):
+                                    data = dict(data)
+                                    data["userId"] = str(new_uid) if isinstance(data["userId"], str) else new_uid
+                        attempt -= 1
+                        self._sleep(0.5)
+                        continue
+                return result
+
             if resp.status_code == 400:
                 if not isinstance(result, dict):
                     return None
                 # HTTP 400 JSON từ Server 58 (vd ret=8105, 8599, 8601) giữ nguyên để caller xử lý
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.debug(f"HTTP 400 JSON từ {log_label}: {result}")
-                return result
-
-            if isinstance(result, dict) and result.get("ret") == RET_SESSION_EXPIRED:
-                logger.warning(f"Phiên đăng nhập đã hết hạn (mã ret={RET_SESSION_EXPIRED}) khi gọi {log_label}.")
-                if self.relogin_callback and not relogin_attempted:
-                    relogin_attempted = True
-                    relogin_ok = False
-                    with self._relogin_lock:
-                        now = time.time()
-                        if now - self._last_relogin_time > 3.0:
-                            logger.info("Đang thử đăng nhập lại tài khoản...")
-                            try:
-                                relogin_ok = bool(self.relogin_callback())
-                                if relogin_ok:
-                                    self._last_relogin_time = time.time()
-                                    self._user_id = None
-                                    logger.info("Đăng nhập lại thành công! Đang gửi lại yêu cầu...")
-                                else:
-                                    logger.error("Đăng nhập lại thất bại.")
-                            except Exception as ex:
-                                logger.error(f"Lỗi khi thực hiện đăng nhập lại: {ex}")
-                                relogin_ok = False
-                        else:
-                            logger.info("Phiên vừa được làm mới bởi luồng khác. Đang gửi lại yêu cầu...")
-                            self._user_id = None
-                            relogin_ok = True
-
-                    if relogin_ok:
-                        attempt -= 1
-                        self._sleep(0.5)
-                        continue
                 return result
 
             if isinstance(result, dict):
@@ -427,6 +509,78 @@ class GatewayClient:
             sleep_fn=self._sleep,
             referer=referer,
         )
+
+    def get_html(
+        self,
+        path: str,
+        *,
+        params: Optional[dict] = None,
+        referer: Optional[str] = None,
+    ) -> Optional[str]:
+        """GET trang HTML nội bộ (vd /Interfaces/Alliance_npc_cities.aspx) với auto-relogin khi hết phiên."""
+        url = f"{self.base_url}{path}"
+        log_label = f"GET {path}"
+        headers = self._headers(referer=referer)
+        headers.pop("Content-Type", None)
+        relogin_attempted = False
+        failovers_used = 0
+        attempt = 0
+        while attempt < self.max_retries:
+            attempt += 1
+            request_started_at = time.time()
+            try:
+                resp = self.session.get(url, params=params, headers=headers, timeout=self.timeout)
+            except Exception as e:
+                logger.warning(f"Lỗi mạng khi gọi {log_label} (lần {attempt}/{self.max_retries}): {e}")
+                err_str = str(e).lower()
+                if (
+                    failovers_used < self.max_failovers
+                    and any(k in err_str for k in ("proxy", "connect", "timeout", "reset", "refused", "eof"))
+                    and self._try_proxy_failover()
+                ):
+                    failovers_used += 1
+                    attempt -= 1
+                    self._sleep(0.5)
+                    continue
+                if attempt < self.max_retries:
+                    self._sleep(0.5 * attempt)
+                continue
+
+            status = getattr(resp, "status_code", 200)
+            if status in (502, 504) and failovers_used < self.max_failovers:
+                if self._try_proxy_failover():
+                    failovers_used += 1
+                    attempt -= 1
+                    self._sleep(0.5)
+                    continue
+            if status in (502, 503, 504):
+                logger.warning(f"Máy chủ trả về HTTP {status} cho {log_label} (lần {attempt}/{self.max_retries})")
+                if attempt < self.max_retries:
+                    self._sleep(0.5 * attempt)
+                continue
+
+            if status == 401 or self._is_login_redirect_response(resp):
+                logger.warning(f"Phiên đăng nhập đã hết hạn (mã ret={RET_SESSION_EXPIRED}) khi gọi {log_label}.")
+                if self.relogin_callback and not relogin_attempted:
+                    relogin_attempted = True
+                    if self._attempt_relogin(log_label, request_started_at):
+                        attempt -= 1
+                        self._sleep(0.5)
+                        continue
+                return None
+
+            if status != 200:
+                logger.warning(f"Tải {path} thất bại (HTTP {status})")
+                return None
+
+            try:
+                resp.encoding = "utf-8"
+            except Exception:
+                pass
+            return getattr(resp, "text", "")
+
+        logger.error(f"Thất bại hoàn toàn sau {self.max_retries} lần gọi {log_label}")
+        return None
 
     def rest_get(
         self,

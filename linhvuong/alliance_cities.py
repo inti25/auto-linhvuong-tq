@@ -875,28 +875,35 @@ def fetch_alliance_county_cities(
         cached = cache.get_county_list(sid, ally_id)
         if cached is not None:
             return cached
-    url = f"{gateway.base_url}/Interfaces/Alliance_npc_cities.aspx"
-    sleep_fn = getattr(gateway, "_sleep", time.sleep)
-    items: Optional[list[CountyCitySummary]] = None
-    for attempt in range(max(1, int(max_attempts))):
-        try:
-            resp = gateway.session.get(url, timeout=getattr(gateway, "timeout", 30))
-            status = getattr(resp, "status_code", 200)
-            if status != 200:
-                logger.warning(f"Tải danh sách Huyện thành thất bại (HTTP {status}, lần {attempt + 1}/{max_attempts})")
-            else:
-                resp.encoding = "utf-8"
-                items = parse_alliance_county_cities_html(resp.text)
-                break
-        except Exception as exc:
-            logger.warning(f"Lỗi tải /Interfaces/Alliance_npc_cities.aspx (lần {attempt + 1}/{max_attempts}): {exc}")
-        if attempt + 1 < max_attempts:
+    get_html = getattr(gateway, "get_html", None)
+    if callable(get_html):
+        html = get_html("/Interfaces/Alliance_npc_cities.aspx")
+        if html is None:
+            return None
+        items = parse_alliance_county_cities_html(html)
+    else:
+        url = f"{gateway.base_url}/Interfaces/Alliance_npc_cities.aspx"
+        sleep_fn = getattr(gateway, "_sleep", time.sleep)
+        items = None
+        for attempt in range(max(1, int(max_attempts))):
             try:
-                sleep_fn(0.5 * (attempt + 1))
-            except Exception:
-                pass
-    if items is None:
-        return None
+                resp = gateway.session.get(url, timeout=getattr(gateway, "timeout", 30))
+                status = getattr(resp, "status_code", 200)
+                if status != 200:
+                    logger.warning(f"Tải danh sách Huyện thành thất bại (HTTP {status}, lần {attempt + 1}/{max_attempts})")
+                else:
+                    resp.encoding = "utf-8"
+                    items = parse_alliance_county_cities_html(resp.text)
+                    break
+            except Exception as exc:
+                logger.warning(f"Lỗi tải /Interfaces/Alliance_npc_cities.aspx (lần {attempt + 1}/{max_attempts}): {exc}")
+            if attempt + 1 < max_attempts:
+                try:
+                    sleep_fn(0.5 * (attempt + 1))
+                except Exception:
+                    pass
+        if items is None:
+            return None
 
     if cache is not None:
         for c in items:

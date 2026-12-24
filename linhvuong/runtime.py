@@ -748,6 +748,10 @@ class AccountSession:
                     proxy_pass=self.proxy_pass or None,
                 )
                 self.append_log("global", "✅ Tự động đăng nhập lại thành công!")
+                if self.status == "error":
+                    self.status = "connected"
+                    self.status_text = "Đã kết nối"
+                    self._emit("status_changed", self.get_status_snapshot())
                 reset_system_alert(self.account_key, "disconnect")
                 return True
             except Exception as ex:

@@ -3806,5 +3806,39 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     assert "JS_OK" in proc.stdout
 
 
+def test_account_session_relogin_recovers_error_status(tmp_path, monkeypatch):
+    import requests
+    from linhvuong.auth import LoginError
+    from linhvuong.runtime import AccountSession
+
+    attempts = [0]
+
+    def _flaky_login(*args, **kwargs):
+        attempts[0] += 1
+        if attempts[0] == 1:
+            raise LoginError("temporary network failure")
+
+    monkeypatch.setattr("linhvuong.runtime.login", _flaky_login)
+    monkeypatch.setattr("linhvuong.runtime.dispatch_system_alert", lambda *a, **kw: None)
+    monkeypatch.setattr("linhvuong.runtime.reset_system_alert", lambda *a, **kw: None)
+
+    sess = AccountSession(
+        "relog @ S53",
+        requests.Session(),
+        53,
+        "relog",
+        password="secret",
+        data_dir=tmp_path,
+    )
+    assert sess.gateway.relogin_callback is not None
+    assert sess.gateway.relogin_callback() is False
+    assert sess.status == "error"
+
+    assert sess.gateway.relogin_callback() is True
+    assert sess.status == "connected"
+    assert sess.status_text == "Đã kết nối"
+
+
+
 
 

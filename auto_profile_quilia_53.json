@@ -1,0 +1,2323 @@
+{
+  "version": 2,
+  "building": {
+    "slots": 3,
+    "auto_speedup": true,
+    "speedup_item": "Ngân Bảo",
+    "speedup_hours": 24.0,
+    "auto_boost": false,
+    "auto_comfort": true,
+    "even_upgrade": false,
+    "auto_open_box": true,
+    "box_max": 5,
+    "auto_fallback_box": true,
+    "interval": 60,
+    "cities": {
+      "21936": {
+        "name": "Sylveon",
+        "enabled": true,
+        "plans": [
+          {
+            "pid": 23,
+            "gid": 64,
+            "name": "集市 - Chợ",
+            "cur_lvl": 31,
+            "target_level": 1,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 0,
+            "gid": 55,
+            "name": "壁垒 - Bích Lũy",
+            "cur_lvl": 32,
+            "target_level": 33,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 3,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 40,
+            "target_level": 40,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 40,
+            "target_level": 40,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 39,
+            "target_level": 39,
+            "enabled": false,
+            "loop_enabled": false
+          },
+          {
+            "pid": 7,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 40,
+            "target_level": 40,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 12,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 20,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 21,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 26,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 27,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 2,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 8,
+            "gid": 54,
+            "name": "宫殿 - Cung Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 1,
+            "gid": 59,
+            "name": "太学殿 - Thái Học Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 28,
+            "gid": 69,
+            "name": "督军场 - Đốc Quân Trường",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 22,
+            "gid": 62,
+            "name": "幕僚邸 - Tụ Hiền Lâu",
+            "cur_lvl": 2,
+            "target_level": 2,
+            "enabled": false
+          },
+          {
+            "pid": 30,
+            "gid": 63,
+            "name": "将帅府 - Điểm Tướng Đài",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false,
+            "loop_enabled": false
+          }
+        ]
+      },
+      "21953": {
+        "name": "Leafeon",
+        "enabled": true,
+        "plans": [
+          {
+            "pid": 0,
+            "gid": 55,
+            "name": "壁垒 - Bích Lũy",
+            "cur_lvl": 32,
+            "target_level": 33,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 28,
+            "gid": 64,
+            "name": "集市 - Chợ",
+            "cur_lvl": 32,
+            "target_level": 1,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 3,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 7,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 12,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 20,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 22,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 23,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 26,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 27,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 2,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 1,
+            "gid": 59,
+            "name": "太学殿 - Thái Học Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 69,
+            "name": "督军场 - Đốc Quân Trường",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 8,
+            "gid": 54,
+            "name": "宫殿 - Cung Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 21,
+            "gid": 62,
+            "name": "幕僚邸 - Tụ Hiền Lâu",
+            "cur_lvl": 1,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 65,
+            "name": "中央驿所 - Dịch Trạm",
+            "cur_lvl": 33,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 30,
+            "gid": 63,
+            "name": "将帅府 - Điểm Tướng Đài",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false,
+            "loop_enabled": false
+          }
+        ]
+      },
+      "21996": {
+        "name": "Glaceon",
+        "enabled": true,
+        "plans": [
+          {
+            "pid": 22,
+            "gid": 64,
+            "name": "集市 - Chợ",
+            "cur_lvl": 31,
+            "target_level": 1,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 2,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 0,
+            "gid": 55,
+            "name": "壁垒 - Bích Lũy",
+            "cur_lvl": 32,
+            "target_level": 33,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 8,
+            "gid": 54,
+            "name": "宫殿 - Cung Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 1,
+            "gid": 59,
+            "name": "太学殿 - Thái Học Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 69,
+            "name": "督军场 - Đốc Quân Trường",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 3,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 7,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 12,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 23,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 26,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 27,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 20,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 28,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 0,
+            "enabled": false,
+            "loop_enabled": false
+          },
+          {
+            "pid": 30,
+            "gid": 63,
+            "name": "将帅府 - Điểm Tướng Đài",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false,
+            "loop_enabled": false
+          },
+          {
+            "pid": 21,
+            "gid": 62,
+            "name": "幕僚邸 - Tụ Hiền Lâu",
+            "cur_lvl": 1,
+            "target_level": 20,
+            "enabled": false
+          }
+        ]
+      },
+      "22031": {
+        "name": "Umbreon",
+        "enabled": true,
+        "plans": [
+          {
+            "pid": 0,
+            "gid": 55,
+            "name": "壁垒 - Bích Lũy",
+            "cur_lvl": 32,
+            "target_level": 30,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 21,
+            "gid": 64,
+            "name": "集市 - Chợ",
+            "cur_lvl": 31,
+            "target_level": 1,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 2,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 8,
+            "gid": 54,
+            "name": "宫殿 - Cung Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 69,
+            "name": "督军场 - Đốc Quân Trường",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 1,
+            "gid": 59,
+            "name": "太学殿 - Thái Học Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 22,
+            "gid": 63,
+            "name": "将帅府 - Điểm Tướng Đài",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false,
+            "loop_enabled": false
+          },
+          {
+            "pid": 3,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 7,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 12,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 23,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 26,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 27,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 20,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 28,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 30,
+            "gid": 62,
+            "name": "幕僚邸 - Tụ Hiền Lâu",
+            "cur_lvl": 1,
+            "target_level": 33,
+            "enabled": false
+          }
+        ]
+      },
+      "22040": {
+        "name": "Espeon",
+        "enabled": true,
+        "plans": [
+          {
+            "pid": 0,
+            "gid": 55,
+            "name": "壁垒 - Bích Lũy",
+            "cur_lvl": 31,
+            "target_level": 33,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "down"
+          },
+          {
+            "pid": 26,
+            "gid": 64,
+            "name": "集市 - Chợ",
+            "cur_lvl": 31,
+            "target_level": 1,
+            "enabled": true,
+            "loop_enabled": true,
+            "loop_min": 30,
+            "loop_max": 33,
+            "loop_direction": "up"
+          },
+          {
+            "pid": 2,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 57,
+            "name": "国库 - Quốc Khố",
+            "cur_lvl": 30,
+            "target_level": 30,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 69,
+            "name": "督军场 - Đốc Quân Trường",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 8,
+            "gid": 54,
+            "name": "宫殿 - Cung Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 59,
+            "name": "太学殿 - Thái Học Điện",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 3,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 7,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 12,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 23,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 27,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 1,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 28,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false
+          },
+          {
+            "pid": 20,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": true
+          },
+          {
+            "pid": 21,
+            "gid": 56,
+            "name": "高级民居 - Cao Cấp Dân Cư",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": true
+          },
+          {
+            "pid": 30,
+            "gid": 63,
+            "name": "将帅府 - Điểm Tướng Đài",
+            "cur_lvl": 33,
+            "target_level": 33,
+            "enabled": false,
+            "loop_enabled": false
+          },
+          {
+            "pid": 22,
+            "gid": 62,
+            "name": "幕僚邸 - Tụ Hiền Lâu",
+            "cur_lvl": 1,
+            "target_level": 30,
+            "enabled": false
+          }
+        ]
+      },
+      "22053": {
+        "name": "8",
+        "enabled": false,
+        "plans": [
+          {
+            "pid": 8,
+            "gid": 1,
+            "name": "官府 - Quan Phủ",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 13,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 14,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 15,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 16,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 17,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 18,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 19,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 23,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 25,
+            "gid": 4,
+            "name": "仓库 - Kho",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 29,
+            "gid": 7,
+            "name": "客栈 - Quán Trọ",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 28,
+            "gid": 9,
+            "name": "聚贤楼 - Tụ Hiền Lâu",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 0,
+            "gid": 2,
+            "name": "城墙 - Tường Thành",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 24,
+            "gid": 3,
+            "name": "民房 - Nhà Dân",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": true
+          },
+          {
+            "pid": 1,
+            "gid": 13,
+            "name": "兵器铺 - Xưởng Binh Khí",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 5,
+            "gid": 6,
+            "name": "大学殿 - Đại Học Điện",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 6,
+            "gid": 10,
+            "name": "点将台 - Điểm Tướng Đài",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 9,
+            "gid": 8,
+            "name": "酒馆 - Tửu Quán",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 10,
+            "gid": 16,
+            "name": "校场 - Binh Trường",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": false
+          },
+          {
+            "pid": 11,
+            "gid": 11,
+            "name": "市场 - Chợ",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": true
+          },
+          {
+            "pid": 12,
+            "gid": 12,
+            "name": "驿站 - Dịch Trạm",
+            "cur_lvl": 10,
+            "target_level": 10,
+            "enabled": true
+          }
+        ]
+      },
+      "-3035": {
+        "name": "Nup",
+        "enabled": false,
+        "plans": [
+          {
+            "pid": 1,
+            "gid": 18,
+            "name": "中军大帐 - Trung Quân Đại Trướng",
+            "cur_lvl": 28,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 2,
+            "gid": 20,
+            "name": "营寨驿站 - Dịch Trạm",
+            "cur_lvl": 29,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 3,
+            "gid": 21,
+            "name": "营寨仓库 - Kho",
+            "cur_lvl": 29,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 4,
+            "gid": 19,
+            "name": "营寨校场 - Binh Trường",
+            "cur_lvl": 31,
+            "target_level": 20,
+            "enabled": false
+          },
+          {
+            "pid": 0,
+            "gid": 17,
+            "name": "营寨栅栏 - Tường",
+            "cur_lvl": 28,
+            "target_level": 28,
+            "enabled": false
+          }
+        ]
+      }
+    }
+  },
+  "research": {
+    "art_speedup": false,
+    "even_research": false,
+    "interval": 60,
+    "city_id": 21953,
+    "techs": [
+      {
+        "id": 5,
+        "target_level": 33,
+        "name": "谋略技巧 - Mưu Lược",
+        "enabled": true,
+        "current_level": 33
+      },
+      {
+        "id": 23,
+        "target_level": 33,
+        "name": "骑兵熟练度 - Thành Thục Kỵ",
+        "enabled": true,
+        "current_level": 33
+      },
+      {
+        "id": 8,
+        "target_level": 33,
+        "name": "阵法技巧 - Trận Pháp",
+        "enabled": true,
+        "current_level": 33
+      },
+      {
+        "id": 20,
+        "target_level": 33,
+        "name": "骑兵行军术 - Hành Quân Kỵ",
+        "enabled": true,
+        "current_level": 31
+      },
+      {
+        "id": 22,
+        "target_level": 33,
+        "name": "骑兵防御术 - Phòng Ngự Kỵ",
+        "enabled": true,
+        "current_level": 30
+      },
+      {
+        "id": 1,
+        "target_level": 33,
+        "name": "种植技巧 - Trồng Trọt",
+        "enabled": false,
+        "current_level": 1
+      },
+      {
+        "id": 2,
+        "target_level": 33,
+        "name": "冶炼技巧 - Rèn Sắt",
+        "enabled": false,
+        "current_level": 2
+      },
+      {
+        "id": 3,
+        "target_level": 33,
+        "name": "挖掘技巧 - Đào Đá",
+        "enabled": false,
+        "current_level": 5
+      },
+      {
+        "id": 4,
+        "target_level": 33,
+        "name": "伐木技巧 - Chặt Cây",
+        "enabled": false,
+        "current_level": 5
+      },
+      {
+        "id": 6,
+        "target_level": 33,
+        "name": "侦察技巧 - Trinh Sát",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 7,
+        "target_level": 33,
+        "name": "统帅技巧 - Thống Soái",
+        "enabled": false,
+        "current_level": 30
+      },
+      {
+        "id": 9,
+        "target_level": 33,
+        "name": "拔营技巧 - Bạt Doanh",
+        "enabled": false,
+        "current_level": 18
+      },
+      {
+        "id": 10,
+        "target_level": 33,
+        "name": "储藏技巧 - Cất Trữ",
+        "enabled": false,
+        "current_level": 28
+      },
+      {
+        "id": 11,
+        "target_level": 33,
+        "name": "城建技巧 - Xây Thành",
+        "enabled": false,
+        "current_level": 20
+      },
+      {
+        "id": 12,
+        "target_level": 33,
+        "name": "战马驯服术 - Thuần Hóa Ngựa",
+        "enabled": false,
+        "current_level": 30
+      },
+      {
+        "id": 13,
+        "target_level": 33,
+        "name": "盔甲制造术 - Chế Khôi Giáp",
+        "enabled": false,
+        "current_level": 0
+      },
+      {
+        "id": 14,
+        "target_level": 33,
+        "name": "弓弩制造术 - Chế Cung Nỏ",
+        "enabled": false,
+        "current_level": 6
+      },
+      {
+        "id": 15,
+        "target_level": 33,
+        "name": "武器制造术 - Chế Vũ Khí",
+        "enabled": false,
+        "current_level": 0
+      },
+      {
+        "id": 16,
+        "target_level": 33,
+        "name": "弓手行军术 - Hành Quân Cung",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 17,
+        "target_level": 33,
+        "name": "弓手协作力 - Phối Hợp Cung",
+        "enabled": false,
+        "current_level": 9
+      },
+      {
+        "id": 18,
+        "target_level": 33,
+        "name": "弓手防御术 - Phòng Ngự Cung",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 19,
+        "target_level": 33,
+        "name": "弓手熟练度 - Thành Thục Cung",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 21,
+        "target_level": 33,
+        "name": "骑兵协作力 - Phối Hợp Kỵ",
+        "enabled": false,
+        "current_level": 18
+      },
+      {
+        "id": 24,
+        "target_level": 33,
+        "name": "步兵行军术 - Hành Quân Bộ",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 25,
+        "target_level": 33,
+        "name": "步兵协作力 - Phối Hợp Bộ",
+        "enabled": false,
+        "current_level": 8
+      },
+      {
+        "id": 26,
+        "target_level": 33,
+        "name": "步兵防御术 - Phòng Ngự Bộ",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 27,
+        "target_level": 33,
+        "name": "步兵熟练度 - Thành Thục Bộ",
+        "enabled": false,
+        "current_level": 24
+      },
+      {
+        "id": 28,
+        "target_level": 33,
+        "name": "抚民技巧 - Vỗ Về Dân",
+        "enabled": false,
+        "current_level": 30
+      },
+      {
+        "id": 29,
+        "target_level": 33,
+        "name": "城防技巧 - Thành Phòng",
+        "enabled": false,
+        "current_level": 0
+      }
+    ]
+  },
+  "resource": {
+    "gold_threshold": 10000,
+    "wood_pct": 10,
+    "iron_pct": 10,
+    "stone_pct": 10,
+    "food_pct": 30,
+    "gold_box_id": 24,
+    "resource_box_id": 24,
+    "auto_open_box": true,
+    "prefer_market_buy": true,
+    "auto_sell_resource": true,
+    "sell_threshold_pct": 95,
+    "resource_cities": [
+      21936,
+      21953,
+      21996,
+      22031,
+      22040
+    ]
+  },
+  "thao_phat": {
+    "target_infantry": 10000,
+    "target_cavalry": 0,
+    "target_archers": 10000,
+    "mission_id": 1,
+    "auto_recruit": true,
+    "auto_morale": true,
+    "min_morale": 100,
+    "interval": 60,
+    "city_id": 21953,
+    "generals": [
+      103782,
+      103242,
+      97400
+    ]
+  },
+  "goi_man": {
+    "city_id": 21953,
+    "radius": 10,
+    "interval": 30,
+    "target_types": [
+      301
+    ],
+    "generals": [
+      97403,
+      98422,
+      99521,
+      103243,
+      103245,
+      103274,
+      103276,
+      99524,
+      97401,
+      97404
+    ],
+    "target_infantry": 0,
+    "target_cavalry": 20000,
+    "target_archers": 0,
+    "auto_recruit": true,
+    "auto_morale": true,
+    "even_troops": true,
+    "min_morale": 100,
+    "auto_swap_tactician": true,
+    "min_tactician_stamina": 30,
+    "attack_action_mode": "adaptive",
+    "caller_enabled": false,
+    "caller_username": "quilia00",
+    "scan_full_map": true
+  },
+  "binh_man": {
+    "interval": 40,
+    "current_base_id": 21936,
+    "bases": {
+      "21936": {
+        "name": "Sylveon",
+        "enabled": true,
+        "mode": 2,
+        "radius": 45,
+        "camp_id": 21936,
+        "parent_city_id": 21936,
+        "stamina_threshold": 20,
+        "army_threshold": 100,
+        "target_types": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "generals": [
+          110514,
+          110538,
+          106345,
+          106349,
+          106353,
+          106412,
+          106416,
+          106418,
+          99056,
+          86170
+        ],
+        "target_infantry": 0,
+        "target_cavalry": 77000,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": true,
+        "min_morale": 95,
+        "auto_swap_tactician": true,
+        "min_tactician_stamina": 30,
+        "attack_action_mode": "adaptive"
+      },
+      "21953": {
+        "name": "Leafeon",
+        "enabled": false,
+        "mode": 2,
+        "radius": 45,
+        "camp_id": 21953,
+        "parent_city_id": 21936,
+        "stamina_threshold": 20,
+        "army_threshold": 100,
+        "target_types": [
+          301,
+          1,
+          2,
+          3
+        ],
+        "generals": [
+          97403,
+          98422,
+          99521,
+          103243,
+          103245,
+          103274,
+          103276,
+          99524,
+          97401,
+          97404
+        ],
+        "target_infantry": 0,
+        "target_cavalry": 20000,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": true,
+        "min_morale": 100,
+        "auto_swap_tactician": true,
+        "min_tactician_stamina": 20,
+        "attack_action_mode": "adaptive"
+      },
+      "21996": {
+        "name": "Glaceon",
+        "enabled": true,
+        "mode": 2,
+        "radius": 45,
+        "camp_id": 21996,
+        "parent_city_id": 21936,
+        "stamina_threshold": 20,
+        "army_threshold": 100,
+        "target_types": [
+          301,
+          3,
+          4,
+          6,
+          8
+        ],
+        "generals": [
+          103244,
+          103246,
+          103247,
+          103254,
+          101289,
+          101290,
+          101291,
+          99522,
+          99525,
+          99526
+        ],
+        "target_infantry": 0,
+        "target_cavalry": 42000,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": true,
+        "min_morale": 100,
+        "auto_swap_tactician": true,
+        "min_tactician_stamina": 20,
+        "attack_action_mode": "adaptive"
+      },
+      "22031": {
+        "name": "Umbreon",
+        "enabled": true,
+        "mode": 2,
+        "radius": 50,
+        "camp_id": 22031,
+        "parent_city_id": 21936,
+        "stamina_threshold": 20,
+        "army_threshold": 100,
+        "target_types": [
+          301,
+          3,
+          4,
+          6,
+          8
+        ],
+        "generals": [
+          103168,
+          103170,
+          103171,
+          103172,
+          103175,
+          103177,
+          103178,
+          103180,
+          101292,
+          101293
+        ],
+        "target_infantry": 0,
+        "target_cavalry": 42000,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": true,
+        "min_morale": 100,
+        "auto_swap_tactician": true,
+        "min_tactician_stamina": 20,
+        "attack_action_mode": "adaptive"
+      },
+      "22040": {
+        "name": "Espeon",
+        "enabled": true,
+        "mode": 2,
+        "radius": 40,
+        "camp_id": 22040,
+        "parent_city_id": 21936,
+        "stamina_threshold": 20,
+        "army_threshold": 100,
+        "target_types": [
+          301,
+          3,
+          4,
+          6,
+          8
+        ],
+        "generals": [
+          104488,
+          104492,
+          104497,
+          104502,
+          104513,
+          104639,
+          104640,
+          104643,
+          104644,
+          104645
+        ],
+        "target_infantry": 0,
+        "target_cavalry": 42000,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": true,
+        "min_morale": 100,
+        "auto_swap_tactician": true,
+        "min_tactician_stamina": 20,
+        "attack_action_mode": "adaptive"
+      },
+      "22053": {
+        "name": "8",
+        "enabled": false,
+        "mode": 2,
+        "radius": 50,
+        "camp_id": null,
+        "parent_city_id": null,
+        "stamina_threshold": 10,
+        "army_threshold": 10,
+        "target_types": [
+          7,
+          8,
+          9,
+          10
+        ],
+        "generals": [],
+        "target_infantry": 0,
+        "target_cavalry": 0,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": false,
+        "min_morale": 100,
+        "auto_swap_tactician": false,
+        "min_tactician_stamina": 30,
+        "attack_action_mode": "adaptive"
+      },
+      "-3035": {
+        "name": "Nup",
+        "enabled": false,
+        "mode": 1,
+        "radius": 45,
+        "camp_id": -3035,
+        "parent_city_id": null,
+        "stamina_threshold": 30,
+        "army_threshold": 30,
+        "target_types": [
+          7,
+          8,
+          9,
+          10
+        ],
+        "generals": [],
+        "target_infantry": 0,
+        "target_cavalry": 0,
+        "target_archers": 0,
+        "auto_recruit": true,
+        "auto_morale": true,
+        "even_troops": false,
+        "min_morale": 95,
+        "auto_swap_tactician": false,
+        "min_tactician_stamina": 30,
+        "attack_action_mode": "adaptive"
+      }
+    }
+  },
+  "logistics": {
+    "amount": 90000,
+    "auto_daily_reward": true,
+    "auto_explore": true,
+    "explore_use_whip": false,
+    "explore_use_coin": false,
+    "explore_turns": 5,
+    "transfer_mode": "market",
+    "transfer_orders": [
+      {
+        "from_city_id": 21936,
+        "to_city_id": 21953,
+        "army_id": 350,
+        "amount": 90000
+      }
+    ],
+    "transfer_interval": 1500,
+    "army_transfer_from_city_id": 21936,
+    "army_transfer_to_city_id": 22040,
+    "army_transfer_weapon_id": 406,
+    "army_transfer_general_ids": [],
+    "army_transfer_loop": true,
+    "tribute_enabled": false,
+    "tribute_building_gid": 1,
+    "notify_general_visit": true
+  },
+  "ditrai": {
+    "dest_x": null,
+    "dest_y": null
+  },
+  "combat": {
+    "auto_counter_formation": true,
+    "formation_window_seconds": 60,
+    "attack_action_mode": "adaptive",
+    "skip_confused_enemy": false,
+    "leave_boss_last": false,
+    "auto_cleanse_confusion": false,
+    "emergency_retreat_threshold": 70,
+    "stratagem_id": 0,
+    "auto_capture_boss": false,
+    "capture_boss_max_morale": 90
+  },
+  "crafting": {
+    "cities": {
+      "21936": {
+        "city_id": 21936,
+        "weapon_ids": [
+          406
+        ],
+        "amount": 1000,
+        "interval": 90,
+        "enabled": false
+      },
+      "21953": {
+        "city_id": 21953,
+        "weapon_ids": [
+          406
+        ],
+        "amount": 1000,
+        "interval": 90,
+        "enabled": false
+      },
+      "21996": {
+        "city_id": 21996,
+        "weapon_ids": [
+          406
+        ],
+        "amount": 1000,
+        "interval": 90,
+        "enabled": true
+      },
+      "22031": {
+        "city_id": 22031,
+        "weapon_ids": [
+          406
+        ],
+        "amount": 1000,
+        "interval": 90,
+        "enabled": true
+      }
+    }
+  },
+  "army_upgrade": {
+    "items": []
+  },
+  "notifications": {
+    "desktop_enabled": false,
+    "sound_enabled": false,
+    "web_enabled": true,
+    "telegram_enabled": true,
+    "telegram_alert_captcha": true,
+    "telegram_alert_disconnect": true,
+    "telegram_alert_general_visit": true,
+    "alliance_defense_alert_enabled": true,
+    "telegram_alert_alliance_defense": true,
+    "attack_alert_enabled": true,
+    "attack_alert_pvp_only": true,
+    "attack_check_interval_minutes": 5,
+    "equipment_shortage_alert_enabled": true,
+    "boss_alert_enabled": false,
+    "telegram_bot_token": "6565296312:AAHmIL0gk6r03AyHIOjkxirx5u4NgrOGVM4",
+    "telegram_chat_id": "@inti_pokemmo"
+  },
+  "nien_thu": {
+    "city_id": 21953,
+    "generals": [
+      103781
+    ],
+    "target_infantry": 0,
+    "target_cavalry": 40000,
+    "target_archers": 0,
+    "auto_recruit": true,
+    "auto_morale": true,
+    "min_morale": 95,
+    "speed_up_march": false,
+    "speed_up_return": false,
+    "stop_on_jade": false,
+    "use_world_chat": true,
+    "run_immediately": true,
+    "enabled": false
+  },
+  "training": {
+    "enabled": true,
+    "vo_general_ids": [
+      86170
+    ],
+    "van_general_ids": [
+      98270
+    ]
+  },
+  "civil_leveling": {
+    "target_level": 200,
+    "interval": 30,
+    "cities": {
+      "21936": {
+        "city_id": 21936,
+        "name": "Sylveon",
+        "mayor_enabled": true,
+        "advisor_enabled": true
+      },
+      "21953": {
+        "city_id": 21953,
+        "name": "Leafeon",
+        "mayor_enabled": true,
+        "advisor_enabled": true
+      },
+      "21996": {
+        "city_id": 21996,
+        "name": "Glaceon",
+        "mayor_enabled": true,
+        "advisor_enabled": true
+      },
+      "22031": {
+        "city_id": 22031,
+        "name": "Umbreon",
+        "mayor_enabled": true,
+        "advisor_enabled": true
+      },
+      "22040": {
+        "city_id": 22040,
+        "name": "Espeon",
+        "mayor_enabled": true,
+        "advisor_enabled": true
+      },
+      "22053": {
+        "city_id": 22053,
+        "name": "8",
+        "mayor_enabled": false,
+        "advisor_enabled": false
+      }
+    }
+  },
+  "equip": {
+    "vo_stat_priority": "132",
+    "van_stat_priority": "213"
+  },
+  "alliance_defense": {
+    "shire": {
+      "enabled": false,
+      "alert_only": true,
+      "join_attack_events": false,
+      "auto_enroll": false,
+      "auto_battle": true,
+      "selected_base_ids": [
+        21953
+      ],
+      "general_ids": [],
+      "target_shire_ids": [],
+      "max_generals_per_shire": 5,
+      "min_troops": 1000,
+      "min_morale": 80,
+      "auto_provision": true,
+      "early_alert_minutes": [
+        60,
+        30,
+        15
+      ],
+      "closing_alert_minutes": [
+        15,
+        5
+      ],
+      "battle_alert_minutes": [
+        30,
+        10,
+        5
+      ],
+      "pause_pve_for_shire_defense": true,
+      "pause_pve_lead_minutes": 20,
+      "pause_all_pve_on_shire_defense": false
+    },
+    "county": {
+      "enabled": false,
+      "alert_only": true,
+      "watchlist_nids": [],
+      "poll_interval_normal_sec": 300,
+      "poll_interval_window_sec": 45,
+      "window_early_alert_minutes": [
+        30,
+        10
+      ],
+      "alert_map_rob_window": false,
+      "alert_supply_rob_window": false,
+      "auto_reinforce": false,
+      "auto_battle": true,
+      "auto_recall": true,
+      "recall_grace_minutes": 8,
+      "source_base_id": null,
+      "general_ids": [],
+      "min_troops": 10000,
+      "min_morale": 80,
+      "max_travel_minutes": 60,
+      "max_money_fee": 0,
+      "only_if_arrives_in_time": true
+    }
+  }
+}

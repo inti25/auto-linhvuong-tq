@@ -3,9 +3,13 @@ from linhvuong.gateway import GatewayClient
 
 
 class MockRawResponse:
-    def __init__(self, text, status_code=200):
+    def __init__(self, text, status_code=200, url="", history=None, headers=None):
         self.text = text
         self.status_code = status_code
+        self.url = url
+        self.history = list(history) if history is not None else []
+        self.headers = dict(headers) if headers is not None else {}
+        self.encoding = None
 
     def json(self):
         import json
@@ -16,9 +20,16 @@ class MockSession:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = []
+        self.get_calls = []
 
     def post(self, url, data=None, headers=None, timeout=None):
         self.calls.append((url, data))
+        if self.responses:
+            return self.responses.pop(0)
+        return MockRawResponse('{"ret": 0}')
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.get_calls.append((url, params))
         if self.responses:
             return self.responses.pop(0)
         return MockRawResponse('{"ret": 0}')
@@ -288,3 +299,143 @@ def test_call_read_fn_retries_validator_captcha_and_exhaustion():
     gw._city_context_lock.release()
     with gateway_city_context(object()):
         pass
+
+
+def test_gateway_rest_http_401_triggers_relogin_and_retries():
+    session = MockSession([
+        MockRawResponse('{"ret":198599,"msg":"未登录"}', status_code=401),
+        MockRawResponse('{"ret": 0, "data": {"ok": 1}}', status_code=200),
+    ])
+    session.cookies = {"uid": "4954"}
+    relogin_called = []
+    client = GatewayClient(
+        53,
+        session,
+        sleep=lambda _s: None,
+        relogin_callback=lambda: relogin_called.append(True) or True,
+    )
+    res = client.page_building(21936)
+    assert len(relogin_called) == 1
+    assert res == {"ret": 0, "ok": 1}
+    assert len(session.get_calls) == 2
+
+
+def test_gateway_rest_http_401_without_relogin_returns_198599():
+    for body in ('{"ret":198599,"msg":"未登录"}', "", "<html>Unauthorized</html>"):
+        s_none = MockSession([MockRawResponse(body, status_code=401)])
+        gw_none = GatewayClient(53, s_none, sleep=lambda _s: None, relogin_callback=None)
+        res_none = gw_none.rest_get("/api/resource/info", {"userId": 4954, "cityTentId": 21936})
+        assert isinstance(res_none, dict)
+        assert res_none.get("ret") == 198599
+
+        s_fail = MockSession([MockRawResponse(body, status_code=401)])
+        gw_fail = GatewayClient(53, s_fail, sleep=lambda _s: None, relogin_callback=lambda: False)
+        res_fail = gw_fail.rest_get("/api/resource/info", {"userId": 4954, "cityTentId": 21936})
+        assert isinstance(res_fail, dict)
+        assert res_fail.get("ret") == 198599
+        assert len(s_fail.get_calls) == 1
+
+
+def test_gateway_ashx_login_html_redirect_triggers_relogin_and_retries():
+    login_html = (
+        '<!DOCTYPE html><html lang="zh-CN"><head>'
+        '<title>通行证登录 - 兵临城下</title></head></html>'
+    )
+    redirect_hop = MockRawResponse("", status_code=302, headers={"Location": "/login.html"})
+
+    cases = [
+        # Case 1: HTML marker alone
+        MockRawResponse(login_html, status_code=200),
+        # Case 2: final url points to /login.html
+        MockRawResponse("<html></html>", status_code=200, url="http://sg53.dipan.com/login.html"),
+        # Case 3: redirect history contains 302 -> /login.html
+        MockRawResponse("<html></html>", status_code=200, history=[redirect_hop]),
+    ]
+    for bad_resp in cases:
+        session = MockSession([
+            bad_resp,
+            MockRawResponse('{"ret": 0, "left": 100}', status_code=200),
+        ])
+        relogin_called = []
+        client = GatewayClient(
+            53,
+            session,
+            sleep=lambda _s: None,
+            relogin_callback=lambda: relogin_called.append(True) or True,
+        )
+        res = client.call("Common.ashx", 140, {"lAction": "0", "lParam": "0", "_": ""})
+        assert len(relogin_called) == 1
+        assert res == {"ret": 0, "left": 100}
+        assert len(session.calls) == 2
+
+    # Non-idempotent OPT.ashx?id=6 must also relogin and retry once on login HTML redirect
+    s_non_idem = MockSession([
+        MockRawResponse(login_html, status_code=200, url="http://sg53.dipan.com/login.html"),
+        MockRawResponse('{"ret": 0}', status_code=200),
+    ])
+    non_idem_relogins = []
+    gw_non_idem = GatewayClient(
+        53,
+        s_non_idem,
+        sleep=lambda _s: None,
+        relogin_callback=lambda: non_idem_relogins.append(True) or True,
+    )
+    assert gw_non_idem.call("OPT.ashx", 6, {"tid": "22040"}) == {"ret": 0}
+    assert len(non_idem_relogins) == 1
+    assert len(s_non_idem.calls) == 2
+
+
+def test_gateway_slow_concurrent_request_before_relogin_skips_duplicate_relogin(monkeypatch):
+    import linhvuong.gateway as gw_mod
+
+    clock = [1000.0]
+    monkeypatch.setattr(gw_mod.time, "time", lambda: clock[0])
+
+    relogin_called = []
+    calls = []
+
+    class SlowSession:
+        def post(self, url, data=None, headers=None, timeout=None):
+            calls.append(url)
+            if len(calls) == 1:
+                # Simulate another thread finishing relogin at t=1001 while this request was in flight,
+                # and this slow response only arriving at t=1010 (> 3s later).
+                client._last_relogin_time = 1001.0
+                clock[0] = 1010.0
+                return MockRawResponse("{ret:198599}", status_code=200)
+            return MockRawResponse('{"ret": 0, "msg": "ok"}', status_code=200)
+
+    client = GatewayClient(
+        53,
+        SlowSession(),
+        sleep=lambda _s: None,
+        relogin_callback=lambda: relogin_called.append(True) or True,
+    )
+    res = client.call("OPT.ashx", 65, {"pid": "1"})
+    assert len(relogin_called) == 0
+    assert res == {"ret": 0, "msg": "ok"}
+    assert len(calls) == 2
+
+
+def test_gateway_get_html_retries_after_login_redirect():
+    login_html = (
+        '<!DOCTYPE html><html lang="zh-CN"><head>'
+        '<title>通行证登录 - 兵临城下</title></head></html>'
+    )
+    real_html = "<table><tr><td>1</td></tr></table>"
+    session = MockSession([
+        MockRawResponse(login_html, status_code=200, url="http://sg53.dipan.com/login.html"),
+        MockRawResponse(real_html, status_code=200, url="http://sg53.dipan.com/Interfaces/Alliance_npc_cities.aspx"),
+    ])
+    relogin_called = []
+    client = GatewayClient(
+        53,
+        session,
+        sleep=lambda _s: None,
+        relogin_callback=lambda: relogin_called.append(True) or True,
+    )
+    html = client.get_html("/Interfaces/Alliance_npc_cities.aspx")
+    assert html == real_html
+    assert len(relogin_called) == 1
+    assert len(session.get_calls) == 2
+

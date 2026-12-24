@@ -743,3 +743,56 @@ def test_review_fixes_app_js_no_stray_battle_subtab_bar():
         idx = js.index(f"function {fn_name}(")
         snippet = js[idx:idx + 1200]
         assert "renderBattleSubTabBar()" not in snippet, f"Stray renderBattleSubTabBar() in {fn_name}"
+
+
+def test_fetch_alliance_county_cities_uses_get_html_and_recovers_from_login_redirect():
+    from linhvuong.gateway import GatewayClient
+
+    login_html = (
+        '<!DOCTYPE html><html lang="zh-CN"><head>'
+        '<title>通行证登录 - 兵临城下</title></head></html>'
+    )
+    real_html = """
+    <table>
+      <tr><td>STT</td></tr>
+      <tr><td width="10%">1</td><td class="yellow11">荆州</td>
+      <td><a onclick="Dipan.SanGuo.Map.GoToMap(1025932);return false;">x</a></td>
+      <td>等级33</td><td>等级1</td></tr>
+    </table>
+    """
+
+    class _Resp:
+        def __init__(self, text, status_code=200, url=""):
+            self.text = text
+            self.status_code = status_code
+            self.url = url
+            self.history = []
+            self.headers = {}
+            self.encoding = None
+
+    class _Sess:
+        def __init__(self):
+            self.responses = [
+                _Resp(login_html, 200, "http://sg53.dipan.com/login.html"),
+                _Resp(real_html, 200, "http://sg53.dipan.com/Interfaces/Alliance_npc_cities.aspx"),
+            ]
+            self.calls = 0
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    sess = _Sess()
+    relogins = []
+    gw = GatewayClient(
+        53,
+        sess,
+        sleep=lambda _s: None,
+        relogin_callback=lambda: relogins.append(True) or True,
+    )
+    cities = fetch_alliance_county_cities(gw, force=True)
+    assert len(relogins) == 1
+    assert sess.calls == 2
+    assert cities is not None and len(cities) == 1
+    assert cities[0].mid == 1025932
+
