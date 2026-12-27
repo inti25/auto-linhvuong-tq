@@ -2144,3 +2144,109 @@ def test_run_server_bulk_open_guards_city_switch_and_holds_city_context():
         assert res["last_ret"] == ret_code
         if ret_code == 110:
             assert stop_ev.is_set() is True
+
+
+def test_run_batch_open_chest_bulk_uses_v8_timestamp_request_id_synced_to_server_time():
+    """Optimization.js?v=20261223-retire1 yêu cầu requestId nhúng Unix timestamp theo serverTime và version '8' tại index 14."""
+    import re
+    import time
+
+    mocked_server_now = int(time.time()) + 7200  # Lệch đồng hồ máy chủ +2 giờ
+    captured_ids: list[str] = []
+
+    class _V8Server:
+        def post(self, url, data=None, headers=None, timeout=None):
+            key = url.split("/GateWay/")[1] if "/GateWay/" in url else "/" + url.split("://", 1)[1].split("/", 1)[1]
+            if key == "/api/city/current":
+                return Resp({"ret": 0})
+            if key == "Optimization.ashx?action=capabilities":
+                return Resp({
+                    "ret": 0,
+                    "serverTime": mocked_server_now,
+                    "bulkEnabled": True,
+                    "bulkMax": 99,
+                    "bulkAllowed": [2],
+                })
+            if key == "Optimization.ashx?action=bulk-start":
+                req_id = (data or {}).get("requestId", "")
+                captured_ids.append(req_id)
+                valid_fmt = bool(re.match(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", req_id, re.I))
+                if not valid_fmt or req_id[14] != "8":
+                    return Resp({"ret": 8111, "errMsg": "旧版或已过期请求不能重新提交，请核对库存后重新操作。"})
+                embedded_ts = int(req_id[:8] + req_id[9:11])
+                age = mocked_server_now - embedded_ts
+                if not (-60 <= age < 21600):
+                    return Resp({"ret": 8111, "errMsg": "旧版或已过期请求不能重新提交，请核对库存后重新操作。"})
+                return Resp({
+                    "ret": 0,
+                    "requestId": req_id,
+                    "boxId": 2,
+                    "planned": 5,
+                    "completed": 5,
+                    "state": 1,
+                })
+            return Resp({"ret": 0})
+
+    gw = GatewayClient(57, _V8Server(), sleep=lambda _s: None)
+    summary = run_batch_open_chest(
+        gateway=gw,
+        chest_name="古器之囊 - Cổ Khí Bảo Nang",
+        times=5,
+        city_id=15237,
+    )
+
+    assert summary["success_count"] == 5
+    assert summary["failed_count"] == 0
+    assert summary["aborted_reason"] is None
+    assert len(captured_ids) == 1
+    req_id = captured_ids[0]
+    assert req_id[14] == "8"
+    assert abs(int(req_id[:8] + req_id[9:11]) - mocked_server_now) <= 5
+
+
+def test_run_server_bulk_open_stops_immediately_on_poll_8111_and_captcha():
+    """Khi bulk-status trả 8111/8110 hoặc Captcha (110), phải dừng ngay sau 1 lần poll."""
+    import threading
+    from linhvuong.tasks.building import _run_server_bulk_open
+
+    for poll_ret, expected_failed, expected_abort in ((8111, 1, None), (110, 0, "captcha")):
+        poll_calls = 0
+        stop_ev = threading.Event()
+        logs: list[str] = []
+
+        class _PollGw:
+            _sleep = staticmethod(lambda _s: None)
+
+            def set_current_city(self, _cid):
+                return {"ret": 0}
+
+            def optimization(self, action, payload=None):
+                nonlocal poll_calls
+                if action == "bulk-start":
+                    return {"ret": 0, "state": 0, "completed": 0, "planned": 5}
+                if action == "bulk-status":
+                    poll_calls += 1
+                    return {"ret": poll_ret, "errMsg": "expired" if poll_ret == 8111 else ""}
+                return {"ret": 0}
+
+        res = _run_server_bulk_open(
+            gateway=_PollGw(),
+            chest_name="古器之囊 - Cổ Khí Bảo Nang",
+            box_id=2,
+            times=5,
+            bulk_max=10,
+            city_id=15237,
+            city_name="Blastoise",
+            stop_event=stop_ev,
+            on_log=logs.append,
+            on_progress=None,
+        )
+
+        assert poll_calls == 1
+        assert res["failed_count"] == expected_failed
+        assert res["aborted_reason"] == expected_abort
+        assert res["last_ret"] == poll_ret
+        if poll_ret == 110:
+            assert stop_ev.is_set() is True
+            assert not any("thất bại" in m for m in logs)
+

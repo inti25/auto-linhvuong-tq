@@ -247,21 +247,46 @@ def open_single_chest(
     return False, ret, f"Mở thất bại (mã {ret}{f': {err_msg}' if err_msg else ''})"
 
 
+def _build_bulk_request_id(
+    server_time_offset: float = 0.0,
+    *,
+    now_fn: Callable[[], float] = time.time,
+) -> str:
+    """Tạo requestId chuẩn Optimization.js (v20261223-retire1): nhúng Unix timestamp
+    đồng bộ với serverTime vào 10 ký tự đầu và đặt version '8' tại index 14."""
+    raw = str(uuid.uuid4())
+    ts = max(0, int(now_fn() + float(server_time_offset)))
+    stamp = f"{ts:010d}"
+    return f"{stamp[:8]}-{stamp[8:10]}{raw[11:14]}8{raw[15:]}"
+
+
 def _resolve_bulk_policy(
     gateway: GatewayClient, box_id: int, api_type: int
-) -> tuple[bool, int]:
-    """Kiểm tra box_id có hỗ trợ Optimization.ashx?action=bulk-start hay phải mở từng cái."""
+) -> tuple[bool, int, float]:
+    """Kiểm tra box_id có hỗ trợ Optimization.ashx?action=bulk-start hay phải mở từng cái,
+    đồng thời tính độ lệch đồng hồ serverTime so với máy cục bộ."""
     if api_type != 48 or box_id == 53:
-        return False, 1
+        return False, 1, 0.0
+    t_before = time.time()
     caps = gateway.optimization("capabilities")
+    t_after = time.time()
     if isinstance(caps, dict) and int(caps.get("ret", -1)) == 0:
+        server_time_offset = 0.0
+        raw_server_time = caps.get("serverTime")
+        if raw_server_time is not None:
+            try:
+                server_ts = float(raw_server_time)
+                if server_ts > 0:
+                    server_time_offset = server_ts - ((t_before + t_after) / 2.0)
+            except (ValueError, TypeError):
+                server_time_offset = 0.0
         if not caps.get("bulkEnabled", False):
-            return False, 1
+            return False, 1, server_time_offset
         allowed = caps.get("bulkAllowed")
         bulk_max = max(1, int(caps.get("bulkMax", 99)))
         if isinstance(allowed, list):
-            return (box_id in {int(x) for x in allowed}), bulk_max
-    return (box_id in BULK_DEFAULT_ALLOWED_IDS), 99
+            return (box_id in {int(x) for x in allowed}), bulk_max, server_time_offset
+    return (box_id in BULK_DEFAULT_ALLOWED_IDS), 99, 0.0
 
 
 def _run_server_bulk_open(
@@ -275,6 +300,7 @@ def _run_server_bulk_open(
     stop_event: Optional[threading.Event],
     on_log: Optional[Callable[[str], None]],
     on_progress: Optional[Callable[[int, int, float], None]],
+    server_time_offset: float = 0.0,
 ) -> dict[str, Any]:
     """Mở rương theo lô qua Optimization.ashx?action=bulk-start + bulk-status (Server 58+)."""
     target_cid = int(city_id or 0)
@@ -287,7 +313,7 @@ def _run_server_bulk_open(
 
     while success_count < times and not (stop_event and stop_event.is_set()):
         chunk = min(bulk_max, times - success_count)
-        req_id = str(uuid.uuid4())
+        req_id = _build_bulk_request_id(server_time_offset)
         payload = {
             "requestId": req_id,
             "boxId": str(box_id),
@@ -339,13 +365,23 @@ def _run_server_bulk_open(
                     continue
                 st_ret = int(st.get("ret", -1))
                 last_ret = st_ret
+                if st_ret in (110, RET_CAPTCHA_REQUIRED):
+                    aborted_reason = "captcha"
+                    data = st
+                    if stop_event is not None:
+                        stop_event.set()
+                    break
                 if st_ret == 0:
                     data = st
                     if int(st.get("state", 0)) != 0:
                         break
-                elif st_ret == 8109:
-                    # Job chưa được Server tiếp nhận
+                elif st_ret in (8109, 8110, 8111):
+                    # Job chưa được Server tiếp nhận hoặc đã hết hạn / phiên bản cũ
+                    data = st
                     break
+
+        if aborted_reason == "captcha":
+            break
 
         ret = int(data.get("ret", -1))
         last_ret = ret
@@ -436,7 +472,7 @@ def run_batch_open_chest(
         else:
             box_id = int(chest_info)
             api_type = 48
-        use_bulk, bulk_max = _resolve_bulk_policy(gateway, box_id, api_type)
+        use_bulk, bulk_max, server_time_offset = _resolve_bulk_policy(gateway, box_id, api_type)
         if use_bulk:
             return _run_server_bulk_open(
                 gateway=gateway,
@@ -449,6 +485,7 @@ def run_batch_open_chest(
                 stop_event=stop_event,
                 on_log=on_log,
                 on_progress=on_progress,
+                server_time_offset=server_time_offset,
             )
 
     task_queue: queue.Queue[int] = queue.Queue()

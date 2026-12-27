@@ -321,6 +321,7 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 ```json
 {
   "ret": 0,
+  "serverTime": 1798333865,
   "version": 1,
   "capabilities": 15,
   "queueLimit": 50,
@@ -339,7 +340,8 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 ```
 
 #### `POST /GateWay/Optimization.ashx?action=bulk-start` & `bulk-status`
-- Request form `bulk-start`: `requestId=<UUID4-with-dashes>&boxId=<id>&limit=<1..99>&cityId=<cid>`
+- Request form `bulk-start`: `requestId=<timestamp-v8-UUID>&boxId=<id>&limit=<1..99>&cityId=<cid>`
+  - Theo `Optimization.js?v=20261223-retire1`, `requestId` phải là UUID 36 ký tự nhúng Unix timestamp (giây, đồng bộ với `capabilities.serverTime`) ở `[:8]` + `[9:11]` và chữ số `'8'` ở vị trí index `14` (ví dụ `17983339-11a1-8eaf-956a-3a10356d4eba`). UUIDv4 thuần sẽ bị từ chối với `ret=8111`.
 - Nếu UUID không hợp lệ hoặc thiếu tham số (HTTP 400):
 ```json
 {"ret": 8105, "errMsg": "请求参数不一致或无效，请查询原任务。"}
@@ -487,6 +489,7 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 | `8104` / `8105` / `8107` | Trạng thái tiếp nhận bulk open chưa chắc chắn / sai tham số | `Optimization.ashx?action=bulk-start` |
 | `8108` | `"没有可用宝箱或配套钥匙。"` (Hết rương hoặc thiếu chìa) | `Optimization.ashx?action=bulk-start` |
 | `8109` | Job `requestId` chưa tồn tại trong hàng đợi | `Optimization.ashx?action=bulk-status` |
+| `8110` / `8111` | `"旧版或已过期请求不能重新提交，请核对库存后重新操作。"` (`requestId` phiên bản cũ UUIDv4 hoặc đã quá hạn so với `serverTime`) | `Optimization.ashx?action=bulk-start` / `bulk-status` |
 | `8599` | `"请求处理失败，请稍后重试"` (HTTP 400 JSON) | `Common.ashx?id=45`, hệ thống bận |
 | `8601` | `"操作结果尚未确认..."` | `Build.ashx?id=1` trực tiếp |
 | `198599` | Hết hạn phiên đăng nhập | Cần relogin |
