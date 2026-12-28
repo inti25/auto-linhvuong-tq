@@ -213,3 +213,17 @@ def test_scanner_custom_step_and_workers():
     assert not any(pt[1] == 7 for pt in pts)
 
 
+def test_scanner_recovers_from_http_429_rate_limit_on_map_query():
+    mid = mid_from_coords(0, 0)
+    scanner, session = make(
+        {mid: {"npc_tent": [npc_at(0, 1, 777, 7)]}},
+        failures={mid: [429]},
+        workers=1,
+    )
+    t = scanner.find_nearest(0, 0, radius=2, target_types=[7])
+    assert t is not None
+    assert t.target_id == 777
+    assert len(session.requested) == 2
+    assert any(s >= 1.0 for s in session.sleeps)
+
+

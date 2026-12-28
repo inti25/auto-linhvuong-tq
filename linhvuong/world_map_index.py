@@ -122,6 +122,15 @@ def _wait_delay(delay: float, stop_event: Optional[Any], sleep_fn: Callable[[flo
     return bool(stop_event and stop_event.is_set())
 
 
+def _call_map_view(gateway: Any, mid: int, cache_ttl: float = 4.0) -> Optional[dict]:
+    if cache_ttl > 0:
+        try:
+            return gateway.map_view(mid, cache_ttl=cache_ttl)
+        except TypeError:
+            return gateway.map_view(mid)
+    return gateway.map_view(mid)
+
+
 class WorldMapIndex:
     """Quản lý Chỉ Mục Bản Đồ Máy Chủ bền vững và Bộ Đệm Mục Tiêu trong RAM."""
 
@@ -355,7 +364,7 @@ class WorldMapIndex:
         def _fetch_one(mid: int) -> tuple[int, Optional[dict]]:
             if stop_event is not None and stop_event.is_set():
                 return mid, None
-            data = gateway.map_view(mid)
+            data = _call_map_view(gateway, mid, cache_ttl=0.0)
             return mid, data
 
         if workers <= 1 or len(batch_mids) <= 1:
@@ -429,6 +438,8 @@ class WorldMapIndex:
             return None
 
         visited_mids: set[int] = set()
+        had_fetch_failure = False
+        consec_failed_batches = 0
 
         # 3. Quét nhanh các điểm neo (thành chính, căn cứ phụ, thành acc gọi hộ)
         if seed_origins:
@@ -446,7 +457,10 @@ class WorldMapIndex:
                         if self._dirty:
                             self.save()
                     return None
-                data = gateway.map_view(smid)
+                data = _call_map_view(gateway, smid)
+                if data is None:
+                    had_fetch_failure = True
+                    continue
                 visited_mids.add(smid)
                 self.observe_chunk(smid, data, snap=False)
                 hit = self.pop_pooled_target(mtype, locks, exclude_near=exclude_near)
@@ -484,17 +498,31 @@ class WorldMapIndex:
                     raw_batch = list(self._grid[idx : idx + eff_workers])
                     fetch_list = [m for m in raw_batch if m not in visited_mids]
                     results = self._fetch_batch(gateway, fetch_list, eff_workers, stop_event)
+                    result_map: dict[int, Optional[dict]] = {}
+                    batch_failed = False
                     for mid, data in results:
-                        visited_mids.add(mid)
-                        self.observe_chunk(mid, data, snap=False)
+                        result_map[mid] = data
+                        if data is None:
+                            batch_failed = True
+                        else:
+                            visited_mids.add(mid)
+                            self.observe_chunk(mid, data, snap=False)
+
+                    completed_prefix = 0
+                    for m in raw_batch:
+                        if m in visited_mids or result_map.get(m) is not None:
+                            completed_prefix += 1
+                        else:
+                            break
 
                     with self._lock:
-                        idx += len(raw_batch)
-                        self.cursor = idx
-                        if self.cursor >= total_grid:
-                            self.completed = True
-                        self._dirty = True
-                        chunks_since_flush += len(raw_batch)
+                        if completed_prefix > 0:
+                            idx += completed_prefix
+                            self.cursor = idx
+                            if self.cursor >= total_grid:
+                                self.completed = True
+                            self._dirty = True
+                            chunks_since_flush += completed_prefix
 
                     hit = self.pop_pooled_target(mtype, locks, exclude_near=exclude_near)
                     if hit is not None:
@@ -503,6 +531,23 @@ class WorldMapIndex:
                     if chunks_since_flush >= INDEX_FLUSH_INTERVAL:
                         self.save()
                         chunks_since_flush = 0
+
+                    if batch_failed:
+                        had_fetch_failure = True
+                        consec_failed_batches += 1
+                        if stop_event is not None and stop_event.is_set():
+                            return None
+                        if consec_failed_batches >= 3:
+                            self._emit_progress(
+                                notify,
+                                on_progress,
+                                f"⚠️ Tạm dừng quét Chỉ Mục Bản Đồ S{self.server_id} do máy chủ liên tục lỗi/giới hạn tần suất.",
+                            )
+                            return None
+                        if _wait_delay(max(delay, 1.0), stop_event, sleep_fn):
+                            return None
+                        continue
+                    consec_failed_batches = 0
 
                     now = self._clock()
                     if (now - last_progress_at) >= PROGRESS_LOG_INTERVAL:
@@ -525,12 +570,28 @@ class WorldMapIndex:
                         return None
                     batch = remaining_active[i : i + eff_workers]
                     results = self._fetch_batch(gateway, batch, eff_workers, stop_event)
+                    batch_failed = False
                     for mid, data in results:
-                        visited_mids.add(mid)
-                        self.observe_chunk(mid, data, snap=False)
+                        if data is None:
+                            batch_failed = True
+                        else:
+                            visited_mids.add(mid)
+                            self.observe_chunk(mid, data, snap=False)
                     hit = self.pop_pooled_target(mtype, locks, exclude_near=exclude_near)
                     if hit is not None:
                         return hit
+                    if batch_failed:
+                        had_fetch_failure = True
+                        consec_failed_batches += 1
+                        if consec_failed_batches >= 3:
+                            self._emit_progress(
+                                notify,
+                                on_progress,
+                                f"⚠️ Tạm dừng quét Chỉ Mục Bản Đồ S{self.server_id} do máy chủ liên tục lỗi/giới hạn tần suất.",
+                            )
+                            return None
+                    else:
+                        consec_failed_batches = 0
                     if (i + len(batch)) < len(remaining_active) and _wait_delay(delay, stop_event, sleep_fn):
                         return None
 
@@ -554,9 +615,13 @@ class WorldMapIndex:
                         raw_batch = ordered[i : i + eff_workers]
                         fetch_list = [m for m in raw_batch if m not in visited_mids]
                         results = self._fetch_batch(gateway, fetch_list, eff_workers, stop_event)
+                        batch_failed = False
                         for mid, data in results:
-                            visited_mids.add(mid)
-                            self.observe_chunk(mid, data, snap=False)
+                            if data is None:
+                                batch_failed = True
+                            else:
+                                visited_mids.add(mid)
+                                self.observe_chunk(mid, data, snap=False)
 
                         scanned += len(raw_batch)
                         with self._lock:
@@ -565,6 +630,19 @@ class WorldMapIndex:
                         hit = self.pop_pooled_target(mtype, locks, exclude_near=exclude_near)
                         if hit is not None:
                             return hit
+
+                        if batch_failed:
+                            had_fetch_failure = True
+                            consec_failed_batches += 1
+                            if consec_failed_batches >= 3:
+                                self._emit_progress(
+                                    notify,
+                                    on_progress,
+                                    f"⚠️ Tạm dừng quét Chỉ Mục Bản Đồ S{self.server_id} do máy chủ liên tục lỗi/giới hạn tần suất.",
+                                )
+                                return None
+                        else:
+                            consec_failed_batches = 0
 
                         now = self._clock()
                         if (now - last_progress_at) >= PROGRESS_LOG_INTERVAL:
@@ -578,8 +656,8 @@ class WorldMapIndex:
                         if scanned < len(ordered) and _wait_delay(delay, stop_event, sleep_fn):
                             return None
 
-            # Quét trọn vòng không bị stop mà không thấy Man phù hợp -> bật cooldown 60s
-            if not (stop_event is not None and stop_event.is_set()):
+            # Quét trọn vòng không bị stop và không lỗi mạng/429 mà không thấy Man phù hợp -> bật cooldown 60s
+            if not had_fetch_failure and not (stop_event is not None and stop_event.is_set()):
                 self.mark_empty_sweep(mtype)
                 if notify:
                     notify(

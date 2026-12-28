@@ -277,3 +277,39 @@ def test_registry_and_reset_world_map_index(tmp_path):
     assert info["completed"] is False
     assert info["active_chunks"] == 0
     assert not p.exists()
+
+
+def test_indexing_does_not_skip_failed_chunks_or_mark_empty_cooldown_on_none(tmp_path):
+    m0 = mid_from_coords(0, 0)
+    m1 = mid_from_coords(13, 0)
+    m2 = mid_from_coords(26, 0)
+    grid = [m0, m1, m2]
+
+    fail_m1 = [True]
+
+    class _FlakyGateway:
+        def map_view(self, mid, cache_ttl=0.0):
+            if mid == m0:
+                return {"infos": [[m0, 3, 0, 0, 0, 0]]}
+            if mid == m1:
+                if fail_m1[0]:
+                    return None
+                return {"infos": [[m1, 4, 0, 0, 0, 0]]}
+            return {"npc_tent": []}
+
+    idx_path = world_map_index_path(58, data_dir=tmp_path)
+    idx = WorldMapIndex(58, idx_path, grid=grid, empty_sweep_cooldown=60.0)
+    out = idx.find_target(_FlakyGateway(), TargetLocks(), 7, workers=1, delay=0.0, sleep_fn=lambda _s: None)
+    assert out is None
+    assert idx.cursor == 1  # paused at m1, did NOT skip past failed chunk
+    assert idx.completed is False
+    assert idx.is_empty_sweep_cooling_down(7) == 0.0
+    assert m0 in idx.active_mids
+    assert m1 not in idx.active_mids
+
+    # Once m1 recovers, resume indexes m1 properly into active_mids and completes
+    fail_m1[0] = False
+    out2 = idx.find_target(_FlakyGateway(), TargetLocks(), 7, workers=1, delay=0.0, sleep_fn=lambda _s: None)
+    assert out2 is None
+    assert idx.completed is True
+    assert m1 in idx.active_mids

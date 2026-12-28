@@ -11,6 +11,10 @@ from .auth import USER_AGENT
 logger = logging.getLogger("linhvuong.gateway")
 
 RET_SESSION_EXPIRED = 198599
+RET_RATE_LIMITED = 8398
+MAP_QUERY_LOG_LABEL = "GET /api/map/query"
+DEFAULT_MAP_MIN_INTERVAL = 0.25
+DEFAULT_MAP_MAX_INTERVAL = 2.0
 
 NON_IDEMPOTENT_APIS: frozenset[tuple[str, int]] = frozenset(
     {
@@ -108,6 +112,8 @@ class GatewayClient:
         relogin_callback: Optional[Callable[[], bool]] = None,
         proxy_pool: Optional[Any] = None,
         max_failovers: int = 3,
+        map_min_interval: float = DEFAULT_MAP_MIN_INTERVAL,
+        map_max_interval: float = DEFAULT_MAP_MAX_INTERVAL,
     ):
         self.server_id = server_id
         self.session = session
@@ -123,6 +129,15 @@ class GatewayClient:
         self._last_relogin_time = 0.0
         self._map_cache: dict[int, tuple[float, dict]] = {}
         self._map_cache_lock = threading.Lock()
+        self._map_cache_gen: int = 0
+        self._map_inflight: dict[int, list[Any]] = {}
+        self._map_pace_lock = threading.Lock()
+        self._next_map_request_at: float = 0.0
+        self._map_min_interval = max(0.0, float(map_min_interval))
+        self._map_max_interval = max(self._map_min_interval, float(map_max_interval))
+        self._map_current_interval = self._map_min_interval
+        self._map_ok_streak: int = 0
+        self._rate_limit_until: dict[str, float] = {}
         self._user_id: Optional[int] = None
         self.on_equipment_shortage: Optional[Callable[[Any], None]] = None
         self.on_equipment_recovered: Optional[Callable[[int, int], None]] = None
@@ -316,6 +331,63 @@ class GatewayClient:
             return True
         return False
 
+    @staticmethod
+    def _parse_retry_after(resp: Any) -> Optional[float]:
+        headers = getattr(resp, "headers", None)
+        if not hasattr(headers, "get"):
+            return None
+        raw = headers.get("Retry-After") or headers.get("retry-after")
+        if raw is None:
+            return None
+        try:
+            val = float(str(raw).strip())
+        except (TypeError, ValueError):
+            return None
+        if val <= 0:
+            return None
+        return max(0.5, min(30.0, val))
+
+    def _acquire_map_pace_slot(self) -> float:
+        with self._map_pace_lock:
+            now = time.monotonic()
+            rl_until = self._rate_limit_until.get(MAP_QUERY_LOG_LABEL, 0.0)
+            slot_time = max(now, self._next_map_request_at, rl_until)
+            wait = max(0.0, slot_time - now)
+            self._next_map_request_at = slot_time + self._map_current_interval
+            return wait
+
+    def _wait_for_rate_limit(self, log_label: str) -> None:
+        with self._map_pace_lock:
+            until = self._rate_limit_until.get(log_label, 0.0)
+            wait = max(0.0, until - time.monotonic())
+        if wait > 0:
+            self._sleep(wait)
+
+    def _record_rate_limit(self, log_label: str, base_delay: float) -> float:
+        with self._map_pace_lock:
+            now = time.monotonic()
+            if log_label == MAP_QUERY_LOG_LABEL:
+                self._map_ok_streak = 0
+                self._map_current_interval = min(
+                    self._map_max_interval, max(self._map_current_interval * 1.5, 0.5)
+                )
+            min_until = now + max(0.0, float(base_delay))
+            prev_until = self._rate_limit_until.get(log_label, 0.0)
+            if log_label == MAP_QUERY_LOG_LABEL:
+                retry_slot = max(min_until, self._next_map_request_at)
+                self._rate_limit_until[log_label] = max(prev_until, min_until)
+                self._next_map_request_at = retry_slot + self._map_current_interval
+                return max(0.0, retry_slot - now)
+            self._rate_limit_until[log_label] = max(prev_until, min_until)
+            return max(0.0, min_until - now)
+
+    def _record_map_success(self) -> None:
+        with self._map_pace_lock:
+            self._map_ok_streak += 1
+            if self._map_ok_streak >= 20 and self._map_current_interval > self._map_min_interval:
+                self._map_ok_streak = 0
+                self._map_current_interval = max(self._map_min_interval, self._map_current_interval * 0.9)
+
     def _request(
         self,
         method: str,
@@ -328,7 +400,7 @@ class GatewayClient:
         accept_json: bool = False,
         retry_on_error: bool = True,
     ) -> Optional[dict]:
-        """Thực thi HTTP request với retry 502/503/504, proxy failover, HTTP 400 JSON và relogin 198599."""
+        """Thực thi HTTP request với retry 429/502/503/504, pacing bản đồ, proxy failover, HTTP 400 JSON và relogin 198599."""
         headers = self._headers(referer=referer)
         if accept_json:
             headers["Accept"] = "application/json, text/javascript, */*; q=0.01"
@@ -338,9 +410,23 @@ class GatewayClient:
         allow_retry = bool(retry_on_error)
         relogin_attempted = False
         failovers_used = 0
+        rate_limit_retries = 0
+        max_rl_retries = max(0, int(self.max_retries))
+        just_slept_rate_limit = False
         attempt = 0
         while attempt < self.max_retries:
             attempt += 1
+            if just_slept_rate_limit:
+                just_slept_rate_limit = False
+            elif attempt == 1 and rate_limit_retries == 0:
+                if log_label == MAP_QUERY_LOG_LABEL:
+                    pace_wait = self._acquire_map_pace_slot()
+                    if pace_wait > 0:
+                        self._sleep(pace_wait)
+                else:
+                    self._wait_for_rate_limit(log_label)
+            else:
+                self._wait_for_rate_limit(log_label)
             request_started_at = time.time()
             try:
                 if method.upper() == "GET":
@@ -388,6 +474,30 @@ class GatewayClient:
                     self._sleep(0.5 * attempt)
                 continue
 
+            if resp.status_code == 429:
+                parsed_429 = self._try_parse_json_silent(resp)
+                is_unexecuted_429 = isinstance(parsed_429, dict) and parsed_429.get("ret") == RET_RATE_LIMITED
+                can_retry_429 = allow_retry or is_unexecuted_429
+                retry_after = self._parse_retry_after(resp)
+                if can_retry_429 and rate_limit_retries < max_rl_retries:
+                    rate_limit_retries += 1
+                    attempt -= 1
+                    base_wait = retry_after if retry_after is not None else min(8.0, 1.0 * (2 ** (rate_limit_retries - 1)))
+                    actual_wait = self._record_rate_limit(log_label, base_wait)
+                    tag = ", ret=8398" if is_unexecuted_429 else ""
+                    logger.info(
+                        f"Máy chủ giới hạn tần suất (HTTP 429{tag}) cho {log_label}, "
+                        f"chờ {actual_wait:.2f}s rồi thử lại ({rate_limit_retries}/{max_rl_retries})..."
+                    )
+                    self._sleep(actual_wait)
+                    just_slept_rate_limit = True
+                    continue
+                self._record_rate_limit(log_label, retry_after or 1.0)
+                raw_sample = getattr(resp, "text", "") or ""
+                sample = raw_sample[:200]
+                logger.warning(f"Máy chủ trả về HTTP 429 cho {log_label}: {sample}")
+                return None
+
             session_expired = False
             if resp.status_code == 401:
                 parsed_401 = self._try_parse_json_silent(resp)
@@ -430,6 +540,20 @@ class GatewayClient:
                         continue
                 return result
 
+            if isinstance(result, dict) and result.get("ret") == RET_RATE_LIMITED:
+                if rate_limit_retries < max_rl_retries:
+                    rate_limit_retries += 1
+                    attempt -= 1
+                    base_wait = min(8.0, 1.0 * (2 ** (rate_limit_retries - 1)))
+                    actual_wait = self._record_rate_limit(log_label, base_wait)
+                    logger.info(
+                        f"Máy chủ giới hạn tần suất (ret={RET_RATE_LIMITED}) cho {log_label}, "
+                        f"chờ {actual_wait:.2f}s rồi thử lại ({rate_limit_retries}/{max_rl_retries})..."
+                    )
+                    self._sleep(actual_wait)
+                    just_slept_rate_limit = True
+                    continue
+
             if resp.status_code == 400:
                 if not isinstance(result, dict):
                     return None
@@ -451,6 +575,8 @@ class GatewayClient:
                         )
                 elif logger.isEnabledFor(logging.DEBUG):
                     logger.debug(f"Response {log_label}: {result}")
+            if log_label == MAP_QUERY_LOG_LABEL and resp.status_code == 200:
+                self._record_map_success()
             return result
 
         logger.error(f"Thất bại hoàn toàn sau {self.max_retries} lần gọi {log_label}")
@@ -695,33 +821,58 @@ class GatewayClient:
     def invalidate_map_cache(self, mid: Optional[int] = None) -> None:
         """Xóa cache /api/map/query cho một mid hoặc toàn bộ bản đồ."""
         with self._map_cache_lock:
+            self._map_cache_gen += 1
             if mid is None:
                 self._map_cache.clear()
             else:
                 self._map_cache.pop(int(mid), None)
 
     def map_view(self, mid: int, cache_ttl: float = 0.0) -> Optional[dict]:
-        """GET /api/map/query: các thực thể quanh một Mid. Có hỗ trợ TTL cache chia sẻ giữa các runner."""
+        """GET /api/map/query: các thực thể quanh một Mid. Có hỗ trợ TTL cache chia sẻ và singleflight giữa các runner."""
         mid_int = int(mid)
-        if cache_ttl > 0:
-            now = time.monotonic()
-            with self._map_cache_lock:
-                entry = self._map_cache.get(mid_int)
-                if entry is not None and (now - entry[0]) < cache_ttl:
-                    return entry[1]
+        if cache_ttl <= 0:
+            return self.rest_get("/api/map/query", {"userId": self.get_user_id(), "mid": mid_int})
 
-        data = self.rest_get("/api/map/query", {"userId": self.get_user_id(), "mid": mid_int})
-        if cache_ttl > 0 and data is not None:
-            now = time.monotonic()
+        now = time.monotonic()
+        holder: Optional[list[Any]] = None
+        is_owner = False
+        gen = 0
+        with self._map_cache_lock:
+            entry = self._map_cache.get(mid_int)
+            if entry is not None and (now - entry[0]) < cache_ttl:
+                return entry[1]
+            existing = self._map_inflight.get(mid_int)
+            if existing is not None:
+                holder = existing
+            else:
+                holder = [threading.Event(), None]
+                self._map_inflight[mid_int] = holder
+                gen = self._map_cache_gen
+                is_owner = True
+
+        if not is_owner:
+            holder[0].wait(timeout=self.timeout + 15.0)
+            return holder[1]
+
+        data: Optional[dict] = None
+        try:
+            data = self.rest_get("/api/map/query", {"userId": self.get_user_id(), "mid": mid_int})
+            return data
+        finally:
+            now_done = time.monotonic()
             with self._map_cache_lock:
-                if len(self._map_cache) > 1000:
-                    expired = [k for k, (ts, _) in self._map_cache.items() if (now - ts) >= cache_ttl]
-                    for k in expired:
-                        self._map_cache.pop(k, None)
+                holder[1] = data
+                if data is not None and self._map_cache_gen == gen:
                     if len(self._map_cache) > 1000:
-                        self._map_cache.clear()
-                self._map_cache[mid_int] = (now, data)
-        return data
+                        expired = [k for k, (ts, _) in self._map_cache.items() if (now_done - ts) >= cache_ttl]
+                        for k in expired:
+                            self._map_cache.pop(k, None)
+                        if len(self._map_cache) > 1000:
+                            self._map_cache.clear()
+                    self._map_cache[mid_int] = (now_done, data)
+                if self._map_inflight.get(mid_int) is holder:
+                    self._map_inflight.pop(mid_int, None)
+                holder[0].set()
 
 
 def gateway_city_context(gateway: Any):

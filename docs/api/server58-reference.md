@@ -490,6 +490,7 @@ Tài liệu kỹ thuật tham chiếu cho kiến trúc **Linh Vương Server 58+
 | `8108` | `"没有可用宝箱或配套钥匙。"` (Hết rương hoặc thiếu chìa) | `Optimization.ashx?action=bulk-start` |
 | `8109` | Job `requestId` chưa tồn tại trong hàng đợi | `Optimization.ashx?action=bulk-status` |
 | `8110` / `8111` | `"旧版或已过期请求不能重新提交，请核对库存后重新操作。"` (`requestId` phiên bản cũ UUIDv4 hoặc đã quá hạn so với `serverTime`) | `Optimization.ashx?action=bulk-start` / `bulk-status` |
+| `8398` | `"操作过于频繁，本次请求未执行，请稍后再试。"` (HTTP 429 rate limit, yêu cầu chưa được thực thi; client giãn nhịp `/api/map/query` và thử lại với backoff) | `GET /api/map/query` và giới hạn tần suất chung |
 | `8599` | `"请求处理失败，请稍后重试"` (HTTP 400 JSON) | `Common.ashx?id=45`, hệ thống bận |
 | `8601` | `"操作结果尚未确认..."` | `Build.ashx?id=1` trực tiếp |
 | `198599` | Hết hạn phiên đăng nhập | Cần relogin |

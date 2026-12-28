@@ -439,3 +439,155 @@ def test_gateway_get_html_retries_after_login_redirect():
     assert len(relogin_called) == 1
     assert len(session.get_calls) == 2
 
+
+def test_gateway_retries_http_429_ret_8398_with_backoff_and_retry_after(caplog):
+    import logging
+
+    rate_limit_body = '{"ret":8398,"errMsg":"操作过于频繁，本次请求未执行，请稍后再试。"}'
+
+    # Case A: GET /api/map/query returns HTTP 429 ret=8398 twice, then succeeds with exponential backoff [1.0, 2.0]
+    sess_a = MockSession([
+        MockRawResponse(rate_limit_body, status_code=429),
+        MockRawResponse(rate_limit_body, status_code=429),
+        MockRawResponse('{"npc_tent": []}', status_code=200),
+    ])
+    sleeps_a = []
+    gw_a = GatewayClient(58, sess_a, sleep=sleeps_a.append, max_retries=3, map_min_interval=0.0)
+    gw_a._user_id = 95
+    with caplog.at_level(logging.WARNING, logger="linhvuong.gateway"):
+        caplog.clear()
+        res_a = gw_a.map_view(738765)
+    assert res_a == {"npc_tent": []}
+    assert len(sess_a.get_calls) == 3
+    assert sleeps_a == [1.0, 2.0]
+    assert not any("HTTP 429" in r.message for r in caplog.records if r.levelno >= logging.WARNING)
+
+    # Case B: HTTP 429 with Retry-After header respects server delay
+    sess_b = MockSession([
+        MockRawResponse(rate_limit_body, status_code=429, headers={"Retry-After": "3"}),
+        MockRawResponse('{"npc_tent": []}', status_code=200),
+    ])
+    sleeps_b = []
+    gw_b = GatewayClient(58, sess_b, sleep=sleeps_b.append, max_retries=3, map_min_interval=0.0)
+    gw_b._user_id = 95
+    res_b = gw_b.map_view(738766)
+    assert res_b == {"npc_tent": []}
+    assert len(sess_b.get_calls) == 2
+    assert sleeps_b == [3.0]
+
+    # Case C: Non-idempotent POST retries on ret=8398 (request not executed), NOT on generic 429
+    sess_c1 = MockSession([
+        MockRawResponse(rate_limit_body, status_code=429),
+        MockRawResponse('{"ret": 0}', status_code=200),
+    ])
+    sleeps_c1 = []
+    gw_c1 = GatewayClient(58, sess_c1, sleep=sleeps_c1.append, max_retries=3)
+    res_c1 = gw_c1.call("OPT.ashx", 6, {"tid": "22040"})
+    assert res_c1 == {"ret": 0}
+    assert len(sess_c1.calls) == 2
+    assert sleeps_c1 == [1.0]
+
+    sess_c2 = MockSession([
+        MockRawResponse('{"errMsg":"Too Many Requests"}', status_code=429),
+        MockRawResponse('{"ret": 0}', status_code=200),
+    ])
+    sleeps_c2 = []
+    gw_c2 = GatewayClient(58, sess_c2, sleep=sleeps_c2.append, max_retries=3)
+    with caplog.at_level(logging.WARNING, logger="linhvuong.gateway"):
+        caplog.clear()
+        res_c2 = gw_c2.call("OPT.ashx", 6, {"tid": "22040"})
+    assert res_c2 is None
+    assert len(sess_c2.calls) == 1
+    assert sleeps_c2 == []
+    assert any("HTTP 429" in r.message for r in caplog.records if r.levelno >= logging.WARNING)
+
+    # Case D: Exhausting retries on persistent HTTP 429 logs warning and returns None
+    sess_d = MockSession([MockRawResponse(rate_limit_body, status_code=429) for _ in range(5)])
+    sleeps_d = []
+    gw_d = GatewayClient(58, sess_d, sleep=sleeps_d.append, max_retries=2, map_min_interval=0.0)
+    gw_d._user_id = 95
+    with caplog.at_level(logging.WARNING, logger="linhvuong.gateway"):
+        caplog.clear()
+        res_d = gw_d.map_view(738767)
+    assert res_d is None
+    assert len(sess_d.get_calls) == 3
+    assert sleeps_d == [1.0, 2.0]
+    assert any("HTTP 429" in r.message for r in caplog.records if r.levelno >= logging.WARNING)
+
+
+def test_gateway_map_view_paces_concurrent_burst_and_deduplicates_inflight(monkeypatch):
+    import threading
+    import linhvuong.gateway as gw_mod
+
+    clock = [100.0]
+    sleeps = []
+
+    def fake_monotonic():
+        return clock[0]
+
+    def fake_sleep(dt):
+        sleeps.append(round(dt, 4))
+        clock[0] += dt
+
+    monkeypatch.setattr(gw_mod.time, "monotonic", fake_monotonic)
+
+    rate_limit_body = '{"ret":8398,"errMsg":"操作过于频繁，本次请求未执行，请稍后再试。"}'
+    sess = MockSession([
+        MockRawResponse('{"npc_tent": [1]}', status_code=200),
+        MockRawResponse('{"npc_tent": [2]}', status_code=200),
+        MockRawResponse(rate_limit_body, status_code=429),
+        MockRawResponse('{"npc_tent": [3]}', status_code=200),
+        MockRawResponse('{"npc_tent": [4]}', status_code=200),
+    ])
+    gw = GatewayClient(58, sess, sleep=fake_sleep, max_retries=3, map_min_interval=0.25)
+    gw._user_id = 95
+
+    assert gw.map_view(1001) == {"npc_tent": [1]}
+    assert gw.map_view(1002) == {"npc_tent": [2]}
+    # Second request must wait at least 0.25s after first
+    assert len(sleeps) >= 1 and sleeps[0] >= 0.25
+
+    sleeps.clear()
+    # Third mid hits HTTP 429 ret=8398, retries and succeeds; interval widens >= 0.5s
+    assert gw.map_view(1003) == {"npc_tent": [3]}
+    assert any(s >= 1.0 for s in sleeps)
+    assert gw._map_current_interval >= 0.5
+
+    # Sibling request right after 429 respects widened interval / cooldown
+    sleeps.clear()
+    assert gw.map_view(1004) == {"npc_tent": [4]}
+    assert sum(sleeps) >= 0.5
+
+    # Singleflight deduplication: two concurrent threads requesting the same mid with cache_ttl > 0
+    started = threading.Event()
+    release = threading.Event()
+    sf_calls = []
+
+    class SlowMapSession:
+        def get(self, url, params=None, headers=None, timeout=None):
+            sf_calls.append(params["mid"])
+            started.set()
+            release.wait(timeout=2.0)
+            return MockRawResponse('{"npc_tent": [[99, 7, 1234]]}', status_code=200)
+
+    gw_sf = GatewayClient(58, SlowMapSession(), sleep=lambda _s: None, map_min_interval=0.0)
+    gw_sf._user_id = 95
+    results = []
+
+    def worker():
+        results.append(gw_sf.map_view(5555, cache_ttl=4.0))
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    threading.Event().wait(0.05)
+    release.set()
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+
+    assert len(sf_calls) == 1
+    assert results == [{"npc_tent": [[99, 7, 1234]]}, {"npc_tent": [[99, 7, 1234]]}]
+
+
