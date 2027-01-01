@@ -13,6 +13,18 @@
     selectedBldPid: null,
     selectedBldGid: null,
     selectedXferIdx: -1,
+    selectedResXferIdx: -1,
+    resXferDestMode: "base",
+    resXferFromId: null,
+    resXferToBaseId: null,
+    resXferX: "",
+    resXferY: "",
+    resXferResolved: null,
+    resXferWood: "0",
+    resXferIron: "0",
+    resXferStone: "0",
+    resXferFood: "0",
+    resXferMoney: "0",
     expandedBldGroups: new Set(),
     selectedOverviewCityId: null,
     selectedOverviewGenId: null,
@@ -378,6 +390,10 @@
     state.selectedCraftCityId = null;
     state.selectedAuCityId = null;
     state.selectedAuIdx = -1;
+    state.selectedResXferIdx = -1;
+    state.resXferFromId = null;
+    state.resXferToBaseId = null;
+    state.resXferResolved = null;
     state.auAutoLoadedKey = null;
     renderSidebar();
 
@@ -438,6 +454,7 @@
     { id: "crafting", label: "🛡️ Chế tạo quân giới" },
     { id: "army_upgrade", label: "⬆️ Nâng cấp quân giới" },
     { id: "transfer_loop", label: "🚚 Chuyển quân giới lặp" },
+    { id: "resource_transfer_loop", label: "🚚 Chuyển tài nguyên lặp" },
     { id: "civil_leveling", label: "📜 Luyện văn" },
   ];
 
@@ -872,6 +889,8 @@
     if (tacLbl) tacLbl.textContent = aux.tactician_status || "Sẵn sàng";
     const xferLbl = $("xfer-status-lbl");
     if (xferLbl) xferLbl.textContent = aux.transfer_status || "Sẵn sàng";
+    const resXferLbl = $("res-xfer-status-lbl");
+    if (resXferLbl) resXferLbl.textContent = aux.resource_transfer_status || "Sẵn sàng";
     const armyXferLbl = $("army-xfer-status-lbl");
     if (armyXferLbl) armyXferLbl.textContent = aux.army_transfer_status || "Sẵn sàng";
     const armLbl = $("arm-status-lbl");
@@ -953,6 +972,7 @@
     bindBtn("btn-tgl-craft", t.crafting?.running, "⏹️ Dừng Chế Tạo", "▶️ Chạy Chế Tạo");
     bindBtn("btn-tgl-army-upgrade", t.army_upgrade?.running, "⏹️ Dừng", "▶️ Bắt đầu");
     bindBtn("btn-tgl-xfer", t.transfer_loop?.running, "⏹️ Dừng lặp", "▶️ Chạy lặp");
+    bindBtn("btn-tgl-res-xfer", t.resource_transfer_loop?.running, "⏹️ Dừng lặp", "▶️ Chạy lặp");
     bindBtn("btn-tgl-army-xfer", t.army_transfer?.running, "⏹️ Dừng chuyển", "▶️ Chạy lặp");
     bindBtn("btn-cl-toggle", t.civil_leveling?.running, "⏹️ Dừng Luyện Văn", "▶️ Chạy Luyện Văn");
     const clOpenBtn = $("btn-open-civil-leveling");
@@ -1219,6 +1239,40 @@
     const xferRows = xferOrders.length
       ? xferOrders.map((o, i) => `<tr class="xfer-row row-clickable ${i === state.selectedXferIdx ? "selected" : ""}" data-idx="${i}"><td>${esc(baseNameOf(o.from_city_id))} ➔ ${esc(baseNameOf(o.to_city_id))}</td><td>${Number(o.amount).toLocaleString()}</td><td>${esc(weaponNameMap[Number(o.army_id)] ? `${o.army_id}. ${weaponNameMap[Number(o.army_id)]}` : `QG #${o.army_id}`)}</td></tr>`).join("")
       : '<tr><td colspan="3" style="color:var(--muted);">Chưa có lệnh. Chọn Từ ➔ Đến, quân giới, SL rồi bấm Add.</td></tr>';
+    const resXferFromCid = Number(state.resXferFromId ?? cityListOnly[0]?.id ?? 0);
+    const resXferFromOpts = cityListOnly.map((c) => `<option value="${c.id}" ${c.id === resXferFromCid ? "selected" : ""}>${esc(c.display_name)}</option>`).join("");
+    const resXferDefaultTo = bases.find((b) => b.id !== resXferFromCid)?.id ?? bases[0]?.id ?? 0;
+    const resXferToBaseId = Number(state.resXferToBaseId ?? resXferDefaultTo);
+    const resXferToBaseOpts = bases.map((b) => `<option value="${b.id}" ${b.id === resXferToBaseId ? "selected" : ""}>${esc(b.display_name)}</option>`).join("");
+    const resXferMode = state.resXferDestMode === "coord" ? "coord" : "base";
+    const resXferToIsCamp = (resXferMode === "base" && resXferToBaseId < 0) || (resXferMode === "coord" && !!state.resXferResolved?.is_camp);
+    const fmtCompactRes = (v) => {
+      const n = Number(v) || 0;
+      if (n >= 1000000) return `${(n / 1000000).toFixed(n % 1000000 ? 1 : 0)}M`;
+      if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 ? 1 : 0)}k`;
+      return String(n);
+    };
+    const fmtResOrderAmounts = (o) => {
+      const parts = [];
+      if (Number(o.wood) > 0) parts.push(`Gỗ:${fmtCompactRes(o.wood)}`);
+      if (Number(o.iron) > 0) parts.push(`Sắt:${fmtCompactRes(o.iron)}`);
+      if (Number(o.stone) > 0) parts.push(`Đá:${fmtCompactRes(o.stone)}`);
+      if (Number(o.food) > 0) parts.push(`Thực:${fmtCompactRes(o.food)}`);
+      if (Number(o.money) > 0) parts.push(`Vàng:${fmtCompactRes(o.money)}`);
+      return parts.join(" | ") || "0";
+    };
+    const resXferOrders = logi.resource_transfer_orders || [];
+    const resXferRows = resXferOrders.length
+      ? resXferOrders.map((o, i) => {
+          const destText = o.dest_type === "coord"
+            ? `(${o.dest_x},${o.dest_y})${o.dest_label ? ` ${o.dest_label}` : ""}`
+            : (o.dest_label || baseNameOf(o.to_base_id));
+          return `<tr class="res-xfer-row row-clickable ${i === state.selectedResXferIdx ? "selected" : ""}" data-idx="${i}"><td>${esc(baseNameOf(o.from_city_id))} ➔ ${esc(destText)}</td><td>${esc(fmtResOrderAmounts(o))}</td></tr>`;
+        }).join("")
+      : '<tr><td colspan="2" style="color:var(--muted);">Chưa có lệnh. Chọn nguồn, đích và số lượng rồi bấm Add.</td></tr>';
+    const resXferPreviewText = state.resXferResolved
+      ? `✅ ${state.resXferResolved.dest_name}${state.resXferResolved.owner_name ? ` — ${state.resXferResolved.owner_name}` : ""}${state.resXferResolved.is_camp ? " (Doanh trại)" : ""} • ${fmtSec(state.resXferResolved.travel_seconds)}`
+      : "";
     const seenVoIds = new Set();
     const voGenerals = (snap.roster.generals || []).filter((g) => {
       if (g.role !== "vo" || seenVoIds.has(Number(g.id))) return false;
@@ -1509,6 +1563,52 @@
               <button id="btn-logi-comfort" class="btn-sm">🕊️ An Dân</button>
               <button id="btn-logi-daily" class="btn-sm">🎁 Điểm danh</button>
             </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🚚 Chuyển Tài Nguyên (Chợ)</span>
+              <span style="font-size:12px;font-weight:400;display:inline-flex;gap:10px;">
+                <label style="cursor:pointer;"><input type="radio" class="res-xfer-mode-rad" name="res-xfer-mode" value="base" ${resXferMode === "base" ? "checked" : ""}/> 🏰 Căn cứ</label>
+                <label style="cursor:pointer;"><input type="radio" class="res-xfer-mode-rad" name="res-xfer-mode" value="coord" ${resXferMode === "coord" ? "checked" : ""}/> 📍 Tọa độ</label>
+              </span>
+            </div>
+            <div class="form-row">
+              <label>Từ <select id="res-xfer-from">${resXferFromOpts}</select></label>
+            </div>
+            <div id="res-xfer-dest-base-row" class="form-row" style="${resXferMode === "base" ? "" : "display:none;"}">
+              <label style="flex:1;">Đích <select id="res-xfer-to-base" style="max-width:220px;">${resXferToBaseOpts}</select></label>
+            </div>
+            <div id="res-xfer-dest-coord-row" style="${resXferMode === "coord" ? "" : "display:none;"}">
+              <div class="form-row">
+                <label>X <input id="res-xfer-x" type="number" value="${esc(state.resXferX)}" style="width:66px;"/></label>
+                <label>Y <input id="res-xfer-y" type="number" value="${esc(state.resXferY)}" style="width:66px;"/></label>
+                <button id="btn-res-xfer-resolve" class="btn-sm" title="Xác minh tên thành, chủ thành và thời gian hành quân (OPT.ashx?id=59)">🔍 Kiểm tra</button>
+              </div>
+              <div id="res-xfer-dest-preview" style="font-size:12px;color:var(--info);margin-bottom:6px;min-height:14px;">${esc(resXferPreviewText)}</div>
+            </div>
+            <div class="form-row" style="flex-wrap:wrap;gap:6px;">
+              <label>Gỗ <input id="res-xfer-wood" type="number" min="0" value="${esc(state.resXferWood)}" style="width:76px;"/></label>
+              <label>Sắt <input id="res-xfer-iron" type="number" min="0" value="${esc(state.resXferIron)}" style="width:76px;"/></label>
+              <label>Đá <input id="res-xfer-stone" type="number" min="0" value="${esc(state.resXferStone)}" style="width:76px;"/></label>
+              <label>Thực <input id="res-xfer-food" type="number" min="0" value="${esc(state.resXferFood)}" style="width:76px;"/></label>
+              <label title="${resXferToIsCamp ? "Game không cho gửi Vàng tới Doanh trại" : ""}">Vàng <input id="res-xfer-money" type="number" min="0" value="${resXferToIsCamp ? "0" : esc(state.resXferMoney)}" ${resXferToIsCamp ? "disabled" : ""} style="width:76px;"/></label>
+            </div>
+            <div class="form-row">
+              <button id="btn-res-xfer-add" class="btn-sm">➕ Add</button>
+              <button id="btn-res-xfer-del" class="btn-sm">🗑️ Xóa</button>
+              <button id="btn-res-xfer-once" class="btn-sm" title="Gửi 1 chuyến ngay (không áp dụng ngưỡng giữ nguồn / trần đích)">🚚 Chuyển ngay</button>
+            </div>
+            <div class="table-wrap" style="max-height:130px;">
+              <table><thead><tr><th>Từ ➔ Đích</th><th>Tài nguyên</th></tr></thead><tbody>${resXferRows}</tbody></table>
+            </div>
+            <div class="form-row" style="margin-top:6px;flex-wrap:wrap;gap:6px;">
+              <label title="Chu kỳ lặp (giây)">Lặp (s) <input id="res-xfer-int" type="number" min="3" value="${esc(logi.resource_transfer_interval ?? 60)}" style="width:54px;"/></label>
+              <label title="Chỉ áp dụng khi Chạy lặp: không rút dưới mức % sức chứa kho nguồn">Giữ nguồn % <input id="res-xfer-keep" type="number" min="0" max="99" value="${esc(logi.resource_transfer_keep_source_pct ?? 0)}" style="width:50px;"/></label>
+              <label title="Chỉ áp dụng khi Chạy lặp tới Căn Cứ nội bộ">Trần đích % <input id="res-xfer-max-dest" type="number" min="1" max="100" value="${esc(logi.resource_transfer_max_dest_pct ?? 95)}" style="width:50px;"/></label>
+              <button id="btn-tgl-res-xfer" class="btn-success btn-sm">▶️ Chạy lặp</button>
+            </div>
+            <div id="res-xfer-status-lbl" style="font-size:12px;color:var(--info);margin-top:2px;">Sẵn sàng</div>
           </div>
 
           <div class="card">
@@ -2084,6 +2184,124 @@
       renderActiveTab();
     };
     $("btn-tgl-xfer").onclick = () => toggleTask("transfer_loop");
+
+    // Bảng Chuyển Tài Nguyên (Chợ)
+    const readResXferDraft = () => {
+      const from = Number($("res-xfer-from")?.value || 0);
+      const mode = state.resXferDestMode === "coord" ? "coord" : "base";
+      const toBase = mode === "base" ? Number($("res-xfer-to-base")?.value || 0) : (state.resXferResolved?.dest_id || null);
+      const dx = mode === "coord" && $("res-xfer-x")?.value !== "" ? Number($("res-xfer-x").value) : null;
+      const dy = mode === "coord" && $("res-xfer-y")?.value !== "" ? Number($("res-xfer-y").value) : null;
+      const isCampDest = (mode === "base" && Number(toBase) < 0) || (mode === "coord" && Number(toBase) < 0);
+      const wood = Math.max(0, Number($("res-xfer-wood")?.value || 0));
+      const iron = Math.max(0, Number($("res-xfer-iron")?.value || 0));
+      const stone = Math.max(0, Number($("res-xfer-stone")?.value || 0));
+      const food = Math.max(0, Number($("res-xfer-food")?.value || 0));
+      const money = isCampDest ? 0 : Math.max(0, Number($("res-xfer-money")?.value || 0));
+      const destLabel = mode === "coord"
+        ? (state.resXferResolved ? `${state.resXferResolved.dest_name}${state.resXferResolved.owner_name ? ` — ${state.resXferResolved.owner_name}` : ""}` : "")
+        : (bases.find((b) => b.id === Number(toBase))?.name || "");
+      return { from_city_id: from, dest_type: mode, to_base_id: toBase || null, dest_x: dx, dest_y: dy, dest_label: destLabel, wood, iron, stone, food, money };
+    };
+    const syncResXferInputsToState = () => {
+      if ($("res-xfer-from")) state.resXferFromId = Number($("res-xfer-from").value || 0);
+      if ($("res-xfer-to-base")) state.resXferToBaseId = Number($("res-xfer-to-base").value || 0);
+      if ($("res-xfer-x")) state.resXferX = $("res-xfer-x").value;
+      if ($("res-xfer-y")) state.resXferY = $("res-xfer-y").value;
+      if ($("res-xfer-wood")) state.resXferWood = $("res-xfer-wood").value;
+      if ($("res-xfer-iron")) state.resXferIron = $("res-xfer-iron").value;
+      if ($("res-xfer-stone")) state.resXferStone = $("res-xfer-stone").value;
+      if ($("res-xfer-food")) state.resXferFood = $("res-xfer-food").value;
+      if ($("res-xfer-money") && !$("res-xfer-money").disabled) state.resXferMoney = $("res-xfer-money").value;
+    };
+    root.querySelectorAll(".res-xfer-mode-rad").forEach((rad) => {
+      rad.onchange = () => {
+        if (!rad.checked) return;
+        syncResXferInputsToState();
+        state.resXferDestMode = rad.value === "coord" ? "coord" : "base";
+        renderActiveTab();
+      };
+    });
+    if ($("res-xfer-from")) $("res-xfer-from").onchange = () => { syncResXferInputsToState(); state.resXferResolved = null; renderActiveTab(); };
+    if ($("res-xfer-to-base")) $("res-xfer-to-base").onchange = () => { syncResXferInputsToState(); renderActiveTab(); };
+    ["res-xfer-x", "res-xfer-y"].forEach((id) => {
+      if ($(id)) $(id).oninput = () => { syncResXferInputsToState(); state.resXferResolved = null; if ($("res-xfer-dest-preview")) $("res-xfer-dest-preview").textContent = ""; };
+    });
+    ["res-xfer-wood", "res-xfer-iron", "res-xfer-stone", "res-xfer-food", "res-xfer-money"].forEach((id) => {
+      if ($(id)) $(id).oninput = syncResXferInputsToState;
+    });
+    if ($("btn-res-xfer-resolve")) $("btn-res-xfer-resolve").onclick = async () => {
+      syncResXferInputsToState();
+      const from = Number($("res-xfer-from").value || 0);
+      if (!from) return showToast("Cảnh báo", "Vui lòng chọn Thành xuất phát!", "warn");
+      if ($("res-xfer-x").value === "" || $("res-xfer-y").value === "") return showToast("Cảnh báo", "Vui lòng nhập đủ tọa độ X, Y!", "warn");
+      try {
+        const res = await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/aux/resolve-market-dest`, {
+          method: "POST", body: { from_city_id: from, dest_x: Number($("res-xfer-x").value), dest_y: Number($("res-xfer-y").value) },
+        });
+        state.resXferResolved = res;
+        if (res.is_camp && $("res-xfer-money")) {
+          state.resXferMoney = "0";
+          $("res-xfer-money").value = "0";
+          $("res-xfer-money").disabled = true;
+        } else if ($("res-xfer-money")) {
+          $("res-xfer-money").disabled = false;
+        }
+        if ($("res-xfer-dest-preview")) {
+          $("res-xfer-dest-preview").textContent = `✅ ${res.dest_name}${res.owner_name ? ` — ${res.owner_name}` : ""}${res.is_camp ? " (Doanh trại)" : ""} • ${fmtSec(res.travel_seconds)}`;
+        }
+      } catch (e) {
+        state.resXferResolved = null;
+        if ($("res-xfer-dest-preview")) $("res-xfer-dest-preview").textContent = `❌ ${e.message}`;
+        showToast("Lỗi kiểm tra tọa độ", e.message, "error");
+      }
+    };
+    const saveResXferSettings = () => {
+      logi.resource_transfer_interval = Math.max(3, Number($("res-xfer-int")?.value || 60));
+      logi.resource_transfer_keep_source_pct = Math.max(0, Math.min(99, Number($("res-xfer-keep")?.value || 0)));
+      logi.resource_transfer_max_dest_pct = Math.max(1, Math.min(100, Number($("res-xfer-max-dest")?.value || 95)));
+      scheduleProfileSave({
+        logistics: {
+          resource_transfer_interval: logi.resource_transfer_interval,
+          resource_transfer_keep_source_pct: logi.resource_transfer_keep_source_pct,
+          resource_transfer_max_dest_pct: logi.resource_transfer_max_dest_pct,
+        },
+      });
+    };
+    ["res-xfer-int", "res-xfer-keep", "res-xfer-max-dest"].forEach((id) => {
+      if ($(id)) $(id).onchange = saveResXferSettings;
+    });
+    root.querySelectorAll(".res-xfer-row").forEach((tr) => (tr.onclick = () => { syncResXferInputsToState(); state.selectedResXferIdx = Number(tr.dataset.idx); renderActiveTab(); }));
+    if ($("btn-res-xfer-add")) $("btn-res-xfer-add").onclick = () => {
+      syncResXferInputsToState();
+      const order = readResXferDraft();
+      if (!order.from_city_id) return showToast("Cảnh báo", "Vui lòng chọn Thành xuất phát!", "warn");
+      if (order.dest_type === "base" && (!order.to_base_id || order.to_base_id === order.from_city_id)) return showToast("Cảnh báo", "Vui lòng chọn Căn Cứ đích khác Thành xuất phát!", "warn");
+      if (order.dest_type === "coord" && (order.dest_x === null || order.dest_y === null)) return showToast("Cảnh báo", "Vui lòng nhập đủ tọa độ đích (X, Y)!", "warn");
+      if (order.dest_type === "coord" && order.to_base_id && order.to_base_id === order.from_city_id) return showToast("Cảnh báo", "Tọa độ đích không được trùng với Thành xuất phát!", "warn");
+      if ((order.wood + order.iron + order.stone + order.food + order.money) <= 0) return showToast("Cảnh báo", "Tổng số lượng tài nguyên phải lớn hơn 0 (Doanh trại không nhận Vàng)!", "warn");
+      logi.resource_transfer_orders = [...(logi.resource_transfer_orders || []), order];
+      scheduleProfileSave({ logistics: { resource_transfer_orders: logi.resource_transfer_orders } });
+      renderActiveTab();
+    };
+    if ($("btn-res-xfer-del")) $("btn-res-xfer-del").onclick = () => {
+      syncResXferInputsToState();
+      const i = state.selectedResXferIdx;
+      if (i < 0 || i >= (logi.resource_transfer_orders || []).length) return showToast("Cảnh báo", "Vui lòng chọn 1 lệnh chuyển tài nguyên trong bảng để xóa!", "warn");
+      logi.resource_transfer_orders = logi.resource_transfer_orders.filter((_, k) => k !== i);
+      state.selectedResXferIdx = -1;
+      scheduleProfileSave({ logistics: { resource_transfer_orders: logi.resource_transfer_orders } });
+      renderActiveTab();
+    };
+    if ($("btn-res-xfer-once")) $("btn-res-xfer-once").onclick = async () => {
+      syncResXferInputsToState();
+      const order = readResXferDraft();
+      try {
+        await api(`/api/accounts/${encodeURIComponent(state.currentKey)}/aux/transfer-resources`, { method: "POST", body: order });
+        showToast("Chuyển Tài Nguyên", "Đã gửi yêu cầu chuyển 1 chuyến qua Chợ.");
+      } catch (e) { showToast("Lỗi Chuyển Tài Nguyên", e.message, "error"); }
+    };
+    if ($("btn-tgl-res-xfer")) $("btn-tgl-res-xfer").onclick = () => { saveResXferSettings(); toggleTask("resource_transfer_loop"); };
     $("btn-clr-int-log").onclick = () => api(`/api/accounts/${encodeURIComponent(state.currentKey)}/logs/clear`, { method: "POST", body: { channel: "building" } });
   }
 

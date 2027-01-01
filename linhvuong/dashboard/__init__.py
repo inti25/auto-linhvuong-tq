@@ -39,6 +39,7 @@ from ..gateway import GatewayClient
 from ..gui import set_app_icon
 from ..locks import TargetLocks
 from ..logger import open_logs_directory, setup_logger
+from ..market import CityMarketCache
 from ..notifications import (
     NotificationConfig,
     dispatch_attack_alert,
@@ -340,6 +341,25 @@ class Dashboard(
         self._market_xfer_stop = threading.Event()
         self._market_xfer_thread: Optional[threading.Thread] = None
         self.log_market_status_var = tk.StringVar(value="Sẵn sàng")
+        self._res_xfer_orders: list[dict] = []
+        self._res_xfer_running: bool = False
+        self._res_xfer_stop = threading.Event()
+        self._res_xfer_thread: Optional[threading.Thread] = None
+        self._res_xfer_resolved: Optional[dict] = None
+        self.res_xfer_dest_mode_var = tk.StringVar(value="base")
+        self.res_xfer_x_var = tk.StringVar(value="")
+        self.res_xfer_y_var = tk.StringVar(value="")
+        self.res_xfer_wood_var = tk.StringVar(value="0")
+        self.res_xfer_iron_var = tk.StringVar(value="0")
+        self.res_xfer_stone_var = tk.StringVar(value="0")
+        self.res_xfer_food_var = tk.StringVar(value="0")
+        self.res_xfer_money_var = tk.StringVar(value="0")
+        self.res_xfer_int_var = tk.StringVar(value="60")
+        self.res_xfer_keep_var = tk.StringVar(value="0")
+        self.res_xfer_max_dest_var = tk.StringVar(value="95")
+        self.res_xfer_status_var = tk.StringVar(value="Sẵn sàng")
+        self.res_xfer_preview_var = tk.StringVar(value="")
+        self._res_xfer_market_cache = CityMarketCache()
         self._army_xfer_running: bool = False
         self._army_xfer_stop = threading.Event()
         self._army_xfer_thread: Optional[threading.Thread] = None
@@ -1127,6 +1147,19 @@ class Dashboard(
             if all_base_items and not combo.get():
                 combo.current(0)
 
+        if hasattr(self, "res_xfer_from_combo"):
+            self.res_xfer_from_combo["values"] = city_items
+            if city_items and (not self.res_xfer_from_combo.get() or self.res_xfer_from_combo.get() not in city_items):
+                self.res_xfer_from_combo.current(0)
+        if hasattr(self, "res_xfer_to_base_combo"):
+            self.res_xfer_to_base_combo["values"] = all_base_items
+            if all_base_items and (not self.res_xfer_to_base_combo.get() or self.res_xfer_to_base_combo.get() not in all_base_items):
+                self.res_xfer_to_base_combo.current(1 if len(all_base_items) > 1 else 0)
+            if hasattr(self, "_update_res_xfer_money_state"):
+                self._update_res_xfer_money_state()
+        if hasattr(self, "_render_res_xfer_tree"):
+            self._render_res_xfer_tree()
+
         if hasattr(self, "army_xfer_from_combo") and hasattr(self, "army_xfer_to_combo"):
             self.army_xfer_from_combo["values"] = city_items
             self.army_xfer_to_combo["values"] = city_items
@@ -1326,6 +1359,9 @@ class Dashboard(
             if getattr(self, "_market_xfer_stop", None):
                 self._market_xfer_stop.set()
                 self._market_xfer_running = False
+            if getattr(self, "_res_xfer_stop", None):
+                self._res_xfer_stop.set()
+                self._res_xfer_running = False
             if getattr(self, "_army_xfer_stop", None):
                 self._army_xfer_stop.set()
                 self._army_xfer_running = False

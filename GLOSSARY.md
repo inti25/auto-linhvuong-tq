@@ -77,6 +77,14 @@ _Avoid_: Boost 20%, kích hoạt bonus
 Hoạt động điều chuyển binh lính (bộ binh, kỵ binh, cung binh) và khí tài giữa các Thành và Doanh trại của người chơi.
 _Avoid_: Vận chuyển lính, gửi quân, logistics
 
+**Chuyển Tài Nguyên**:
+Hoạt động điều chuyển trực tiếp 5 loại tài nguyên (Gỗ, Sắt, Đá, Thực, Vàng) từ một **Thành** có Chợ hoặc Tập Thị sang **Căn Cứ** khác hoặc tọa độ đích bằng **Thương Đội** (riêng Vàng không áp dụng cho **Doanh trại**).
+_Avoid_: Bơm tài nguyên, ship đồ, gửi tài nguyên, **Chuyển quân giới**
+
+**Thương Đội**:
+Đơn vị vận tải của Chợ hoặc Tập Thị tại một **Thành**, có tải trọng cố định mỗi chuyến và tự động quay về sau khi giao hàng.
+_Avoid_: Xe hàng, thương nhân, caravan, trader
+
 **Man**:
 Mục tiêu NPC trên bản đồ (trại quái) mà tướng xuất quân đánh, có loại (`man_type`) và `target_id`.
 _Avoid_: Quái, monster

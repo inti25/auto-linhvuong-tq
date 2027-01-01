@@ -542,6 +542,15 @@ class ProfileSyncMixin:
             if len(kept_orders) != len(self._market_xfer_orders):
                 self._market_xfer_orders = kept_orders
                 changed = True
+        if hasattr(self, "_res_xfer_orders") and isinstance(self._res_xfer_orders, list):
+            kept_res_orders = [
+                o for o in self._res_xfer_orders
+                if o.get("from_city_id") in valid_city_ids
+                and (o.get("dest_type") == "coord" or o.get("to_base_id") in valid_base_ids)
+            ]
+            if len(kept_res_orders) != len(self._res_xfer_orders):
+                self._res_xfer_orders = kept_res_orders
+                changed = True
         if getattr(self, "_pending_army_xfer_from_city_id", None) is not None and self._pending_army_xfer_from_city_id not in valid_city_ids:
             self._pending_army_xfer_from_city_id = None
             changed = True

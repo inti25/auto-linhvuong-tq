@@ -533,6 +533,7 @@ def create_app(
             "crafting": sess.start_crafting,
             "army_upgrade": sess.start_army_upgrade,
             "transfer_loop": sess.start_transfer_loop,
+            "resource_transfer_loop": sess.start_resource_transfer_loop,
             "army_transfer": sess.start_army_transfer,
             "civil_leveling": sess.start_civil_leveling,
         }
@@ -559,6 +560,7 @@ def create_app(
             "crafting": sess.stop_crafting,
             "army_upgrade": sess.stop_army_upgrade,
             "transfer_loop": sess.stop_transfer_loop,
+            "resource_transfer_loop": sess.stop_resource_transfer_loop,
             "army_transfer": sess.stop_army_transfer,
             "civil_leveling": sess.stop_civil_leveling,
         }
@@ -757,6 +759,26 @@ def create_app(
                 int(body["army_id"]),
                 int(body["amount"]),
             )
+            return {"ok": True}
+        except (ValueError, RuntimeError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/aux/resolve-market-dest", dependencies=[Depends(require_admin)])
+    def resolve_market_dest(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            resolved = _get_session(account_key).resolve_market_destination(
+                int(body["from_city_id"]),
+                int(body["dest_x"]),
+                int(body["dest_y"]),
+            )
+            return {"ok": True, **resolved}
+        except (ValueError, RuntimeError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/accounts/{account_key}/aux/transfer-resources", dependencies=[Depends(require_admin)])
+    def transfer_resources(account_key: str, body: dict = Body(...)) -> dict:
+        try:
+            _get_session(account_key).transfer_resources_once(body)
             return {"ok": True}
         except (ValueError, RuntimeError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -29,6 +29,7 @@ RESUMABLE_TASKS: tuple[str, ...] = (
     "crafting",
     "army_upgrade",
     "transfer_loop",
+    "resource_transfer_loop",
     "army_transfer",
     "civil_leveling",
     "shire_defense",

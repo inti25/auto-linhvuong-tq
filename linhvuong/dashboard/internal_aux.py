@@ -35,6 +35,7 @@ from ..tasks.logistics import (
     ArmyTransferOrder,
     ArmyWeaponTransferTask,
     LogisticsTask as _DefaultLogisticsTask,
+    ResourceTransferOrder,
     get_transfer_weapon_name,
 )
 from .shared import BG, CARD, FG, MUTED, format_army_cells, resolve_dashboard_symbol, safe_int_var
@@ -148,6 +149,10 @@ class InternalAuxMixin:
             ),
             "transfer_orders": list(getattr(self, "_market_xfer_orders", [])),
             "transfer_interval": safe_int_var(getattr(self, "log_interval_var", None), 60),
+            "resource_transfer_orders": list(getattr(self, "_res_xfer_orders", [])),
+            "resource_transfer_interval": safe_int_var(getattr(self, "res_xfer_int_var", None), 60),
+            "resource_transfer_keep_source_pct": safe_int_var(getattr(self, "res_xfer_keep_var", None), 0),
+            "resource_transfer_max_dest_pct": safe_int_var(getattr(self, "res_xfer_max_dest_var", None), 95),
             "army_transfer_from_city_id": army_from_cid if army_from_cid > 0 else None,
             "army_transfer_to_city_id": army_to_cid if army_to_cid > 0 else None,
             "army_transfer_weapon_id": army_wid,
@@ -186,6 +191,24 @@ class InternalAuxMixin:
             self._render_market_xfer_tree()
         if hasattr(self, "log_interval_var") and "transfer_interval" in log_data:
             self.log_interval_var.set(str(log_data["transfer_interval"]))
+        if "resource_transfer_orders" in log_data and isinstance(log_data["resource_transfer_orders"], list):
+            self._res_xfer_orders = []
+            for o in log_data["resource_transfer_orders"]:
+                if isinstance(o, dict):
+                    try:
+                        order = ResourceTransferOrder.from_dict(o)
+                        if order.from_city_id > 0 and order.total_amount() > 0:
+                            self._res_xfer_orders.append(order.to_dict())
+                    except (TypeError, ValueError):
+                        continue
+            if hasattr(self, "_render_res_xfer_tree"):
+                self._render_res_xfer_tree()
+        if hasattr(self, "res_xfer_int_var") and "resource_transfer_interval" in log_data:
+            self.res_xfer_int_var.set(str(log_data["resource_transfer_interval"]))
+        if hasattr(self, "res_xfer_keep_var") and "resource_transfer_keep_source_pct" in log_data:
+            self.res_xfer_keep_var.set(str(log_data["resource_transfer_keep_source_pct"]))
+        if hasattr(self, "res_xfer_max_dest_var") and "resource_transfer_max_dest_pct" in log_data:
+            self.res_xfer_max_dest_var.set(str(log_data["resource_transfer_max_dest_pct"]))
         if "army_transfer_from_city_id" in log_data:
             p_from = int(log_data["army_transfer_from_city_id"] or 0)
             self._pending_army_xfer_from_city_id = p_from or None
@@ -668,6 +691,137 @@ class InternalAuxMixin:
         self.army_xfer_status_lbl.pack(fill="x", padx=4, pady=(0, 2))
 
         self._on_transfer_mode_changed()
+
+        # 3c. Chuyển Tài Nguyên bằng Chợ
+        f_res_xfer = ttk.LabelFrame(col3, text="Chuyển Tài Nguyên (Chợ)", style="Card.TLabelframe")
+        f_res_xfer.pack(fill="both", expand=True, padx=2, pady=4)
+
+        rx_r1 = tk.Frame(f_res_xfer, bg=BG)
+        rx_r1.pack(fill="x", padx=4, pady=1)
+        tk.Label(rx_r1, text="Từ", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.res_xfer_from_combo = ttk.Combobox(rx_r1, state="readonly", width=11)
+        self.res_xfer_from_combo.pack(side="left", padx=2)
+        self.res_xfer_from_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._clear_res_xfer_preview(), add="+"
+        )
+        tk.Radiobutton(
+            rx_r1,
+            text="Căn cứ",
+            variable=self.res_xfer_dest_mode_var,
+            value="base",
+            command=self._on_res_xfer_dest_mode_changed,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 8),
+        ).pack(side="left", padx=(4, 2))
+        tk.Radiobutton(
+            rx_r1,
+            text="Tọa độ",
+            variable=self.res_xfer_dest_mode_var,
+            value="coord",
+            command=self._on_res_xfer_dest_mode_changed,
+            bg=BG,
+            fg=FG,
+            selectcolor=CARD,
+            activebackground=BG,
+            font=("Segoe UI", 8),
+        ).pack(side="left")
+
+        self.res_xfer_base_frame = tk.Frame(f_res_xfer, bg=BG)
+        tk.Label(self.res_xfer_base_frame, text="Đích", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.res_xfer_to_base_combo = ttk.Combobox(self.res_xfer_base_frame, state="readonly", width=18)
+        self.res_xfer_to_base_combo.pack(side="left", fill="x", expand=True, padx=2)
+        self.res_xfer_to_base_combo.bind(
+            "<<ComboboxSelected>>", lambda _e: self._update_res_xfer_money_state(), add="+"
+        )
+
+        self.res_xfer_coord_frame = tk.Frame(f_res_xfer, bg=BG)
+        rx_c_row = tk.Frame(self.res_xfer_coord_frame, bg=BG)
+        rx_c_row.pack(fill="x")
+        tk.Label(rx_c_row, text="X", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        e_rx_x = ttk.Entry(rx_c_row, textvariable=self.res_xfer_x_var, width=5)
+        e_rx_x.pack(side="left", padx=2)
+        e_rx_x.bind("<KeyRelease>", lambda _e: self._clear_res_xfer_preview(), add="+")
+        tk.Label(rx_c_row, text="Y", bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        e_rx_y = ttk.Entry(rx_c_row, textvariable=self.res_xfer_y_var, width=5)
+        e_rx_y.pack(side="left", padx=2)
+        e_rx_y.bind("<KeyRelease>", lambda _e: self._clear_res_xfer_preview(), add="+")
+        ttk.Button(rx_c_row, text="🔍 Kiểm tra", width=10, command=self._resolve_res_xfer_dest).pack(side="left", padx=4)
+        tk.Label(
+            self.res_xfer_coord_frame,
+            textvariable=self.res_xfer_preview_var,
+            bg=BG,
+            fg="#38bdf8",
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).pack(fill="x")
+
+        rx_amt_grid = tk.Frame(f_res_xfer, bg=BG)
+        rx_amt_grid.pack(fill="x", padx=4, pady=2)
+        for col_idx, (lbl, var_name) in enumerate((
+            ("Gỗ", "res_xfer_wood_var"),
+            ("Sắt", "res_xfer_iron_var"),
+            ("Đá", "res_xfer_stone_var"),
+        )):
+            tk.Label(rx_amt_grid, text=lbl, bg=BG, fg=FG, font=("Segoe UI", 8)).grid(row=0, column=col_idx * 2, sticky="e")
+            ttk.Entry(rx_amt_grid, textvariable=getattr(self, var_name), width=7).grid(
+                row=0, column=col_idx * 2 + 1, padx=(1, 4), pady=1
+            )
+        tk.Label(rx_amt_grid, text="Thực", bg=BG, fg=FG, font=("Segoe UI", 8)).grid(row=1, column=0, sticky="e")
+        ttk.Entry(rx_amt_grid, textvariable=self.res_xfer_food_var, width=7).grid(row=1, column=1, padx=(1, 4), pady=1)
+        tk.Label(rx_amt_grid, text="Vàng", bg=BG, fg=FG, font=("Segoe UI", 8)).grid(row=1, column=2, sticky="e")
+        self.res_xfer_money_entry = ttk.Entry(rx_amt_grid, textvariable=self.res_xfer_money_var, width=7)
+        self.res_xfer_money_entry.grid(row=1, column=3, padx=(1, 4), pady=1)
+
+        rx_opt = tk.Frame(f_res_xfer, bg=BG)
+        rx_opt.pack(fill="x", padx=4, pady=1)
+        tk.Label(rx_opt, text="Lặp (s)", bg=BG, fg=FG, font=("Segoe UI", 8)).pack(side="left")
+        ttk.Entry(rx_opt, textvariable=self.res_xfer_int_var, width=4).pack(side="left", padx=(1, 4))
+        tk.Label(rx_opt, text="Giữ nguồn %", bg=BG, fg=FG, font=("Segoe UI", 8)).pack(side="left")
+        ttk.Entry(rx_opt, textvariable=self.res_xfer_keep_var, width=3).pack(side="left", padx=(1, 4))
+        tk.Label(rx_opt, text="Trần đích %", bg=BG, fg=FG, font=("Segoe UI", 8)).pack(side="left")
+        ttk.Entry(rx_opt, textvariable=self.res_xfer_max_dest_var, width=3).pack(side="left", padx=(1, 2))
+
+        rx_btn = tk.Frame(f_res_xfer, bg=BG)
+        rx_btn.pack(fill="x", padx=4, pady=2)
+        ttk.Button(rx_btn, text="Add", style="Success.TButton", command=self._add_res_xfer_order).pack(
+            side="left", expand=True, fill="x", padx=1
+        )
+        ttk.Button(rx_btn, text="Xóa", style="Danger.TButton", command=self._delete_res_xfer_order).pack(
+            side="left", expand=True, fill="x", padx=1
+        )
+        self.res_xfer_loop_btn = ttk.Button(
+            rx_btn, text="▶️ Chạy lặp", style="Success.TButton", command=self._toggle_res_xfer_loop
+        )
+        self.res_xfer_loop_btn.pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(rx_btn, text="🚚 Chuyển ngay", style="Action.TButton", command=self._do_res_xfer_once).pack(
+            side="left", expand=True, fill="x", padx=1
+        )
+
+        self.res_xfer_tree = ttk.Treeview(
+            f_res_xfer,
+            columns=("route", "amounts"),
+            show="headings",
+            selectmode="browse",
+            height=3,
+        )
+        self.res_xfer_tree.heading("route", text="Từ – Đích")
+        self.res_xfer_tree.heading("amounts", text="Tài nguyên")
+        self.res_xfer_tree.column("route", width=115)
+        self.res_xfer_tree.column("amounts", width=140)
+        self.res_xfer_tree.pack(fill="both", expand=True, padx=4, pady=2)
+
+        tk.Label(
+            f_res_xfer,
+            textvariable=self.res_xfer_status_var,
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).pack(fill="x", padx=4, pady=(0, 2))
+        self._on_res_xfer_dest_mode_changed()
 
         # 4. Hàng nút chân trang Cột 3
         footer = tk.Frame(col3, bg=BG)
@@ -1959,3 +2113,314 @@ class InternalAuxMixin:
 
         self._army_xfer_thread = threading.Thread(target=_worker, daemon=True)
         self._army_xfer_thread.start()
+
+    # -------------------------------------------------------------------------
+    # CHUYỂN TÀI NGUYÊN BẰNG CHỢ (OPT.ashx?id=59 -> OPT.ashx?id=52)
+    # -------------------------------------------------------------------------
+    def _on_res_xfer_dest_mode_changed(self):
+        mode = self.res_xfer_dest_mode_var.get() if hasattr(self, "res_xfer_dest_mode_var") else "base"
+        if hasattr(self, "res_xfer_base_frame") and hasattr(self, "res_xfer_coord_frame"):
+            if mode == "coord":
+                self.res_xfer_base_frame.pack_forget()
+                self.res_xfer_coord_frame.pack(fill="x", padx=4, pady=1, before=self.res_xfer_money_entry.master)
+            else:
+                self.res_xfer_coord_frame.pack_forget()
+                self.res_xfer_base_frame.pack(fill="x", padx=4, pady=1, before=self.res_xfer_money_entry.master)
+        self._update_res_xfer_money_state()
+
+    def _clear_res_xfer_preview(self):
+        self._res_xfer_resolved = None
+        if hasattr(self, "res_xfer_preview_var"):
+            self.res_xfer_preview_var.set("")
+        self._update_res_xfer_money_state()
+
+    def _update_res_xfer_money_state(self):
+        if not hasattr(self, "res_xfer_money_entry"):
+            return
+        mode = self.res_xfer_dest_mode_var.get() if hasattr(self, "res_xfer_dest_mode_var") else "base"
+        to_bid = self._resolve_combo_city_id(getattr(self, "res_xfer_to_base_combo", None), cities_only=False)
+        resolved = getattr(self, "_res_xfer_resolved", None)
+        is_camp = (mode == "base" and to_bid < 0) or (
+            mode == "coord" and isinstance(resolved, dict) and bool(resolved.get("is_camp"))
+        )
+        if is_camp:
+            self.res_xfer_money_var.set("0")
+            self.res_xfer_money_entry.configure(state="disabled")
+        else:
+            self.res_xfer_money_entry.configure(state="normal")
+
+    def _format_res_xfer_order_amounts(self, order: dict) -> str:
+        def _compact(v: int) -> str:
+            n = max(0, int(v or 0))
+            if n >= 1_000_000:
+                return f"{n / 1_000_000:.1f}M".replace(".0M", "M")
+            if n >= 1_000:
+                return f"{n / 1_000:.1f}k".replace(".0k", "k")
+            return str(n)
+
+        parts = []
+        for k, lbl in (("wood", "Gỗ"), ("iron", "Sắt"), ("stone", "Đá"), ("food", "Thực"), ("money", "Vàng")):
+            val = int(order.get(k, 0) or 0)
+            if val > 0:
+                parts.append(f"{lbl}:{_compact(val)}")
+        return " | ".join(parts) if parts else "0"
+
+    def _render_res_xfer_tree(self):
+        if not hasattr(self, "res_xfer_tree"):
+            return
+        self.res_xfer_tree.delete(*self.res_xfer_tree.get_children())
+        base_names: dict[int, str] = {}
+        if getattr(self, "roster", None):
+            for b in self.roster.bases:
+                base_names[b.id] = b.name
+        for idx, o in enumerate(getattr(self, "_res_xfer_orders", [])):
+            from_cid = int(o.get("from_city_id", 0) or 0)
+            f_name = base_names.get(from_cid, str(from_cid))
+            if o.get("dest_type") == "coord":
+                lbl = str(o.get("dest_label", "") or "").strip()
+                t_name = f"({o.get('dest_x')},{o.get('dest_y')})" + (f" {lbl}" if lbl else "")
+            else:
+                to_bid = int(o.get("to_base_id", 0) or 0)
+                t_name = str(o.get("dest_label") or base_names.get(to_bid, str(to_bid)))
+            self.res_xfer_tree.insert(
+                "",
+                "end",
+                iid=str(idx),
+                values=(f"{f_name}→{t_name}", self._format_res_xfer_order_amounts(o)),
+            )
+
+    def _read_res_xfer_draft(self) -> Optional[dict]:
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        from_cid = self._resolve_combo_city_id(getattr(self, "res_xfer_from_combo", None), cities_only=True)
+        if from_cid <= 0:
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn Thành xuất phát!")
+            return None
+        mode = self.res_xfer_dest_mode_var.get() if hasattr(self, "res_xfer_dest_mode_var") else "base"
+        dest_x: Optional[int] = None
+        dest_y: Optional[int] = None
+        to_base_id: Optional[int] = None
+        dest_label = ""
+        if mode == "coord":
+            raw_x = str(self.res_xfer_x_var.get() or "").strip()
+            raw_y = str(self.res_xfer_y_var.get() or "").strip()
+            if not raw_x.lstrip("-").isdigit() or not raw_y.lstrip("-").isdigit():
+                msgbox.showwarning("Cảnh báo", "Vui lòng nhập tọa độ X, Y hợp lệ!")
+                return None
+            dest_x = int(raw_x)
+            dest_y = int(raw_y)
+            resolved = getattr(self, "_res_xfer_resolved", None)
+            if isinstance(resolved, dict) and resolved.get("x") == dest_x and resolved.get("y") == dest_y:
+                to_base_id = int(resolved.get("dest_id") or 0) or None
+                if to_base_id == from_cid:
+                    msgbox.showwarning("Cảnh báo", "Tọa độ đích không được trùng với Thành xuất phát!")
+                    return None
+                owner = str(resolved.get("owner_name") or "").strip()
+                dest_label = f"{resolved.get('dest_name', '')}" + (f" — {owner}" if owner else "")
+        else:
+            to_bid = self._resolve_combo_city_id(getattr(self, "res_xfer_to_base_combo", None), cities_only=False)
+            if to_bid == 0 or to_bid == from_cid:
+                msgbox.showwarning("Cảnh báo", "Vui lòng chọn Căn Cứ đích khác Thành xuất phát!")
+                return None
+            to_base_id = to_bid
+            if getattr(self, "roster", None):
+                dest_label = next((b.name for b in self.roster.bases if b.id == to_bid), "")
+
+        wood = max(0, safe_int_var(self.res_xfer_wood_var, 0))
+        iron = max(0, safe_int_var(self.res_xfer_iron_var, 0))
+        stone = max(0, safe_int_var(self.res_xfer_stone_var, 0))
+        food = max(0, safe_int_var(self.res_xfer_food_var, 0))
+        money = 0 if (to_base_id is not None and to_base_id < 0) else max(0, safe_int_var(self.res_xfer_money_var, 0))
+        if (wood + iron + stone + food + money) <= 0:
+            msgbox.showwarning("Cảnh báo", "Tổng số lượng tài nguyên phải lớn hơn 0 (Doanh trại không nhận Vàng)!")
+            return None
+        return ResourceTransferOrder(
+            from_city_id=from_cid,
+            dest_type=mode,
+            to_base_id=to_base_id,
+            dest_x=dest_x,
+            dest_y=dest_y,
+            dest_label=dest_label,
+            wood=wood,
+            iron=iron,
+            stone=stone,
+            food=food,
+            money=money,
+        ).to_dict()
+
+    def _resolve_res_xfer_dest(self):
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
+        from_cid = self._resolve_combo_city_id(getattr(self, "res_xfer_from_combo", None), cities_only=True)
+        if from_cid <= 0:
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn Thành xuất phát!")
+            return
+        raw_x = str(self.res_xfer_x_var.get() or "").strip()
+        raw_y = str(self.res_xfer_y_var.get() or "").strip()
+        if not raw_x.lstrip("-").isdigit() or not raw_y.lstrip("-").isdigit():
+            msgbox.showwarning("Cảnh báo", "Vui lòng nhập tọa độ X, Y hợp lệ!")
+            return
+        dx, dy = int(raw_x), int(raw_y)
+        self.res_xfer_preview_var.set("Đang kiểm tra...")
+
+        def _work():
+            task = LogisticsTask(
+                self.gateway,
+                auto_comfort=False,
+                auto_daily_reward=False,
+                notify=lambda m: self.after(0, self._append_bld_log, m),
+                market_cache=getattr(self, "_res_xfer_market_cache", None),
+            )
+            try:
+                resolved = task.resolve_market_destination(from_cid, dest_x=dx, dest_y=dy)
+                info = resolved.to_dict()
+                info["x"] = dx
+                info["y"] = dy
+                self._res_xfer_resolved = info
+                owner = f" — {resolved.owner_name}" if resolved.owner_name else ""
+                camp_tag = " (Doanh trại)" if resolved.is_camp else ""
+                self.after(0, self._update_res_xfer_money_state)
+                self.after(
+                    0,
+                    self.res_xfer_preview_var.set,
+                    f"✅ {resolved.dest_name}{owner}{camp_tag} • {resolved.travel_seconds}s",
+                )
+            except CaptchaRequired:
+                self.after(0, self.res_xfer_preview_var.set, "⚠️ Cần giải Captcha (mã 110)")
+            except Exception as exc:
+                self._res_xfer_resolved = None
+                self.after(0, self._update_res_xfer_money_state)
+                self.after(0, self.res_xfer_preview_var.set, f"❌ {exc}")
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _add_res_xfer_order(self):
+        draft = self._read_res_xfer_draft()
+        if draft is None:
+            return
+        self._res_xfer_orders.append(draft)
+        self._render_res_xfer_tree()
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
+        self._append_bld_log(f"➕ Thêm lệnh Chuyển Tài Nguyên: {self._format_res_xfer_order_amounts(draft)}")
+
+    def _delete_res_xfer_order(self):
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        sel = self.res_xfer_tree.selection()
+        if not sel:
+            msgbox.showwarning("Cảnh báo", "Vui lòng chọn 1 lệnh trong bảng để xóa!")
+            return
+        try:
+            idx = int(sel[0])
+            if 0 <= idx < len(self._res_xfer_orders):
+                self._res_xfer_orders.pop(idx)
+        except (ValueError, IndexError):
+            pass
+        self._render_res_xfer_tree()
+        if hasattr(self, "_schedule_auto_save"):
+            self._schedule_auto_save()
+
+    def _do_res_xfer_once(self):
+        LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
+        draft = self._read_res_xfer_draft()
+        if draft is None:
+            return
+        order = ResourceTransferOrder.from_dict(draft)
+
+        def _work():
+            task = LogisticsTask(
+                self.gateway,
+                auto_comfort=False,
+                auto_daily_reward=False,
+                notify=lambda m: self.after(0, self._append_bld_log, m),
+                market_cache=getattr(self, "_res_xfer_market_cache", None),
+            )
+            try:
+                task.transfer_resources(order, enforce_caps=False)
+            except CaptchaRequired:
+                self.after(0, self._append_bld_log, "⚠️ Chuyển Tài Nguyên gặp Captcha (mã 110)!")
+            except Exception as exc:
+                self.after(0, self._append_bld_log, f"❌ Lỗi Chuyển Tài Nguyên: {exc}")
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _toggle_res_xfer_loop(self):
+        msgbox = resolve_dashboard_symbol("messagebox", _default_messagebox)
+        LogisticsTask = resolve_dashboard_symbol("LogisticsTask", _DefaultLogisticsTask)
+        if self._res_xfer_running:
+            self._res_xfer_running = False
+            self._res_xfer_stop.set()
+            self.res_xfer_status_var.set("Đã dừng")
+            self.res_xfer_loop_btn.configure(text="▶️ Chạy lặp", style="Success.TButton")
+            return
+        if not self._res_xfer_orders:
+            msgbox.showwarning("Cảnh báo", "Vui lòng thêm ít nhất 1 lệnh Chuyển Tài Nguyên!")
+            return
+        interval = max(3.0, float(safe_int_var(self.res_xfer_int_var, 60)))
+        self._res_xfer_running = True
+        self._res_xfer_stop.clear()
+        self.res_xfer_status_var.set(f"Đang chạy lặp mỗi {int(interval)}s")
+        self.res_xfer_loop_btn.configure(text="⏹️ Dừng lặp", style="Danger.TButton")
+
+        def _loop():
+            task = LogisticsTask(
+                self.gateway,
+                auto_comfort=False,
+                auto_daily_reward=False,
+                notify=lambda m: self.after(0, self._append_bld_log, m),
+                market_cache=getattr(self, "_res_xfer_market_cache", None),
+            )
+            final_status = "Đã dừng"
+            try:
+                while not self._res_xfer_stop.is_set():
+                    cur_orders = [ResourceTransferOrder.from_dict(o) for o in list(self._res_xfer_orders)]
+                    if not cur_orders:
+                        final_status = "Đã dừng: không có lệnh"
+                        return
+                    keep_pct = max(0, min(99, safe_int_var(self.res_xfer_keep_var, 0)))
+                    max_dest_pct = max(1, min(100, safe_int_var(self.res_xfer_max_dest_var, 95)))
+                    sent = 0
+                    for idx, order in enumerate(cur_orders):
+                        if self._res_xfer_stop.is_set():
+                            break
+                        prev_bid = order.to_base_id
+                        prev_lbl = order.dest_label
+                        res = task.transfer_resources(
+                            order,
+                            enforce_caps=True,
+                            keep_source_pct=keep_pct,
+                            max_dest_pct=max_dest_pct,
+                        )
+                        if (
+                            order.dest_type == "coord"
+                            and (order.to_base_id != prev_bid or order.dest_label != prev_lbl)
+                            and idx < len(self._res_xfer_orders)
+                        ):
+                            self._res_xfer_orders[idx]["to_base_id"] = order.to_base_id
+                            self._res_xfer_orders[idx]["dest_label"] = order.dest_label
+                        if res.ok:
+                            sent += 1
+                    ts = time.strftime("%H:%M:%S")
+                    st = f"Đã gửi {sent} chuyến ({ts})" if sent > 0 else f"Đang chờ Thương Đội/TN ({ts})"
+                    self.after(0, self.res_xfer_status_var.set, st)
+                    wait_sec = max(3.0, float(safe_int_var(self.res_xfer_int_var, 60)))
+                    if self._res_xfer_stop.wait(wait_sec):
+                        break
+            except CaptchaRequired:
+                self.after(0, self._append_bld_log, "⚠️ Chuyển Tài Nguyên tạm dừng do Captcha (mã 110)!")
+                final_status = "Tạm dừng (Captcha)"
+            except Exception as exc:
+                self.after(0, self._append_bld_log, f"❌ Lỗi vòng lặp Chuyển Tài Nguyên: {exc}")
+                final_status = f"Lỗi: {exc}"
+            finally:
+                def _reset():
+                    self._res_xfer_running = False
+                    if not getattr(self, "_destroyed", False):
+                        self.res_xfer_status_var.set(final_status)
+                        self.res_xfer_loop_btn.configure(text="▶️ Chạy lặp", style="Success.TButton")
+                try:
+                    self.after(0, _reset)
+                except (RuntimeError, tk.TclError):
+                    pass
+
+        self._res_xfer_thread = threading.Thread(target=_loop, daemon=True)
+        self._res_xfer_thread.start()

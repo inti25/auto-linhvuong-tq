@@ -540,6 +540,35 @@ class BinhManProfile:
         )
 
 
+def _normalize_resource_transfer_orders(raw: Any) -> list[dict]:
+    """Chuẩn hóa danh sách lệnh Chuyển Tài Nguyên bằng Chợ (tái sử dụng `ResourceTransferOrder`)."""
+    if not isinstance(raw, list):
+        return []
+    from .tasks.logistics import ResourceTransferOrder
+
+    orders: list[dict] = []
+    for o in raw:
+        if not isinstance(o, dict):
+            continue
+        order = ResourceTransferOrder.from_dict(o)
+        if order.from_city_id <= 0:
+            continue
+        if order.dest_type == "base":
+            if order.to_base_id is None or order.to_base_id == order.from_city_id:
+                continue
+            order.dest_x = None
+            order.dest_y = None
+        else:
+            if order.dest_x is None or order.dest_y is None:
+                continue
+            if order.to_base_id == order.from_city_id:
+                continue
+        if order.total_amount() <= 0:
+            continue
+        orders.append(order.to_dict())
+    return orders
+
+
 @dataclass
 class LogisticsProfile:
     amount: int = 1000
@@ -551,6 +580,10 @@ class LogisticsProfile:
     transfer_mode: str = "market"  # "market" | "army"
     transfer_orders: list[dict] = field(default_factory=list)
     transfer_interval: int = 60
+    resource_transfer_orders: list[dict] = field(default_factory=list)
+    resource_transfer_interval: int = 60
+    resource_transfer_keep_source_pct: int = 0
+    resource_transfer_max_dest_pct: int = 95
     army_transfer_from_city_id: Optional[int] = None
     army_transfer_to_city_id: Optional[int] = None
     army_transfer_weapon_id: int = 406
@@ -572,6 +605,14 @@ class LogisticsProfile:
         raw_mode = str(self.transfer_mode or "market").strip().lower()
         self.transfer_mode = raw_mode if raw_mode in ("market", "army") else "market"
         self.transfer_interval = _to_int(self.transfer_interval, 60, min_val=3)
+        self.resource_transfer_orders = _normalize_resource_transfer_orders(self.resource_transfer_orders)
+        self.resource_transfer_interval = _to_int(self.resource_transfer_interval, 60, min_val=3)
+        self.resource_transfer_keep_source_pct = _to_int(
+            self.resource_transfer_keep_source_pct, 0, min_val=0, max_val=99
+        )
+        self.resource_transfer_max_dest_pct = _to_int(
+            self.resource_transfer_max_dest_pct, 95, min_val=1, max_val=100
+        )
         self.army_transfer_from_city_id = _to_opt_pos_int(self.army_transfer_from_city_id)
         self.army_transfer_to_city_id = _to_opt_pos_int(self.army_transfer_to_city_id)
         self.army_transfer_weapon_id = _to_int(self.army_transfer_weapon_id, 406, min_val=1)
@@ -613,6 +654,14 @@ class LogisticsProfile:
             transfer_mode=str(data.get("transfer_mode", "market") or "market"),
             transfer_orders=orders,
             transfer_interval=_to_int(data.get("transfer_interval", 60), 60, min_val=3),
+            resource_transfer_orders=_normalize_resource_transfer_orders(data.get("resource_transfer_orders")),
+            resource_transfer_interval=_to_int(data.get("resource_transfer_interval", 60), 60, min_val=3),
+            resource_transfer_keep_source_pct=_to_int(
+                data.get("resource_transfer_keep_source_pct", 0), 0, min_val=0, max_val=99
+            ),
+            resource_transfer_max_dest_pct=_to_int(
+                data.get("resource_transfer_max_dest_pct", 95), 95, min_val=1, max_val=100
+            ),
             army_transfer_from_city_id=_to_opt_pos_int(data.get("army_transfer_from_city_id")),
             army_transfer_to_city_id=_to_opt_pos_int(data.get("army_transfer_to_city_id")),
             army_transfer_weapon_id=_to_int(data.get("army_transfer_weapon_id", 406), 406, min_val=1),
@@ -1362,6 +1411,26 @@ class Profile:
             if len(kept_orders) != len(self.logistics.transfer_orders):
                 self.logistics.transfer_orders = kept_orders
                 res.updated_refs.append("logistics.transfer_orders")
+
+        if self.logistics.resource_transfer_orders:
+            kept_res_orders: list[dict] = []
+            for order in self.logistics.resource_transfer_orders:
+                f_cid = _to_opt_int(order.get("from_city_id"))
+                dest_type = str(order.get("dest_type", "base") or "base")
+                t_bid = _to_opt_int(order.get("to_base_id"))
+                src_ok = f_cid in valid_city_ids
+                dst_ok = (dest_type == "coord") or (t_bid in valid_base_ids)
+                if src_ok and dst_ok:
+                    kept_res_orders.append(order)
+                else:
+                    if f_cid is not None and f_cid not in valid_city_ids:
+                        removed_set.add(f_cid)
+                    if dest_type != "coord" and t_bid is not None and t_bid not in valid_base_ids:
+                        removed_set.add(t_bid)
+                    res.changed = True
+            if len(kept_res_orders) != len(self.logistics.resource_transfer_orders):
+                self.logistics.resource_transfer_orders = kept_res_orders
+                res.updated_refs.append("logistics.resource_transfer_orders")
 
         if (
             self.logistics.army_transfer_from_city_id is not None

@@ -17,6 +17,7 @@ Ngoài ra còn quản lý:
 """
 
 from dataclasses import dataclass, replace
+import math
 import threading
 from typing import Any, Callable, Iterable, Optional
 
@@ -30,6 +31,13 @@ from ..armament import (
     set_general_armament,
 )
 from ..gateway import GatewayClient, call_read_api, call_read_fn
+from ..market import (
+    CityMarketCache,
+    _check_market_captcha_ret,
+    fetch_city_resources_s58,
+    fetch_market_trader_info,
+    market_city_context,
+)
 from ..roster import Roster
 from .base import RET_CAPTCHA_REQUIRED, RET_OK, CaptchaRequired
 from .crafting import WEAPONS_DATA
@@ -57,14 +65,27 @@ EXTRA_WEAPONS_DATA: dict[int, tuple[str, str]] = {
 
 TRANSFER_WEAPONS_DATA: dict[int, tuple[str, str]] = {**WEAPONS_DATA, **EXTRA_WEAPONS_DATA}
 
+RESOURCE_TRANSFER_KEYS: tuple[str, ...] = ("wood", "iron", "stone", "food", "money")
+RESOURCE_TRANSFER_MIN_ROOM = 1000
+RESOURCE_TRANSFER_VI_NAMES: dict[str, str] = {
+    "wood": "Gỗ",
+    "iron": "Sắt",
+    "stone": "Đá",
+    "food": "Thực",
+    "money": "Vàng",
+}
+_MINERAL_KEYS: tuple[str, ...] = ("wood", "iron", "stone", "food")
+
 TRANSFER_ERROR_MESSAGES: dict[int, str] = {
     4: "Thành gửi và Thành nhận không hợp lệ hoặc trùng nhau",
+    32: "Kho Thành xuất phát không đủ tài nguyên",
     40: "Tướng đang bận hoặc đang hành quân",
     42: "Kho Thành xuất phát không đủ quân giới",
     52: "Số lượng thương đội khả dụng không đủ (hoặc Thành chưa xây Chợ)",
     57: "Thành đích đã đầy Võ tướng hoặc chưa xây Điểm tướng đài",
     71: "Tướng đã có lính, bắt buộc có quân giới chính ở ô 1",
     110: "Máy chủ yêu cầu mã xác thực Captcha",
+    232: "Thành xuất phát chưa xây Chợ/Tập Thị",
 }
 
 _BRANCH_SLOT1_CATEGORY: dict[str, int] = {
@@ -122,6 +143,232 @@ class ArmyTransferOrder:
     amount: int
 
 
+@dataclass
+class ResourceTransferOrder:
+    """Lệnh Chuyển Tài Nguyên bằng Thương Đội Chợ (`OPT.ashx?id=52`)."""
+
+    from_city_id: int
+    dest_type: str = "base"  # "base" | "coord"
+    to_base_id: Optional[int] = None
+    dest_x: Optional[int] = None
+    dest_y: Optional[int] = None
+    dest_label: str = ""
+    wood: int = 0
+    iron: int = 0
+    stone: int = 0
+    food: int = 0
+    money: int = 0
+
+    def __post_init__(self) -> None:
+        self.from_city_id = _to_int(self.from_city_id, 0)
+        raw_dt = str(self.dest_type or "base").strip().lower()
+        self.dest_type = "coord" if raw_dt == "coord" else "base"
+        self.to_base_id = _to_int(self.to_base_id, 0) if self.to_base_id not in (None, "", "-") else None
+        if self.to_base_id == 0:
+            self.to_base_id = None
+        self.dest_x = _to_int(self.dest_x, 0) if self.dest_x not in (None, "", "-") else None
+        self.dest_y = _to_int(self.dest_y, 0) if self.dest_y not in (None, "", "-") else None
+        self.dest_label = str(self.dest_label or "").strip()
+        self.wood = max(0, _to_int(self.wood, 0))
+        self.iron = max(0, _to_int(self.iron, 0))
+        self.stone = max(0, _to_int(self.stone, 0))
+        self.food = max(0, _to_int(self.food, 0))
+        self.money = max(0, _to_int(self.money, 0))
+        if self.to_base_id is not None and self.to_base_id < 0:
+            self.money = 0
+
+    def amounts_dict(self) -> dict[str, int]:
+        return {
+            "wood": self.wood,
+            "iron": self.iron,
+            "stone": self.stone,
+            "food": self.food,
+            "money": self.money,
+        }
+
+    def total_amount(self) -> int:
+        return self.wood + self.iron + self.stone + self.food + self.money
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "from_city_id": self.from_city_id,
+            "dest_type": self.dest_type,
+            "to_base_id": self.to_base_id,
+            "dest_x": self.dest_x,
+            "dest_y": self.dest_y,
+            "dest_label": self.dest_label,
+            "wood": self.wood,
+            "iron": self.iron,
+            "stone": self.stone,
+            "food": self.food,
+            "money": self.money,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ResourceTransferOrder":
+        return cls(
+            from_city_id=_to_int(data.get("from_city_id"), 0),
+            dest_type=str(data.get("dest_type", "base") or "base"),
+            to_base_id=data.get("to_base_id"),
+            dest_x=data.get("dest_x"),
+            dest_y=data.get("dest_y"),
+            dest_label=str(data.get("dest_label", "") or ""),
+            wood=_to_int(data.get("wood"), 0),
+            iron=_to_int(data.get("iron"), 0),
+            stone=_to_int(data.get("stone"), 0),
+            food=_to_int(data.get("food"), 0),
+            money=_to_int(data.get("money"), 0),
+        )
+
+
+@dataclass
+class ResolvedMarketDest:
+    """Kết quả phân giải đích vận chuyển Chợ từ `OPT.ashx?id=59`."""
+
+    dest_id: int
+    dest_name: str
+    owner_name: str
+    travel_seconds: int
+    is_camp: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dest_id": self.dest_id,
+            "dest_name": self.dest_name,
+            "owner_name": self.owner_name,
+            "travel_seconds": self.travel_seconds,
+            "is_camp": self.is_camp,
+        }
+
+
+@dataclass
+class ResourceTransferResult:
+    ok: bool
+    status: str  # "sent" | "skipped_busy" | "skipped_insufficient" | "skipped_capped" | "skipped_invalid" | "error"
+    sent_amounts: dict[str, int]
+    ret: int = 0
+    message: str = ""
+
+
+def format_transfer_amounts(amounts: dict[str, int]) -> str:
+    parts = [
+        f"{RESOURCE_TRANSFER_VI_NAMES[k]}: {int(amounts.get(k, 0)):,}"
+        for k in RESOURCE_TRANSFER_KEYS
+        if int(amounts.get(k, 0)) > 0
+    ]
+    return " | ".join(parts) if parts else "0"
+
+
+def scale_amounts_to_capacity(amounts: dict[str, int], max_total: int) -> dict[str, int]:
+    """Cắt tỷ lệ 5 loại tài nguyên sao cho tổng <= `max_total`, bảo toàn chính xác tổng."""
+    clean = {k: max(0, _to_int(amounts.get(k, 0))) for k in RESOURCE_TRANSFER_KEYS}
+    total = sum(clean.values())
+    cap = max(0, _to_int(max_total, 0))
+    if total == 0 or cap == 0:
+        return {k: 0 for k in RESOURCE_TRANSFER_KEYS}
+    if total <= cap:
+        return clean
+
+    scaled: dict[str, int] = {}
+    remainders: list[tuple[int, int, str]] = []
+    for idx, k in enumerate(RESOURCE_TRANSFER_KEYS):
+        val = clean[k]
+        num = val * cap
+        base = num // total
+        rem = num % total
+        scaled[k] = base
+        if base < val:
+            remainders.append((rem, -idx, k))
+
+    leftover = cap - sum(scaled.values())
+    remainders.sort(reverse=True)
+    for _, _, k in remainders:
+        if leftover <= 0:
+            break
+        if scaled[k] < clean[k]:
+            scaled[k] += 1
+            leftover -= 1
+    return scaled
+
+
+def compute_effective_transfer_amounts(
+    order: ResourceTransferOrder,
+    source_res: dict[str, Any],
+    *,
+    dest_res: Optional[dict[str, Any]] = None,
+    dest_is_camp: bool = False,
+    enforce_caps: bool = False,
+    keep_source_pct: int = 0,
+    max_dest_pct: int = 95,
+    min_room: int = RESOURCE_TRANSFER_MIN_ROOM,
+) -> tuple[dict[str, int], str]:
+    """Tính lượng tài nguyên thực sự được phép gửi cho từng loại độc lập.
+
+    Trả `(amounts_dict, reason)` với `reason` trong:
+    `"ok"`, `"camp_gold_blocked"`, `"capped_dest"`, `"insufficient_source"`.
+    """
+    effective = {k: 0 for k in RESOURCE_TRANSFER_KEYS}
+    saw_camp_gold_block = False
+    saw_capped = False
+    saw_insufficient = False
+
+    src_max = max(0, _to_int(source_res.get("max_storage"), 0))
+    src_gold = source_res.get("money")
+    src_floor_pct = max(0, min(99, _to_int(keep_source_pct, 0)))
+    dest_cap_pct = max(1, min(100, _to_int(max_dest_pct, 95)))
+    dst_max = max(0, _to_int(dest_res.get("max_storage"), 0)) if isinstance(dest_res, dict) else 0
+
+    for key in RESOURCE_TRANSFER_KEYS:
+        requested = max(0, _to_int(getattr(order, key, 0)))
+        if requested <= 0:
+            continue
+
+        if key == "money":
+            if dest_is_camp:
+                saw_camp_gold_block = True
+                continue
+            if src_gold is None or _to_int(src_gold, 0) < requested:
+                saw_insufficient = True
+                continue
+            effective["money"] = requested
+            continue
+
+        # Khoáng sản (wood, iron, stone, food)
+        desired = requested
+        if enforce_caps and isinstance(dest_res, dict) and dest_cap_pct < 100 and dst_max > 0:
+            dst_cur = dest_res.get(key)
+            if dst_cur is None:
+                saw_capped = True
+                continue
+            dest_cap = int(dst_max * dest_cap_pct / 100)
+            room = dest_cap - _to_int(dst_cur, 0)
+            if room < max(0, _to_int(min_room, RESOURCE_TRANSFER_MIN_ROOM)):
+                saw_capped = True
+                continue
+            desired = min(requested, room)
+
+        src_cur = source_res.get(key)
+        if src_cur is None:
+            saw_insufficient = True
+            continue
+        source_floor = int(src_max * src_floor_pct / 100) if (enforce_caps and src_floor_pct > 0 and src_max > 0) else 0
+        spendable = max(0, _to_int(src_cur, 0) - source_floor)
+        if spendable < desired:
+            saw_insufficient = True
+            continue
+        effective[key] = desired
+
+    if sum(effective.values()) > 0:
+        return effective, "ok"
+    if saw_insufficient:
+        return effective, "insufficient_source"
+    if saw_capped:
+        return effective, "capped_dest"
+    if saw_camp_gold_block:
+        return effective, "camp_gold_blocked"
+    return effective, "insufficient_source"
+
+
 class LogisticsTask:
     def __init__(
         self,
@@ -131,6 +378,7 @@ class LogisticsTask:
         auto_comfort: bool = True,
         auto_daily_reward: bool = True,
         notify: Callable[[str], None] = print,
+        market_cache: Optional[CityMarketCache] = None,
     ):
         self.gateway = gateway
         self.transfer_orders = transfer_orders or []
@@ -138,6 +386,7 @@ class LogisticsTask:
         self.auto_comfort = auto_comfort
         self.auto_daily_reward = auto_daily_reward
         self.notify = notify
+        self.market_cache = market_cache if market_cache is not None else CityMarketCache()
 
     def get_city_weapon_stocks(self, city_id: int) -> list[dict]:
         """Lấy danh sách Quân giới hiện có trong kho Thành qua Common.ashx?id=16."""
@@ -234,6 +483,282 @@ class LogisticsTask:
             f"từ Thành {order.from_city_id} → Thành {order.to_city_id} thất bại (ret={ret}): {err_detail}"
         )
         return False
+
+    def resolve_market_destination(
+        self,
+        from_city_id: int,
+        *,
+        dest_x: int,
+        dest_y: int,
+    ) -> ResolvedMarketDest:
+        """Phân giải tọa độ đích `(X, Y)` qua `OPT.ashx?id=59` trước khi gửi `OPT.ashx?id=52`.
+
+        Luôn thăm dò bằng 1 đơn vị khoáng sản (`res_1..res_4`, không gửi Vàng `res_5`) để tránh
+        bị từ chối nếu tọa độ đích là Doanh trại.
+        """
+        src_cid = int(from_city_id)
+        if src_cid <= 0:
+            raise ValueError("Thành xuất phát không hợp lệ (chỉ hỗ trợ Thành có Chợ).")
+
+        res_map = {"res_1": 0, "res_2": 0, "res_3": 0, "res_4": 0, "res_5": 0}
+        picked = False
+        try:
+            src_res = fetch_city_resources_s58(self.gateway, src_cid)
+            for idx, key in enumerate(_MINERAL_KEYS, start=1):
+                if _to_int(src_res.get(key), 0) > 0:
+                    res_map[f"res_{idx}"] = 1
+                    picked = True
+                    break
+        except CaptchaRequired:
+            raise
+        except Exception:
+            picked = False
+        if not picked:
+            res_map["res_1"] = 1
+
+        payload = {
+            "tid": str(src_cid),
+            "dest": "",
+            "pos_x": str(int(dest_x)),
+            "pos_y": str(int(dest_y)),
+            "res_1": str(res_map["res_1"]),
+            "res_2": str(res_map["res_2"]),
+            "res_3": str(res_map["res_3"]),
+            "res_4": str(res_map["res_4"]),
+            "res_5": "0",
+            "gid": "0",
+            "gamount": "0",
+            "_float_float_hidden": "1",
+            "_": "",
+        }
+        with market_city_context(self.gateway, src_cid):
+            resp = self.gateway.call("OPT.ashx", 59, payload) or {}
+        ret = _to_int(resp.get("ret"), -1)
+        _check_market_captcha_ret(ret)
+        dest = resp.get("dest")
+        if ret != RET_OK or not isinstance(dest, (list, tuple)) or len(dest) < 2:
+            err_detail = TRANSFER_ERROR_MESSAGES.get(ret, resp.get("errMsg") or f"Mã lỗi máy chủ {ret}")
+            raise ValueError(
+                f"Không xác minh được tọa độ ({dest_x}, {dest_y}) từ Thành {src_cid} (ret={ret}): {err_detail}"
+            )
+        dest_id = _to_int(dest[1], 0)
+        if dest_id == 0:
+            raise ValueError(f"Tọa độ ({dest_x}, {dest_y}) không trả về mã đích hợp lệ.")
+        dest_name = str(dest[0] or "").strip()
+        owner_name = str(dest[6] or "").strip() if len(dest) > 6 else ""
+        travel_seconds = max(0, _to_int(dest[7], 0)) if len(dest) > 7 else 0
+        return ResolvedMarketDest(
+            dest_id=dest_id,
+            dest_name=dest_name,
+            owner_name=owner_name,
+            travel_seconds=travel_seconds,
+            is_camp=dest_id < 0,
+        )
+
+    def transfer_resources(
+        self,
+        order: ResourceTransferOrder,
+        *,
+        enforce_caps: bool = False,
+        keep_source_pct: int = 0,
+        max_dest_pct: int = 95,
+    ) -> ResourceTransferResult:
+        """Chuyển tối đa 5 loại tài nguyên bằng Thương Đội Chợ (`OPT.ashx?id=52`, luôn `times=1`)."""
+        empty = {k: 0 for k in RESOURCE_TRANSFER_KEYS}
+        if order.from_city_id <= 0:
+            msg = "Chuyển Tài Nguyên bằng Chợ chỉ hỗ trợ xuất phát từ Thành."
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+        if order.total_amount() <= 0:
+            msg = "Số lượng tài nguyên cần chuyển phải lớn hơn 0."
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+
+        # 1. Kiểm tra Chợ & Thương Đội rảnh
+        try:
+            trader_info = fetch_market_trader_info(self.gateway, order.from_city_id, self.market_cache)
+        except CaptchaRequired:
+            raise
+        except Exception as exc:
+            msg = f"Lỗi đọc Thương Đội tại Thành {order.from_city_id}: {exc}"
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "error", empty, message=msg)
+
+        if trader_info is None:
+            msg = f"Thành {order.from_city_id} chưa xây Chợ/Tập Thị — bỏ qua."
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, ret=232, message=msg)
+
+        if trader_info.free_traders <= 0 or trader_info.total_capacity <= 0:
+            msg = f"Thành {order.from_city_id} đang hết Thương Đội rảnh (0 khả dụng) — chờ chu kỳ sau."
+            self.notify(f"⏳ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_busy", empty, ret=52, message=msg)
+
+        # 2. Xác định đích đến
+        dest_id: int
+        dest_desc: str
+        if order.dest_type == "coord":
+            if order.to_base_id is not None and order.to_base_id != 0:
+                dest_id = int(order.to_base_id)
+                dest_desc = f"({order.dest_x}, {order.dest_y})" + (f" {order.dest_label}" if order.dest_label else "")
+            else:
+                if order.dest_x is None or order.dest_y is None:
+                    msg = "Thiếu tọa độ đích (X, Y)."
+                    self.notify(f"⚠️ [Chuyển TN] {msg}")
+                    return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+                try:
+                    resolved = self.resolve_market_destination(
+                        order.from_city_id,
+                        dest_x=order.dest_x,
+                        dest_y=order.dest_y,
+                    )
+                except CaptchaRequired:
+                    raise
+                except Exception as exc:
+                    msg = str(exc)
+                    self.notify(f"⚠️ [Chuyển TN] {msg}")
+                    return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+                dest_id = resolved.dest_id
+                order.to_base_id = dest_id
+                if not order.dest_label:
+                    owner_part = f" — {resolved.owner_name}" if resolved.owner_name else ""
+                    order.dest_label = f"{resolved.dest_name}{owner_part}"
+                dest_desc = f"({order.dest_x}, {order.dest_y}) {order.dest_label}".strip()
+        else:
+            dest_id = int(order.to_base_id or 0)
+            if dest_id == 0:
+                msg = "Thiếu Căn Cứ đích."
+                self.notify(f"⚠️ [Chuyển TN] {msg}")
+                return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+            dest_desc = order.dest_label or (f"Doanh trại {dest_id}" if dest_id < 0 else f"Thành {dest_id}")
+
+        if dest_id == order.from_city_id:
+            msg = "Thành xuất phát và đích đến không được trùng nhau."
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, ret=4, message=msg)
+
+        dest_is_camp = dest_id < 0
+        if dest_is_camp and order.money > 0:
+            self.notify(
+                f"ℹ️ [Chuyển TN] Đích {dest_desc} là Doanh trại — bỏ qua Vàng (game không cho gửi Vàng tới Doanh trại)."
+            )
+
+        # 3. Đọc tồn kho nguồn (& đích nếu bật trần kho nội bộ)
+        try:
+            source_res = fetch_city_resources_s58(self.gateway, order.from_city_id)
+        except CaptchaRequired:
+            raise
+        except Exception as exc:
+            msg = f"Không đọc được tồn kho Thành {order.from_city_id}: {exc}"
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "error", empty, message=msg)
+
+        if not isinstance(source_res, dict) or _to_int(source_res.get("ret"), -1) != RET_OK:
+            msg = f"Không đọc được tồn kho tin cậy tại Thành {order.from_city_id} — bỏ qua lượt."
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "error", empty, message=msg)
+
+        dest_res: Optional[dict[str, Any]] = None
+        if enforce_caps and order.dest_type == "base" and max_dest_pct < 100:
+            try:
+                dest_res = fetch_city_resources_s58(self.gateway, dest_id)
+            except CaptchaRequired:
+                raise
+            except Exception as exc:
+                msg = f"Không đọc được tồn kho đích {dest_desc}: {exc}"
+                self.notify(f"⚠️ [Chuyển TN] {msg}")
+                return ResourceTransferResult(False, "error", empty, message=msg)
+            if not isinstance(dest_res, dict) or _to_int(dest_res.get("ret"), -1) != RET_OK:
+                msg = f"Không đọc được tồn kho tin cậy tại đích {dest_desc} — bỏ qua lượt."
+                self.notify(f"⚠️ [Chuyển TN] {msg}")
+                return ResourceTransferResult(False, "error", empty, message=msg)
+
+        # 4. Lọc theo ngưỡng giữ lại nguồn / trần kho đích / chặn Vàng Doanh trại
+        effective, reason = compute_effective_transfer_amounts(
+            order,
+            source_res,
+            dest_res=dest_res,
+            dest_is_camp=dest_is_camp,
+            enforce_caps=enforce_caps,
+            keep_source_pct=keep_source_pct,
+            max_dest_pct=max_dest_pct,
+        )
+        eff_total = sum(effective.values())
+        if eff_total <= 0:
+            if reason == "capped_dest":
+                msg = f"Đích {dest_desc} đã chạm trần kho ({max_dest_pct}%) — chờ chu kỳ sau."
+                self.notify(f"⏳ [Chuyển TN] {msg}")
+                return ResourceTransferResult(False, "skipped_capped", empty, message=msg)
+            if reason == "camp_gold_blocked":
+                msg = f"Không thể gửi chỉ Vàng tới Doanh trại {dest_desc}."
+                self.notify(f"⚠️ [Chuyển TN] {msg}")
+                return ResourceTransferResult(False, "skipped_invalid", empty, message=msg)
+            msg = f"Thành {order.from_city_id} chưa đủ tài nguyên khả dụng để gửi tới {dest_desc} — chờ chu kỳ sau."
+            self.notify(f"⏳ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_insufficient", empty, message=msg)
+
+        # 5. Tự cắt theo sức chứa Thương Đội rảnh
+        scaled = scale_amounts_to_capacity(effective, trader_info.total_capacity)
+        sent_total = sum(scaled.values())
+        if sent_total <= 0:
+            msg = f"Thành {order.from_city_id} hết sức chứa Thương Đội rảnh — chờ chu kỳ sau."
+            self.notify(f"⏳ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_busy", empty, ret=52, message=msg)
+
+        # 6. Gửi lệnh OPT.ashx?id=52 (luôn times=1, gid=0, gamount=0)
+        payload = {
+            "dest": str(dest_id),
+            "tid": str(order.from_city_id),
+            "gid": "0",
+            "gamount": "0",
+            "times": "1",
+            "Food": str(scaled["food"]),
+            "Wood": str(scaled["wood"]),
+            "Stone": str(scaled["stone"]),
+            "Iron": str(scaled["iron"]),
+            "Money": str(scaled["money"]),
+            "_": "",
+        }
+        try:
+            with market_city_context(self.gateway, order.from_city_id):
+                resp = self.gateway.call("OPT.ashx", 52, payload) or {}
+        except CaptchaRequired:
+            raise
+        except RuntimeError as exc:
+            msg = str(exc)
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "error", empty, message=msg)
+        ret = _to_int(resp.get("ret"), -1)
+        _check_market_captcha_ret(ret)
+
+        if ret == RET_OK:
+            traders_used = max(1, math.ceil(sent_total / trader_info.per_trader_capacity))
+            cut_note = f" (đã cắt theo {trader_info.free_traders} Thương Đội rảnh)" if sent_total < eff_total else ""
+            summary = format_transfer_amounts(scaled)
+            msg = (
+                f"Đã gửi [{summary}] từ Thành {order.from_city_id} → {dest_desc} "
+                f"({traders_used} Thương Đội){cut_note}"
+            )
+            self.notify(f"🚚 [Chuyển TN] {msg}")
+            return ResourceTransferResult(True, "sent", scaled, ret=0, message=msg)
+
+        err_detail = TRANSFER_ERROR_MESSAGES.get(ret, f"Mã lỗi máy chủ {ret}")
+        msg = f"Thành {order.from_city_id} → {dest_desc} thất bại (ret={ret}): {err_detail}"
+        if ret == 52:
+            self.notify(f"⏳ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_busy", empty, ret=ret, message=msg)
+        if ret == 232:
+            self.market_cache.mark_no_market(order.from_city_id)
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, ret=ret, message=msg)
+        if ret == 32:
+            self.notify(f"⏳ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_insufficient", empty, ret=ret, message=msg)
+        if ret == 4:
+            self.notify(f"⚠️ [Chuyển TN] {msg}")
+            return ResourceTransferResult(False, "skipped_invalid", empty, ret=ret, message=msg)
+        self.notify(f"❌ [Chuyển TN] {msg}")
+        return ResourceTransferResult(False, "error", empty, ret=ret, message=msg)
 
     def comfort_city_if_needed(self, city_id: int) -> bool:
         """Kiểm tra và An Dân nếu sĩ khí thành tụt xuống dưới 90% (/api/city/info)."""

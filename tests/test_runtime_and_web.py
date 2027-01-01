@@ -759,7 +759,14 @@ function makeEl(tag, id = "", className = "") {
           "btn-logi-load-stock","army-xfer-from","army-xfer-to","btn-army-xfer-load-stock",
           "army-xfer-weapon","army-xfer-loop","btn-tgl-army-xfer","btn-army-xfer-once",
           "army-xfer-status-lbl","xfer-panel-market","xfer-panel-army",
-          "aux-training","aux-training-lbl","btn-open-training-aux"
+          "aux-training","aux-training-lbl","btn-open-training-aux",
+          "res-xfer-from","res-xfer-to-base","res-xfer-x","res-xfer-y",
+          "btn-res-xfer-resolve","res-xfer-dest-preview","res-xfer-wood",
+          "res-xfer-iron","res-xfer-stone","res-xfer-food","res-xfer-money",
+          "btn-res-xfer-add","btn-res-xfer-del","btn-res-xfer-once",
+          "res-xfer-int","res-xfer-keep","res-xfer-max-dest",
+          "btn-tgl-res-xfer","res-xfer-status-lbl",
+          "res-xfer-dest-base-row","res-xfer-dest-coord-row"
         ];
         for (const cid of ids) {
           const c = makeEl("button", cid, "");

@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/__init__.py": {
-    "mtime": 1798069499.3365183,
-    "seen": 1798334103.667692,
-    "ast_hash": "cbae85da0c39bab683c3e15fc0e48481",
+    "mtime": 1798762889.7768807,
+    "seen": 1798762903.958544,
+    "ast_hash": "f7af3c1e4b6f482acd9aa256340d243f",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/add_points_dialog.py": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/internal_aux.py": {
-    "mtime": 1797863489.4762392,
-    "seen": 1798334103.6677125,
-    "ast_hash": "f7524a19e3fffda3d56ad185b4461730",
+    "mtime": 1798764097.6533012,
+    "seen": 1798764221.7553918,
+    "ast_hash": "04259ce6eb92bdd1642db8d34b9e3e73",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/nien_thu.py": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "linhvuong/dashboard/profile_sync.py": {
-    "mtime": 1798070487.6556432,
-    "seen": 1798334103.667717,
-    "ast_hash": "a5f65a2174fc600f5c744196c5e13142",
+    "mtime": 1798762768.3289258,
+    "seen": 1798762883.0918684,
+    "ast_hash": "3b73a73875b009cf011c9d221e8e153d",
     "semantic_hash": ""
   },
   "linhvuong/dashboard/research.py": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "linhvuong/gateway.py": {
-    "mtime": 1798497547.8156624,
-    "seen": 1798497685.902854,
-    "ast_hash": "f4536974f7c58961b60579af79108dfa",
+    "mtime": 1798762633.7998288,
+    "seen": 1798762883.0918853,
+    "ast_hash": "2993e8776da6cfc79689aee40e811c1f",
     "semantic_hash": ""
   },
   "linhvuong/generals.py": {
@@ -510,9 +510,9 @@
     "semantic_hash": ""
   },
   "linhvuong/market.py": {
-    "mtime": 1797863489.510317,
-    "seen": 1798334103.6677463,
-    "ast_hash": "d3fe1fba6c233192cf744a31f7720122",
+    "mtime": 1798764070.219039,
+    "seen": 1798764221.755443,
+    "ast_hash": "36b61a9c736ce821d75937a94108dc1f",
     "semantic_hash": ""
   },
   "linhvuong/notifications.py": {
@@ -528,9 +528,9 @@
     "semantic_hash": ""
   },
   "linhvuong/profile.py": {
-    "mtime": 1798068947.8582325,
-    "seen": 1798334103.6677518,
-    "ast_hash": "2ff6975a640eaf3277b23962cb208594",
+    "mtime": 1798764071.0290935,
+    "seen": 1798764221.755449,
+    "ast_hash": "d629bfd1a1e753bfb37c4624e22c50fe",
     "semantic_hash": ""
   },
   "linhvuong/proxy.py": {
@@ -546,9 +546,9 @@
     "semantic_hash": ""
   },
   "linhvuong/runtime.py": {
-    "mtime": 1798150589.3468158,
-    "seen": 1798334103.6677568,
-    "ast_hash": "919cb97bcdbc304b9a72fe2474b85ce2",
+    "mtime": 1798764091.816841,
+    "seen": 1798764221.7554548,
+    "ast_hash": "5f67213b1b54c2b923f189fc3b942af7",
     "semantic_hash": ""
   },
   "linhvuong/scan.py": {
@@ -612,9 +612,9 @@
     "semantic_hash": "c55f9d63b45e84426da3cb1163f5f681"
   },
   "linhvuong/tasks/logistics.py": {
-    "mtime": 1797850143.084182,
-    "seen": 1798334103.6677804,
-    "ast_hash": "8d3613ed2217b590b87e60fbcf73a071",
+    "mtime": 1798764070.5681813,
+    "seen": 1798764221.7554796,
+    "ast_hash": "5813ccb6f884f0632b678d0148075026",
     "semantic_hash": ""
   },
   "linhvuong/tasks/morale.py": {
@@ -660,9 +660,9 @@
     "semantic_hash": ""
   },
   "linhvuong/web/app.py": {
-    "mtime": 1798070412.8513927,
-    "seen": 1798334103.6677918,
-    "ast_hash": "913d3da4502ab884298de06736532336",
+    "mtime": 1798762704.6829762,
+    "seen": 1798762883.0919392,
+    "ast_hash": "4ae40db8723b05dd444e59b6d2f2f7d4",
     "semantic_hash": ""
   },
   "linhvuong/web/server.py": {
@@ -672,9 +672,9 @@
     "semantic_hash": ""
   },
   "linhvuong/web/static/app.js": {
-    "mtime": 1798071298.0557487,
-    "seen": 1798334103.6677945,
-    "ast_hash": "1be3b133ae008b7dcebf0d2db05f5439",
+    "mtime": 1798764192.899402,
+    "seen": 1798764221.7555003,
+    "ast_hash": "e45ce99bdf66fc3000fa12da4eedac86",
     "semantic_hash": ""
   },
   "linhvuong/world_chat.py": {
@@ -918,9 +918,9 @@
     "semantic_hash": ""
   },
   "tests/test_runtime_and_web.py": {
-    "mtime": 1798150589.3480856,
-    "seen": 1798334103.6678543,
-    "ast_hash": "36e4b633656196e8460bdafd144c239b",
+    "mtime": 1798762975.2499392,
+    "seen": 1798763149.3245492,
+    "ast_hash": "1b671300b664a56279e4b5773be5a2a6",
     "semantic_hash": ""
   },
   "tests/test_scan.py": {
@@ -1326,9 +1326,9 @@
     "semantic_hash": ""
   },
   "GLOSSARY.md": {
-    "mtime": 1798068684.4398067,
-    "seen": 1798334103.6679416,
-    "ast_hash": "9e2a1f3e0a49b95674bc6da28f6214d0",
+    "mtime": 1798762779.1334672,
+    "seen": 1798762883.092124,
+    "ast_hash": "c6d3a4fb6109b7e68738f0bac4e785f6",
     "semantic_hash": ""
   },
   "README.md": {
@@ -1794,15 +1794,15 @@
     "semantic_hash": ""
   },
   "docs/api/server58-reference.md": {
-    "mtime": 1798497527.011191,
-    "seen": 1798497685.9031987,
-    "ast_hash": "a6153ba6a8bee6f0d2281ced47068de7",
+    "mtime": 1798763948.7037365,
+    "seen": 1798764221.7560692,
+    "ast_hash": "9e56e90cf31e885ea8c99d52f926cb2f",
     "semantic_hash": ""
   },
   "linhvuong/accounts.py": {
-    "mtime": 1798068921.5741012,
-    "seen": 1798334103.6676817,
-    "ast_hash": "7fd70c325df6d01f00ad42860397193c",
+    "mtime": 1798762691.9020836,
+    "seen": 1798762883.0918264,
+    "ast_hash": "c8499290576f8d3161bb4f94c2d36974",
     "semantic_hash": ""
   },
   "docs/adr/0061-canonical-save-profile-v2-no-legacy-fallbacks.md": {
@@ -1863,6 +1863,18 @@
     "mtime": 1798255949.821673,
     "seen": 1798334103.6680324,
     "ast_hash": "09ae3f7f5ebf94e225e720805c64ace9",
+    "semantic_hash": ""
+  },
+  "tests/test_resource_transfer.py": {
+    "mtime": 1798764092.772779,
+    "seen": 1798764221.75563,
+    "ast_hash": "3f2342086a78b0af59739d94831ce261",
+    "semantic_hash": ""
+  },
+  "docs/adr/0063-market-resource-transfer.md": {
+    "mtime": 1798764071.2725542,
+    "seen": 1798764221.7560654,
+    "ast_hash": "cf3dbf00ec12807744b0b9f1f39761d9",
     "semantic_hash": ""
   }
 }

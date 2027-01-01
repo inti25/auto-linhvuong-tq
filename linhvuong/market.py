@@ -13,6 +13,7 @@ API đã kiểm chứng trên Server 58 (`sg58.dipan.com`, `adapter.js` `_p_mark
   `countprice1` = tổng giá).
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import math
@@ -142,33 +143,46 @@ class ResourceMonitorSettings:
     sell_threshold_pct: float = 90.0
 
 
+@dataclass
+class MarketTraderInfo:
+    """Thông tin Thương Đội rảnh và sức chứa mỗi chuyến của Chợ/Tập Thị."""
+
+    free_traders: int
+    per_trader_capacity: int
+    total_capacity: int
+    has_double_buff: bool
+    pid: int
+    gid: int
+
+
 class CityMarketCache:
-    """Cache nhận diện Thành có Chợ (`gid in {11, 64}`) theo TTL."""
+    """Cache nhận diện Thành có Chợ (`gid in {11, 64}`) kèm `(pid, gid, level)` theo TTL."""
 
     def __init__(self, ttl_seconds: float = 300.0):
         self.ttl_seconds = max(0.0, float(ttl_seconds))
-        self._cache: dict[int, tuple[bool, float]] = {}
+        self._cache: dict[int, tuple[bool, Optional[tuple[int, int, int]], float]] = {}
 
     def invalidate(self, city_id: int) -> None:
         self._cache.pop(int(city_id), None)
 
     def mark_no_market(self, city_id: int) -> None:
-        self._cache[int(city_id)] = (False, time.monotonic())
+        self._cache[int(city_id)] = (False, None, time.monotonic())
 
-    def has_market(self, gateway: Any, city_id: int) -> bool:
-        """Kiểm tra Căn Cứ có Chợ/Tập Thị cấp >= 1 hay không (Doanh trại luôn False)."""
+    def _load_market_entry(
+        self, gateway: Any, city_id: int
+    ) -> Optional[tuple[bool, Optional[tuple[int, int, int]], float]]:
         cid = int(city_id)
         if cid <= 0:
-            return False
+            return (False, None, time.monotonic())
 
         now = time.monotonic()
         cached = self._cache.get(cid)
-        if cached is not None and (now - cached[1]) < self.ttl_seconds:
-            return cached[0]
+        if cached is not None and (now - cached[2]) < self.ttl_seconds:
+            return cached
 
         bld_list_fn = getattr(gateway, "building_list", None)
         if not callable(bld_list_fn):
-            return False
+            return None
         resp = call_read_fn(
             lambda: bld_list_fn(cid),
             max_attempts=3,
@@ -177,7 +191,7 @@ class CityMarketCache:
             log_label="/api/building/list",
         )
         if not isinstance(resp, dict) or not resp:
-            return False
+            return None
 
         raw_buildings = None
         for key in ("items", "infos", "buildings", "build"):
@@ -185,25 +199,115 @@ class CityMarketCache:
                 raw_buildings = resp[key]
                 break
         if raw_buildings is None or not isinstance(raw_buildings, (list, tuple, dict)):
-            return False
+            return None
 
         items = raw_buildings.values() if isinstance(raw_buildings, dict) else raw_buildings
-        has_mkt = False
+        best_market: Optional[tuple[int, int, int]] = None
         for item in items:
             if isinstance(item, dict):
+                pid = _to_int(item.get("m_lpos", item.get("pos", item.get("pid", 0))))
                 gid = _to_int(item.get("m_lgid", item.get("gid", 0)))
                 lvl = _to_int(item.get("m_llevel", item.get("level", 0)))
             elif isinstance(item, (list, tuple)) and len(item) >= 4:
+                pid = _to_int(item[0])
                 gid = _to_int(item[1])
                 lvl = _to_int(item[3])
             else:
                 continue
             if gid in MARKET_BUILDING_GIDS and lvl > 0:
-                has_mkt = True
-                break
+                if best_market is None or lvl > best_market[2]:
+                    best_market = (pid, gid, lvl)
 
-        self._cache[cid] = (has_mkt, now)
-        return has_mkt
+        entry = (best_market is not None, best_market, now)
+        self._cache[cid] = entry
+        return entry
+
+    def has_market(self, gateway: Any, city_id: int) -> bool:
+        """Kiểm tra Căn Cứ có Chợ/Tập Thị cấp >= 1 hay không (Doanh trại luôn False)."""
+        entry = self._load_market_entry(gateway, city_id)
+        return bool(entry[0]) if entry is not None else False
+
+    def get_market_building(
+        self, gateway: Any, city_id: int
+    ) -> Optional[tuple[int, int, int]]:
+        """Trả `(pid, gid, level)` của Chợ/Tập Thị tại Thành, hoặc `None` nếu không có."""
+        entry = self._load_market_entry(gateway, city_id)
+        return entry[1] if entry is not None else None
+
+
+@contextmanager
+def market_city_context(gateway: Any, city_id: int):
+    """Chuyển ngữ cảnh thành hiện tại về `city_id` cho các endpoint Chợ (tránh `ret=8` trên S57).
+
+    Chỉ coi `ret=110` là Captcha (không nhầm `ret=73` đơn bận trên sàn Chợ).
+    """
+    cid = int(city_id)
+    with gateway_city_context(gateway):
+        if callable(getattr(gateway, "set_current_city", None)):
+            ok_sw, sw_ret, sw_msg = switch_city_verified(gateway, cid)
+            if not ok_sw:
+                _check_market_captcha_ret(sw_ret)
+                raise RuntimeError(sw_msg)
+        yield
+
+
+def fetch_market_trader_info(
+    gateway: Any,
+    city_id: int,
+    market_cache: Optional[CityMarketCache] = None,
+) -> Optional[MarketTraderInfo]:
+    """Đọc số Thương Đội rảnh và sức chứa mỗi chuyến qua `Build.ashx?id=2` (`tab=1`).
+
+    Trả `None` nếu Căn Cứ không có Chợ/Tập Thị.
+    Ném `CaptchaRequired` khi gặp mã `110` (không nhầm `ret=73`) và `RuntimeError` khi
+    không đọc được dữ liệu tin cậy hoặc thiếu trường `trader`.
+    """
+    cid = int(city_id)
+    if cid <= 0:
+        return None
+    cache = market_cache if market_cache is not None else CityMarketCache()
+    mkt = cache.get_market_building(gateway, cid)
+    if mkt is None:
+        return None
+    pid, gid, _lvl = mkt
+    payload = {
+        "pid": str(int(pid)),
+        "gid": str(int(gid)),
+        "tab": "1",
+        "ttid": str(cid),
+        "optQueues": "0",
+        "_": "",
+    }
+    resp: Optional[dict] = None
+    last_ret = -1
+    with market_city_context(gateway, cid):
+        for attempt in range(3):
+            raw = gateway.call("Build.ashx", 2, payload)
+            if isinstance(raw, dict):
+                ret = _to_int(raw.get("ret"), -1)
+                _check_market_captcha_ret(ret)
+                last_ret = ret
+                if ret == RET_OK and "trader" in raw:
+                    resp = raw
+                    break
+            if attempt < 2:
+                time.sleep(0.3)
+    if resp is None:
+        raise RuntimeError(
+            f"Không đọc được trạng thái Thương Đội tin cậy tại Thành {cid} "
+            f"(Build.ashx?id=2, ret={last_ret})."
+        )
+    free_traders = max(0, _to_int(resp.get("trader"), 0))
+    has_double_buff = _to_int(resp.get("plus_left2"), 0) > 0
+    per_trader_capacity = 20_000 if has_double_buff else 10_000
+    return MarketTraderInfo(
+        free_traders=free_traders,
+        per_trader_capacity=per_trader_capacity,
+        total_capacity=free_traders * per_trader_capacity,
+        has_double_buff=has_double_buff,
+        pid=int(pid),
+        gid=int(gid),
+    )
 
 
 def compute_price_bounds(

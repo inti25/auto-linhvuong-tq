@@ -182,6 +182,7 @@ from .tasks.logistics import (
     ArmyTransferOrder,
     ArmyWeaponTransferTask,
     LogisticsTask,
+    ResourceTransferOrder,
     get_transfer_weapon_name,
 )
 from .tasks.morale import MoraleTrainer
@@ -230,6 +231,7 @@ AUTO_START_TASK_LABELS = (
     ("crafting", "🛡️ Chế tạo quân giới"),
     ("army_upgrade", "⬆️ Nâng cấp quân giới"),
     ("transfer_loop", "🚚 Chuyển quân giới lặp"),
+    ("resource_transfer_loop", "🚚 Chuyển tài nguyên lặp"),
     ("resource_monitor", "📦 Tài Nguyên"),
     ("civil_leveling", "📜 Luyện văn"),
     ("shire_defense", "🏰 Thủ quận thành"),
@@ -626,6 +628,11 @@ class AccountSession:
         self._transfer_stop = threading.Event()
         self._transfer_thread: Optional[threading.Thread] = None
         self._transfer_status = "Sẵn sàng"
+        self._res_transfer_running = False
+        self._res_transfer_stop = threading.Event()
+        self._res_transfer_thread: Optional[threading.Thread] = None
+        self._res_transfer_status = "Sẵn sàng"
+        self._market_cache = CityMarketCache()
         self._army_xfer_running = False
         self._army_xfer_stop = threading.Event()
         self._army_xfer_thread: Optional[threading.Thread] = None
@@ -1150,6 +1157,8 @@ class AccountSession:
             "enhance_resources": dict(self._enhance_resources),
             "transfer_running": self._transfer_running,
             "transfer_status": self._transfer_status,
+            "resource_transfer_running": self._res_transfer_running,
+            "resource_transfer_status": self._res_transfer_status,
             "army_transfer_running": self._army_xfer_running,
             "army_transfer_status": self._army_xfer_status,
             "armament_running": self._arm_running,
@@ -1190,6 +1199,7 @@ class AccountSession:
                 "status": self._army_upgrade_status if self._army_upgrade_running else (self._army_upgrade_status or "Đã dừng"),
             },
             "transfer_loop": {"running": self._transfer_running, "status": self._transfer_status},
+            "resource_transfer_loop": {"running": self._res_transfer_running, "status": self._res_transfer_status},
             "army_transfer": {"running": self._army_xfer_running, "status": self._army_xfer_status},
             "battle": {"running": self._battle_running, "status": "Đang chạy..." if self._battle_running else "Đã dừng"},
             "morale": {"running": self._morale_running, "status": self._morale_status},
@@ -1225,6 +1235,7 @@ class AccountSession:
             "crafting": "🛡️ Rèn",
             "army_upgrade": "⬆️ Nâng QG",
             "transfer_loop": "🚚 CQG",
+            "resource_transfer_loop": "🚚 CTN",
             "army_transfer": "🐎 CQG-QĐ",
             "civil_leveling": "📜 LV",
             "shire_defense": "🏰 TQ",
@@ -2244,6 +2255,145 @@ class AccountSession:
         self._army_xfer_running = False
         self._army_xfer_stop.set()
         self._transfer_status = "Đã dừng"
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def resource_transfer_loop_orders(self) -> list[ResourceTransferOrder]:
+        return [
+            ResourceTransferOrder.from_dict(o)
+            for o in self.profile.logistics.resource_transfer_orders
+        ]
+
+    def resolve_market_destination(self, from_city_id: int, dest_x: int, dest_y: int) -> dict:
+        task = LogisticsTask(
+            self.gateway,
+            auto_comfort=False,
+            auto_daily_reward=False,
+            notify=lambda m: self.append_log("logistics", m),
+            market_cache=self._market_cache,
+        )
+        resolved = task.resolve_market_destination(
+            int(from_city_id),
+            dest_x=int(dest_x),
+            dest_y=int(dest_y),
+        )
+        return resolved.to_dict()
+
+    def transfer_resources_once(self, order_data: dict) -> None:
+        """Gửi 1 chuyến Chuyển Tài Nguyên bằng Chợ (bỏ qua ngưỡng giữ nguồn / trần kho đích)."""
+        order = ResourceTransferOrder.from_dict(order_data)
+        if order.from_city_id <= 0:
+            raise ValueError("Chuyển Tài Nguyên bằng Chợ chỉ hỗ trợ xuất phát từ Thành.")
+        if order.dest_type == "base":
+            if not order.to_base_id:
+                raise ValueError("Vui lòng chọn Căn Cứ đích.")
+            if order.to_base_id == order.from_city_id:
+                raise ValueError("Thành xuất phát và đích đến không được trùng nhau.")
+        else:
+            if order.dest_x is None or order.dest_y is None:
+                raise ValueError("Vui lòng nhập đủ tọa độ đích (X, Y).")
+        if order.total_amount() <= 0:
+            raise ValueError("Số lượng tài nguyên phải lớn hơn 0 (Doanh trại không nhận Vàng).")
+
+        def _work():
+            task = LogisticsTask(
+                self.gateway,
+                auto_comfort=False,
+                auto_daily_reward=False,
+                notify=lambda m: self.append_log("logistics", m),
+                market_cache=self._market_cache,
+            )
+            try:
+                task.transfer_resources(order, enforce_caps=False)
+            except CaptchaRequired:
+                self._handle_captcha("Chuyển Tài Nguyên tạm dừng do Captcha (mã 110).")
+            except Exception as exc:
+                self.append_log("logistics", f"❌ Lỗi Chuyển Tài Nguyên: {exc}")
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def start_resource_transfer_loop(self) -> None:
+        """Chạy lặp bảng Chuyển Tài Nguyên bằng Chợ; chờ Thương Đội/tài nguyên thay vì dừng."""
+        if self._res_transfer_running:
+            return
+        orders = self.resource_transfer_loop_orders()
+        if not orders:
+            raise ValueError("Chưa có lệnh Chuyển Tài Nguyên nào trong bảng.")
+        interval = max(3.0, _safe_float(self.profile.logistics.resource_transfer_interval, 60.0))
+        self._res_transfer_running = True
+        self._res_transfer_stop.clear()
+        self._res_transfer_status = f"Đang chạy lặp mỗi {int(interval)}s"
+
+        def _loop():
+            task = LogisticsTask(
+                self.gateway,
+                auto_comfort=False,
+                auto_daily_reward=False,
+                notify=lambda m: self.append_log("logistics", m),
+                market_cache=self._market_cache,
+            )
+            stopped_reason: Optional[str] = None
+            try:
+                while not self._res_transfer_stop.is_set():
+                    lg = self.profile.logistics
+                    cur_orders = self.resource_transfer_loop_orders()
+                    if not cur_orders:
+                        self.append_log("logistics", "⏹️ Không còn lệnh Chuyển Tài Nguyên — dừng vòng lặp.")
+                        stopped_reason = "Đã dừng: không có lệnh"
+                        return
+                    keep_pct = int(lg.resource_transfer_keep_source_pct)
+                    max_dest_pct = int(lg.resource_transfer_max_dest_pct)
+                    sent_count = 0
+                    for idx, order in enumerate(cur_orders):
+                        if self._res_transfer_stop.is_set():
+                            break
+                        prev_bid = order.to_base_id
+                        prev_lbl = order.dest_label
+                        res = task.transfer_resources(
+                            order,
+                            enforce_caps=True,
+                            keep_source_pct=keep_pct,
+                            max_dest_pct=max_dest_pct,
+                        )
+                        if (
+                            order.dest_type == "coord"
+                            and (order.to_base_id != prev_bid or order.dest_label != prev_lbl)
+                            and idx < len(lg.resource_transfer_orders)
+                        ):
+                            lg.resource_transfer_orders[idx]["to_base_id"] = order.to_base_id
+                            lg.resource_transfer_orders[idx]["dest_label"] = order.dest_label
+                        if res.ok:
+                            sent_count += 1
+                    ts = time.strftime("%H:%M:%S")
+                    if sent_count > 0:
+                        self._res_transfer_status = f"Đã gửi {sent_count} chuyến ({ts})"
+                    else:
+                        self._res_transfer_status = f"Đang chờ Thương Đội/tài nguyên ({ts})"
+                    self._emit("aux_updated", self.get_aux_status())
+                    wait_sec = max(3.0, _safe_float(lg.resource_transfer_interval, 60.0))
+                    if self._res_transfer_stop.wait(wait_sec):
+                        break
+            except CaptchaRequired:
+                self._handle_captcha("Chuyển Tài Nguyên tạm dừng do Captcha.")
+                stopped_reason = "Tạm dừng (Captcha)"
+            except Exception as exc:
+                self.append_log("logistics", f"❌ Lỗi vòng lặp Chuyển Tài Nguyên: {exc}")
+                stopped_reason = f"Lỗi: {exc}"
+            finally:
+                self._res_transfer_status = stopped_reason or "Đã dừng"
+                self._res_transfer_running = False
+                self._emit("aux_updated", self.get_aux_status())
+                self._emit("status_changed", self.get_status_snapshot())
+
+        self._res_transfer_thread = threading.Thread(target=_loop, daemon=True)
+        self._res_transfer_thread.start()
+        self._emit("aux_updated", self.get_aux_status())
+        self._emit("status_changed", self.get_status_snapshot())
+
+    def stop_resource_transfer_loop(self) -> None:
+        self._res_transfer_running = False
+        self._res_transfer_stop.set()
+        self._res_transfer_status = "Đã dừng"
         self._emit("aux_updated", self.get_aux_status())
         self._emit("status_changed", self.get_status_snapshot())
 
@@ -5065,6 +5215,7 @@ class AccountSession:
             "crafting": self.start_crafting,
             "army_upgrade": self.start_army_upgrade,
             "transfer_loop": self.start_transfer_loop,
+            "resource_transfer_loop": self.start_resource_transfer_loop,
             "army_transfer": self.start_army_transfer,
             "civil_leveling": self.start_civil_leveling,
             "shire_defense": self.start_shire_defense,
@@ -5095,6 +5246,8 @@ class AccountSession:
         self._army_upgrade_stop.set()
         self._transfer_running = False
         self._transfer_stop.set()
+        self._res_transfer_running = False
+        self._res_transfer_stop.set()
         self._army_xfer_running = False
         self._army_xfer_stop.set()
         self._arm_stop.set()
@@ -5471,7 +5624,7 @@ class WorkspaceManager:
 
     def start_all_accounts(self) -> int:
         count = 0
-        batch_tasks = [t for t in RESUMABLE_TASKS if t not in ("resource_monitor", "transfer_loop")]
+        batch_tasks = [t for t in RESUMABLE_TASKS if t not in ("resource_monitor", "transfer_loop", "resource_transfer_loop")]
         with self._lock:
             sessions = list(self.sessions.values())
         for sess in sessions:
